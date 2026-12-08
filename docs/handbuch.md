@@ -798,7 +798,7 @@ Einstellungen → Verbindungen → `Server-Schlüssel verwalten` zeigt alle best
 
 ## Fernzugriff (Entwicklung)
 
-Nur in einem ungepackten Entwicklungs-Build mit `SHELLHERD_REMOTE_LAB=1` (unabhängig vom Sync-Lab-Flag `SHELLHERD_SYNC_LAB`), ausdrücklich ohne Sicherheitsfreigabe: Die Funktion hat keinen unabhängigen Sicherheitsreview. Nicht für echte Geräte oder echte Zugangsdaten einsetzen.
+Nur in einem ungepackten Entwicklungs-Build mit `SHELLHERD_REMOTE_LAB=1` (unabhängig vom Vault-Sync, der keinen Entwicklungs-Build braucht), ausdrücklich ohne Sicherheitsfreigabe: Die Funktion hat keinen unabhängigen Sicherheitsreview. Nicht für echte Geräte oder echte Zugangsdaten einsetzen.
 
 **Ablauf:**
 
@@ -830,9 +830,9 @@ Nur in einem ungepackten Entwicklungs-Build mit `SHELLHERD_REMOTE_LAB=1` (unabh�
 - Die Geräteidentität bleibt nur mit Schlüsselablage des Betriebssystems erhalten. Ohne sie ist sie temporär, und der Fingerabdruck ändert sich beim nächsten Start. Das gilt auch, wenn die Identitätsdatei nicht geschrieben werden kann.
 - Ein Rückspielen einer älteren gültigen Identitätsdatei bringt alte Pins zurück. Eine Datei im alten Format stuft alle Pins auf ungeprüft zurück. Fälschen lassen sich die Pins damit nicht.
 - Eine bestehende Bildverbindung läuft nach dem Entfernen eines Geräts weiter, weil sie direkt zwischen den Geräten besteht (höchstens bis zum Ende der Sitzung nach fünf Minuten). Neue Anfragen des entfernten Geräts lehnt der Server ab.
-- Ein Wechsel der Server-Adresse verlangt eine neue Einschreibung. Ist das Gerät für eine andere Adresse eingeschrieben, warnt der Dialog („Ein fremder Server kann sich als dein Server ausgeben, indem er dieselbe Server-ID meldet. …“), und die Anmeldung geht nur nach dem Haken `Ich habe die Adresse geprüft und melde dieses Gerät hier neu an.` Die Pins sind je Server-ID und Adresse getrennt. Die eigentliche Absicherung leistet der Server: Nachweise sind an seine Origin gebunden (siehe „Privates Netz und Sync-Lab (Entwicklung)“).
+- Ein Wechsel der Server-Adresse verlangt eine neue Einschreibung. Ist das Gerät für eine andere Adresse eingeschrieben, warnt der Dialog („Ein fremder Server kann sich als dein Server ausgeben, indem er dieselbe Server-ID meldet. …“), und die Anmeldung geht nur nach dem Haken `Ich habe die Adresse geprüft und melde dieses Gerät hier neu an.` Die Pins sind je Server-ID und Adresse getrennt. Die eigentliche Absicherung leistet der Server: Nachweise sind an seine Origin gebunden (siehe „Vault-Sync mit eigenem Server (Beta)“).
 - Die Namensregel erkennt nur eine kleine Tabelle von Lookalikes. Lateinische Verwechslungen (`O`/`0`, `l`/`1`) und Trenn-Buchstaben außerhalb von 0–9 und a–f lassen sich nicht ausschließen. Verlasse dich auf den Fingerabdruck am anderen Gerät, nie auf den Namen.
-- Fremde Objekte im Konto, die kein Vault dieses Kontos sind, überspringt der Sync und meldet sie. Sie belegen weiter das Serverkontingent (100 Objekte, 32 MiB), bis du sie bewusst entfernst (siehe „Privates Netz und Sync-Lab (Entwicklung)“).
+- Fremde Objekte im Konto, die kein Vault dieses Kontos sind, überspringt der Sync und meldet sie. Sie belegen weiter das Serverkontingent (100 Objekte, 32 MiB), bis du sie bewusst entfernst (siehe „Vault-Sync mit eigenem Server (Beta)“).
 - Bestehende Pins aus der Zeit vor dem 16-Zeichen-Stand (48 Bit) bleiben gültig und geprüft. Die Prüfung beim Handshake vergleicht trotzdem den vollen Fingerabdruck.
 - Bisher wurde nur ein Testbild übertragen (Szene mit Fake-Capture). Die Szene kann echtes Capture unter X11 prüfen (`SHELLHERD_REMOTE_CAPTURE_FAKE=0`); dieser Lauf steht noch aus. In einer Wayland-Sitzung (auch über XWayland) liefert die Bildschirmaufnahme derzeit kein Bild bzw. hängt; geprüft ist nur der Fake-Modus. Echtes Capture unter Windows ist nicht manuell geprüft, ebenso nicht der Fensterschutz unter Windows und macOS während der Freigabe.
 - Kein Netzfilter für das Medienfenster: Ein kompromittiertes Medienfenster könnte per eigenem WebRTC nur senden, was es ohnehin sieht, und hat keinen Vault-Zugriff. Die Videodekodierung kann je nach Hardware im GPU-Prozess laufen, den es mit dem Hauptfenster teilt.
@@ -859,20 +859,70 @@ Der Fensterschutz unter Windows (V6) ist implementiert, aber die Laufzeit wurde 
 
 Melde das Ergebnis (Windows-Version, Pfad, Auffälligkeiten) als Befund.
 
-## Privates Netz und Sync-Lab (Entwicklung)
+## Vault-Sync mit eigenem Server (Beta)
 
-### Server mit einem Befehl einrichten
+**Beta · ohne unabhängigen Sicherheitsreview.** Der Vault-Sync ist in der Release-App enthalten, aber standardmäßig aus. Er hat keinen unabhängigen Sicherheitsreview. Ein Server-Vault behält immer eine lokale Kopie; ohne Server arbeitest du offline weiter. Der Standard ist „nur lokal“. Ein Tunnel ist nicht mehr nötig: Der Server spricht HTTPS direkt.
 
-Auf einem Linux-Host mit Docker (Engine ab 28) richtest du den Server mit einem Befehl ein. `--local` ist der Schnelltest nur auf diesem Rechner, `--origin` der Betrieb hinter HTTPS (Proxy oder `tailscale serve`):
+### Von null bis zum synchronisierten Vault
+
+**1. Server auf einem Linux-Host installieren.** Voraussetzung: Docker Engine ab Version 28 und Docker Compose v2. Der Installer holt das signierte Image, richtet Server und Caddy (HTTPS) ein und erzeugt das Konto mit einem generierten Passwort. Er fragt nie nach einem Passwort, gibt keines aus und ändert keine Firewall.
 
 ```bash
-curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/install-server.sh | bash -s -- --local
-curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/install-server.sh | bash -s -- --origin https://sync.example.home
+# DNS-Name: Let's Encrypt, automatisch erneuert
+curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/install-server.sh | bash -s -- --https sync.example.org
+# IPv4-Adresse oder lokaler Name: internes Zertifikat, der Installer druckt den Fingerabdruck
+curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/install-server.sh | bash -s -- --https 192.168.1.20
 ```
 
-Danach: 1. Nur bei `--origin`: `127.0.0.1:8787` unter dieser Origin per HTTPS erreichbar machen (z. B. `tailscale serve --bg 8787` oder ein Reverse-Proxy; der Installer nennt den Schritt). 2. Serverpasswort lesen (der Installer nennt den Befehl). 3. Das erste Gerät mit genau dieser Origin anmelden (bei `--local`: `http://127.0.0.1:8787/`, nicht `localhost`). 4. Die Einschreibung sperren (`lock-enrollment`, der Installer nennt den Befehl). Der Abgleich läuft im Entwicklungsstand nur unter Linux, der Dialog nur im Entwicklungs-Build; wie der ganze Sync-Lab ohne Sicherheitsfreigabe, nicht für echte Vaults. Einzelheiten: `server/README.md`, „Mit einem Befehl einrichten“.
+Ohne `--tls` wählt der Installer bei IPv4-Adressen, Namen ohne Punkt und den Endungen `.local`, `.lan`, `.internal` und `.home.arpa` das interne Zertifikat, sonst Let's Encrypt. Am Ende steht die Zeile `Vault-Sync: Beta · ohne unabhängigen Sicherheitsreview.`, beim internen Zertifikat zusätzlich `Zertifikat: intern, Fingerabdruck SHA-256: …`. Notiere den Fingerabdruck. Dazu nennt der Installer den Befehl, der das Serverpasswort liest (`docker compose -f <Ordner>/compose.yaml run --rm -T --entrypoint cat server /data/initial-password.txt`; die Datei verschwindet nach der ersten Einschreibung). Erneut ausführen aktualisiert den Server und behält Konto, Geräte und Daten; der Fingerabdruck erscheint dann wieder.
 
-Der Sync-Lab (Einstellungen → `Selfhosted Sync einrichten (Entwicklung)`) gibt es nur in einem ungepackten Entwicklungs-Build mit `SHELLHERD_SYNC_LAB=1` (unabhängig vom Fernzugriff-Flag `SHELLHERD_REMOTE_LAB`), nur unter Linux und ausdrücklich ohne Sicherheitsfreigabe: Die Funktion hat keinen unabhängigen Sicherheitsreview. Nicht für echte Vaults oder echte Zugangsdaten einsetzen. Unter anderen Systemen meldet der Dialog „Der Abgleich ist in diesem Entwicklungsstand nur unter Linux verfügbar.“ Gepackte Builds schalten beide Labs aus.
+**2. Firewall freigeben.** Der Installer nennt den Befehl, ändert die Firewall aber nie. Eingehend TCP: bei Let's Encrypt **80 und 443** (80 nur für Ausstellung und Erneuerung des Zertifikats), beim internen Zertifikat nur **443**; kein UDP, nicht 8787.
+
+```bash
+# ufw
+sudo ufw allow 80/tcp && sudo ufw allow 443/tcp && sudo ufw status
+# firewalld
+sudo firewall-cmd --permanent --add-service=http --add-service=https && sudo firewall-cmd --reload
+```
+
+In Cloud-Umgebungen (Hetzner, AWS, Azure, GCP) öffnest du dieselben Ports in der Security Group. Für Let's Encrypt muss der DNS-Name auf den Host zeigen. Docker-Falle: Von Docker veröffentlichte Ports umgehen `ufw`-Regeln, weil Docker eigene iptables-Ketten schreibt. Deshalb veröffentlicht nur Caddy 80 und 443; der Server selbst hat keinen Host-Port. `ufw` schützt hier Host-Dienste, nicht Container-Ports; wer 80 oder 443 sperren will, tut das in der Security Group oder in der `DOCKER-USER`-Kette. Prüfen von einem anderen Rechner: `curl -sS https://<host>/v1/info`. Weitere Hinweise (IPv6, Pins je Hostname, ACME-Fehler): `server/README.md`, „Firewall und Netz“.
+
+**3. Beta einschalten.** In Shellherd: Einstellungen → Allgemein → Abschnitt „Beta“ → Haken „Vault-Sync mit eigenem Server (Beta)“. Der Hinweis dort lautet: „Ohne unabhängigen Sicherheitsreview. Ein Server-Vault behält immer eine lokale Kopie; ohne Server arbeitest du offline weiter. Standard ist „nur lokal“.“ Fehlt auf dem System ein sicherer Schlüsselspeicher (etwa Linux ohne Schlüsselbund), ist der Haken deaktiviert („Auf diesem System fehlt ein sicherer Schlüsselspeicher; der Sync kann hier nicht genutzt werden.“): Die Geräteanmeldung ginge sonst beim Neustart verloren.
+
+**4. Vault mit dem Server verknüpfen.** Vault entsperren, Einstellungen → Vault → Abschnitt „Synchronisierung“ („Dieser Vault ist nur lokal.“) → „Mit Server synchronisieren …“. Der Dialog heißt „Vault mit deinem Server synchronisieren“ und trägt die Marke „Beta · ohne unabhängigen Sicherheitsreview“.
+
+1. Server-URL eingeben, genau die Adresse des Installers (`https://sync.example.org/`), und „Verbinden“. Das prüft nur den Server.
+2. Bei einem internen Zertifikat zeigt der Dialog „Das Zertifikat von … ist nicht öffentlich beglaubigt. Vergleiche den Fingerabdruck mit der Ausgabe des Installers:“ mit Fingerabdruck und Ablaufdatum. Vergleiche ihn **Zeichen für Zeichen** mit der Zeile des Installers, setze den Haken „Der Fingerabdruck stimmt überein“ und wähle „Zertifikat vertrauen“. Shellherd merkt sich den Fingerabdruck je Hostname und verbindet erneut. Ein öffentlich beglaubigtes Zertifikat (Let's Encrypt) braucht diesen Schritt nicht.
+3. Benutzername (der Installer nennt ihn), Serverpasswort und Gerätename, „Gerät anmelden“. Das Passwort geht einmal je Gerät an den Server und wird nicht gespeichert.
+4. Der erste Abgleich legt auf dem leeren Konto einen Wiederherstellungscode an und zeigt ihn genau einmal. **Notiere ihn.** Ohne ihn und ohne ein Gerät mit dem Sync-Schlüssel lässt sich das Konto nicht laden.
+
+Nach einem erfolgreichen manuellen Abgleich ist der Vault verknüpft: Einstellungen → Vault zeigt „Server: <Adresse>“ mit den Knöpfen „Jetzt synchronisieren“ und „Nur lokal verwenden“.
+
+**5. Status-Chip und Offline-Verhalten.** Bei einem verknüpften Vault zeigt die Kopfzeile neben dem Vault-Namen einen Chip. Ein Klick darauf öffnet den Dialog und synchronisiert. Die Phasen:
+
+| Chip | Bedeutung |
+| --- | --- |
+| „Sync: ausstehend“ | Noch kein Lauf seit dem Entsperren oder der letzten Änderung |
+| „Sync läuft …“ | Ein Lauf ist aktiv |
+| „Sync: aktuell“ | Zuletzt synchronisiert (Zeitpunkt im Tooltip) |
+| „Sync: Änderungen bereit“ | Der Server hat neuere Änderungen; ein Klick übernimmt sie |
+| „Sync: offline – lokale Kopie“ | Der Server ist nicht erreichbar; du arbeitest mit der lokalen Kopie weiter |
+| „Sync: Konflikt“ | Zwei Stände lassen sich nicht automatisch zusammenführen; im Dialog lösen |
+| „Sync: Aktion nötig“ | Der Tooltip nennt den Grund, etwa ein geändertes Zertifikat oder ein nicht angemeldetes Gerät |
+
+Die Automatik läuft beim Entsperren und etwa 20 Sekunden nach dem Speichern. Sie lädt lokale Änderungen hoch und prüft den Server, **schreibt aber nie die lokale Vault-Datei, erzeugt nie einen Wiederherstellungscode und schließt nie Sitzungen**. Eingehende Änderungen übernimmst du selbst per Klick auf den Chip oder „Jetzt synchronisieren“. Ein Zertifikatsfehler zeigt immer „Aktion nötig“ (nie „offline“), weil ein geänderter Fingerabdruck ein Angriff sein kann; die Automatik vertraut nie selbst, nur der Dialog nach deiner Bestätigung. Ein Server-Vault bleibt bei Ausfall nutzbar: Alles läuft auf der lokalen Kopie weiter, und der nächste Lauf gleicht ab.
+
+**6. Einschreibung sperren, weitere Geräte per Anmeldecode.** Nach dem ersten Gerät sperrst du die Einschreibung mit Passwort. Der Installer nennt den Befehl:
+
+```bash
+docker compose -f <Ordner>/compose.yaml stop server && docker compose -f <Ordner>/compose.yaml run --rm -T server lock-enrollment && docker compose -f <Ordner>/compose.yaml up -d
+```
+
+Danach nimmt der Server weitere Geräte nur noch mit Anmeldecode an. Auf einem angemeldeten Gerät erzeugt „Gerät einladen“ den Code (zehn Minuten, einmal gültig); das neue Gerät wählt im Schritt „Dieses Gerät anmelden“ „Mit Anmeldecode“ (Einzelheiten unten). Schalte die Beta dort wie in Schritt 3 ein, verknüpfe den Vault wie in Schritt 4 oder lade ihn mit „Vault vom Server laden“.
+
+**7. Zurück zu „Nur lokal“.** Einstellungen → Vault → „Nur lokal verwenden“ und bestätigen („Nur lokal verwenden?“). Der Vault bleibt als lokale Datei erhalten. Die Serverkopie und die Anmeldung dieses Geräts bleiben bestehen, andere Geräte synchronisieren weiter, und du kannst den Vault jederzeit wieder verbinden. Schaltest du die Beta aus, endet die Automatik sofort und alle Verbindungen werden geschlossen; die Verknüpfungen bleiben erhalten.
+
+Schnelltest nur auf einem Rechner: `install-server.sh --local` (Adresse `http://127.0.0.1:8787/`, nicht `localhost`). Betrieb hinter eigenem Reverse-Proxy oder `tailscale serve`: `--origin https://sync.example.home`. `--https` lässt sich nicht mit `--origin`, `--local` oder `--port` kombinieren. Einzelheiten und Server-Betrieb: `server/README.md`, „Mit einem Befehl einrichten“.
 
 **Privates Netz (WireGuard/Tailscale):** Im Fernzugriff- und im Sync-Dialog erlaubt die Option `Privates Netz (WireGuard/Tailscale): HTTP erlauben` HTTP für die Adresse eines privaten Tunnels (10/8, 172.16/12, 192.168/16, 100.64/10, IPv6 `fc00::/7`; keine Namen, kein `fe80::`, keine öffentlichen Adressen). Die Option ist nur für eine WireGuard- oder Tailscale-Adresse dieses Servers gedacht: Außerhalb eines solchen Tunnels könnte das Netz Serverpasswort und Daten mitlesen. Das Vault-Passwort bleibt lokal. Ohne Haken bleibt HTTP nur für `127.0.0.1` und `::1` erlaubt. **Achtung bei 100.64/10:** Dieser Bereich ist erlaubt, weil Tailscale ihn nutzt. Viele Provider nutzen ihn aber auch für Carrier-NAT (CGNAT); dann liegen fremde Kunden im selben „privaten“ Netz und könnten Serverpasswort und Daten mitlesen. Nutze die Option nur mit Tailscale oder WireGuard, nicht in einem Provider-NAT. Der Server-Betrieb steht im Server-README (`compose.wireguard.yaml`).
 
@@ -885,7 +935,7 @@ Der Sync-Lab (Einstellungen → `Selfhosted Sync einrichten (Entwicklung)`) gibt
 - Ein H1-Server ohne Löschen lässt das Konto mit einem H2-Client weiter wachsen, bis der Server 507 meldet. Aktualisiere Server und Clients gemeinsam.
 - Das Löschrecht hat jede Anmeldung des Kontos (Token, 15 min). Wer es missbraucht, kann Objekte entfernen. Der Sync erkennt das Löschen bereits bestätigter Objekte (Meldung zum Verlauf). Noch nie gesehene Objekte lassen sich so unbemerkt zurückhalten.
 
-**Geräte einschreiben (Sync-Lab):** Einstellungen → `Selfhosted Sync einrichten`, Server-URL, `Verbinden` (der Server wird nur geprüft, Fortschritt „Server wird geprüft …“), dann Benutzername, Serverpasswort und Gerätename, `Gerät anmelden`. Das Passwort geht einmal je Gerät über die Leitung (TLS oder privates Netz). Danach öffnet `Sitzung öffnen` eine Sitzung mit dem Schlüssel des Geräts, ohne Passwort. Es gibt keinen Passwort-Login mehr. Die eingegebene Adresse muss genau die sein, die der Server als `SHELLHERD_SERVER_ORIGIN` kennt (Schema und Host, ohne Pfad); Einschreibung, Sitzung und Widerruf sind an diese Origin gebunden. Weicht sie ab, meldet der Dialog beim `Verbinden`, dass der Server nicht bestätigt werden konnte. Ist das Gerät für diesen Server schon unter einer anderen Adresse eingeschrieben, verlangt `Gerät anmelden` zuerst den Haken `Ich habe die Adresse geprüft und melde dieses Gerät hier neu an.` Der Gerätename hat 1–64 Zeichen (Buchstaben, Ziffern, Leerzeichen und `- _ . , ( ) '`); eine Folge von 8 oder mehr Zeichen aus 0–9 und a–f ist verboten, auch durch Leerzeichen getrennt. Ein Server oder Client auf dem Stand vor diesem Verfahren ist nicht kompatibel: Der Dialog meldet, dass der Server die Geräteanmeldung nicht unterstützt. Das Serverpasswort darf nicht das Vault-Passwort sein. Diese Prüfung vor dem Senden läuft **nur bei entsperrtem Vault**: Bei gesperrtem Vault gibt es nichts zu vergleichen, und die Anmeldung wird nicht blockiert. Entsperre den Vault vorher oder wähle bewusst ein anderes Passwort.
+**Geräte einschreiben:** Einstellungen → Vault → `Mit Server synchronisieren …`, Server-URL, `Verbinden` (der Server wird nur geprüft, Fortschritt „Server wird geprüft …“), dann Benutzername, Serverpasswort und Gerätename, `Gerät anmelden`. Das Passwort geht einmal je Gerät über die Leitung (TLS oder privates Netz). Danach öffnet `Sitzung öffnen` eine Sitzung mit dem Schlüssel des Geräts, ohne Passwort. Es gibt keinen Passwort-Login mehr. Die eingegebene Adresse muss genau die sein, die der Server als `SHELLHERD_SERVER_ORIGIN` kennt (Schema und Host, ohne Pfad); Einschreibung, Sitzung und Widerruf sind an diese Origin gebunden. Weicht sie ab, meldet der Dialog beim `Verbinden`, dass der Server nicht bestätigt werden konnte. Ist das Gerät für diesen Server schon unter einer anderen Adresse eingeschrieben, verlangt `Gerät anmelden` zuerst den Haken `Ich habe die Adresse geprüft und melde dieses Gerät hier neu an.` Der Gerätename hat 1–64 Zeichen (Buchstaben, Ziffern, Leerzeichen und `- _ . , ( ) '`); eine Folge von 8 oder mehr Zeichen aus 0–9 und a–f ist verboten, auch durch Leerzeichen getrennt. Ein Server oder Client auf dem Stand vor diesem Verfahren ist nicht kompatibel: Der Dialog meldet, dass der Server die Geräteanmeldung nicht unterstützt. Das Serverpasswort darf nicht das Vault-Passwort sein. Diese Prüfung vor dem Senden läuft **nur bei entsperrtem Vault**: Bei gesperrtem Vault gibt es nichts zu vergleichen, und die Anmeldung wird nicht blockiert. Entsperre den Vault vorher oder wähle bewusst ein anderes Passwort.
 
 **Mit Anmeldecode einschreiben:** Im Schritt „Dieses Gerät anmelden“ wählst du oben `Mit Anmeldecode` statt `Mit Serverpasswort`. Dann gibst du den Anmeldecode (32 Zeichen) und einen Gerätenamen ein, `Mit Anmeldecode anmelden`; ein Serverpasswort ist nicht nötig. Den Code erzeugt ein bereits angemeldetes Gerät (siehe „Gerät einladen“). Meldet der Server `invite-only` (Betreiber hat `lock-enrollment` ausgeführt, siehe Server-README), ist `Mit Anmeldecode` vorausgewählt. Die Passwortform bleibt wählbar, endet aber mit „Dieser Server nimmt neue Geräte nur mit Anmeldecode an. Erzeuge ihn auf einem angemeldeten Gerät.“ Ist der Code falsch, abgelaufen oder schon verwendet, erscheint „Der Anmeldecode ist falsch, abgelaufen oder schon verwendet. Erzeuge auf dem angemeldeten Gerät einen neuen.“
 
@@ -905,7 +955,7 @@ Jedes andere Gerät meldet beim nächsten Abgleich `Der Sync-Schlüssel wurde au
 
 **Versionen entfernter Geräte:** Jede Version trägt einen Autorenstempel (Gerät und Signatur). Eine Version eines entfernten Geräts, die nach dem Entfernen entstand, übernimmt der Sync nicht automatisch; der Dialog meldet `{{count}} Versionen entfernter Geräte wurden nicht übernommen.` Versionen von Geräten, die der Server nicht mehr kennt (etwa abgelaufene temporäre Geräte), bleiben gültig und werden gezählt (`… stammen von Geräten, die der Server nicht mehr kennt`).
 
-**Fremde Objekte entfernen:** Ein Serverkonto trägt genau einen Vault. Meldet der Sync fremde Objekte, entfernt `Fremde Objekte entfernen` nur Objekte, die sich mit dem Sync-Schlüssel dieses Kontos nicht lesen lassen (Linux, Vault entsperrt), darunter Objekte im Format vor diesem Stand. Lesbare Objekte, auch von neueren Clients, bleiben erhalten. Das Ergebnis lautet `{{count}} fremde Objekte wurden entfernt.` (bei null: nichts wird gelöscht). Verschlüsselte **Versionen** mit einem anderen Sync-Schlüssel entfernt Shellherd nur auf ausdrückliche Anforderung: Der Haken `Auch verschlüsselte Versionen entfernen, die mit einem anderen Sync-Schlüssel erstellt wurden` warnt, dass ein Gerät, das noch mit diesem Schlüssel abgleicht, seine Serverhistorie verliert (sein lokaler Vault bleibt).
+**Fremde Objekte entfernen:** Ein Serverkonto trägt genau einen Vault. Meldet der Sync fremde Objekte, entfernt `Fremde Objekte entfernen` nur Objekte, die sich mit dem Sync-Schlüssel dieses Kontos nicht lesen lassen (Vault entsperrt), darunter Objekte im Format vor diesem Stand. Lesbare Objekte, auch von neueren Clients, bleiben erhalten. Das Ergebnis lautet `{{count}} fremde Objekte wurden entfernt.` (bei null: nichts wird gelöscht). Verschlüsselte **Versionen** mit einem anderen Sync-Schlüssel entfernt Shellherd nur auf ausdrückliche Anforderung: Der Haken `Auch verschlüsselte Versionen entfernen, die mit einem anderen Sync-Schlüssel erstellt wurden` warnt, dass ein Gerät, das noch mit diesem Schlüssel abgleicht, seine Serverhistorie verliert (sein lokaler Vault bleibt).
 
 **Anderer Server (`.sync-state`):** Der Sync-Zustand neben dem Vault merkt sich die Server-ID. Gehört er zu einem anderen Server, endet der Abgleich ohne Änderung mit „Der Sync-Zustand dieses Vaults gehört zu einem anderen Server. …“. Um den Vault mit diesem Server zu verbinden, lösche die Datei `.sync-state` neben dem Vault (vorher sichern; bei mehreren Geräten gilt die Reihenfolge aus „Migration“).
 
@@ -917,7 +967,7 @@ Jedes andere Gerät meldet beim nächsten Abgleich `Der Sync-Schlüssel wurde au
 
 **Upgrade auf H4 (Lab-Bruch):** Hülle, Keybox, Autorenstempel, Nachweis, Sync-Zustand und Identitätsdatei bekommen neue Formate (Schlüsselepochen, Body-Digest im Nachweis, Roster-Schnappschuss). Geräte schreiben sich **nicht** neu ein, die Identitätsdatei wird beim ersten Lesen automatisch v4. Alle Geräte und der Server werden gemeinsam aktualisiert (ein Client vor H4 bekommt am neuen Server 400 und 401, ein neuer Client am alten Server `unavailable`). Reihenfolge wie bei der Migration unten: vorher überall abgleichen, auf dem ersten Gerät `.sync-state` löschen und neu abgleichen (Epoche 1, neuer Wiederherstellungscode), auf jedem weiteren Gerät den Vault neu vom Server laden. Der alte Zustand ergibt `Der lokale Sync-Zustand stammt aus einer älteren Lab-Version. …`. Danach am Server `lock-enrollment` ausführen.
 
-**Prüfung der App (Szenen):** Die Szene `sync-scene.mjs` (Skill `run-app`) zeigt den Ablauf mit zwei Instanzen: Einschreibung mit Passwort, Anmeldecode, Laden mit Code, Hinweis „Neues Gerät“, Schlüssel erneuern, Übernahme mit neuem Code, Entfernen. Sie läuft auch in CI (Linux, `xvfb-run`). Ein Release-Build (`npm run dist*`, `SHELLHERD_RELEASE=1`) enthält den Lab-Code nicht mehr; die Szenen brechen dort mit der Meldung `out/ ohne Lab-Code (Release-Build). Neu bauen: npx electron-vite build` ab.
+**Prüfung der App (Szenen):** Die Szene `sync-scene.mjs` (Skill `run-app`) zeigt den Ablauf mit zwei Instanzen: Einschreibung mit Passwort, Anmeldecode, Laden mit Code, Hinweis „Neues Gerät“, Schlüssel erneuern, Übernahme mit neuem Code, Entfernen. Sie läuft auch in CI (Linux, `xvfb-run`). Die Szene `sync-beta-scene.mjs` zeigt unter Windows und Linux ohne Docker und ohne Sync-Server den Beta-Schalter, den verknüpften Vault, den Status-Chip und den Zertifikatsschritt.
 
 **Migration von einem Stand vor H3:** Der Sync-Zustand (`.sync-state`) und die Serverobjekte haben ein neues Format. Reihenfolge bei mehreren Geräten: Vorher alle Geräte mit dem alten Stand abgleichen. Dann auf dem ersten Gerät die Datei `.sync-state` löschen und neu abgleichen (der lokale Vault wird als neue Wurzel hochgeladen, der Wiederherstellungscode erscheint). Auf jedem weiteren Gerät den Vault nicht abgleichen, sondern über `Vault vom Server laden` neu laden. Wer mehrere Geräte unabhängig neu abgleicht, erzeugt zwei Wurzeln ohne gemeinsame Basis und damit einen Konflikt ohne Auflösungsweg. Alte Objekte auf dem Server lassen sich mit `Fremde Objekte entfernen` löschen.
 

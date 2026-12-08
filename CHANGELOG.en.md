@@ -4,6 +4,12 @@ All notable changes to Shellherd (called Terminus up to 0.9.0). Version numbers 
 MAJOR for incompatible changes (e.g. to the vault format), MINOR for new features, PATCH for bug fixes.
 Every version needs a section `## [x.y.z] – YYYY-MM-DD` here; the build fails otherwise.
 
+## [0.35.0] – 2026-12-08
+
+- New (beta): Vault sync with your own server as a beta in the release app: switch it on in the settings, keep each vault local or sync it with a server, see the state in the header; no independent security review.
+- New: Server installer with HTTPS through Caddy (Let's Encrypt or an internal certificate with fingerprint) and a firewall guide.
+- New: Sync now also runs on Windows.
+
 ## [0.34.0] – 2026-12-08
 
 - New (development): The storage and rendezvous server can be set up on a Linux host with Docker in one command (install-server.sh, quick test with --local or operation behind HTTPS with --origin). The server image is published signed in the GitHub Container Registry and anchored through server-image.txt in the release's signed checksums. Also new: init --generated for setup without a terminal; the generated password still lives only in a protected file.
