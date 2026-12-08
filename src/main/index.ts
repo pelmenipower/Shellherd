@@ -42,7 +42,10 @@ import { LANGUAGE_SETTINGS, LOCALE_ARG } from '../shared/locale';
 import { THEME_SETTINGS } from '../shared/theme';
 import { localeStore } from './locale';
 import { mainT, setMainLocale } from './i18n';
-import { localTestUrl, readImport } from './import-source';
+import { localTestUrl, readImport, unlockImport } from './import-source';
+import { ImportSession } from './import-session';
+import { commitImport } from './import-commit';
+import { toVaultAppError } from './vault/ipc-error';
 import { UPDATE_URL, UpdateChecker } from './update-check';
 import { UPDATE_VERSION, detectInstallKind, planUpdateLaunch } from './update-launch';
 import { RecentVaults } from './vault/recent-vaults';
@@ -425,7 +428,9 @@ app.whenReady().then(async () => {
   const protectWindows = (on: boolean): void => {
     protection.setLocked(on);
   };
+  const importSession = new ImportSession();
   syncVaultChanged = snapshot => {
+    importSession.clear();
     // Synced configuration never silently keeps sessions created with the previous configuration.
     authPrompts?.cancelAll(); sshSessionManager?.closeAll(); rdpSessionManager?.closeAll(); sftpSessionManager?.closeAll(); assistant?.cancelAll(); containerDiscovery?.closeAll(); kubeSessions?.closeAll();
     closeSecondaryWindows(); protectWindows(false); autoLock?.touch(); announce(IPC_CHANNELS.vaultUnlocked);
@@ -433,16 +438,16 @@ app.whenReady().then(async () => {
     const recent = new RecentVaults(join(app.getPath('userData'), 'settings.json'), join(app.getPath('userData'), 'last-vault.json'));
     void recent.touch(snapshot.filePath).catch(() => {});
   };
-  registerVaultIpcHandlers({
-    onSessionChange: () => { closeAllSessions(); closeSecondaryWindows(); protectWindows(false); },
-    onLock: () => { protectWindows(true); syncLabHost?.reset(); remoteLabHost?.reset('locked'); sshSessionManager?.stopToolbars(); authPrompts?.cancelAll(); announce(IPC_CHANNELS.vaultLocked, {} satisfies VaultLockedInfo); },
+  const vaultIpc = registerVaultIpcHandlers({
+    onSessionChange: () => { importSession.clear(); closeAllSessions(); closeSecondaryWindows(); protectWindows(false); },
+    onLock: () => { importSession.clear(); protectWindows(true); syncLabHost?.reset(); remoteLabHost?.reset('locked'); sshSessionManager?.stopToolbars(); authPrompts?.cancelAll(); announce(IPC_CHANNELS.vaultLocked, {} satisfies VaultLockedInfo); },
     onUnlock: () => { protectWindows(false); autoLock?.touch(); announce(IPC_CHANNELS.vaultUnlocked); },
     onVaultChange: () => { broadcastCatalog(); ai.broadcast(); rdpSessionManager.prewarm(); kubeSessions?.refreshStatus(); },
     guard: event => windowRegistry.requireMain(event),
   });
   autoLock = new AutoLock({
     minutes: () => vaultSessionManager.isUnlocked() ? vaultSessionManager.getSnapshot().vault.settings.autoLockMinutes : 0,
-    lock: minutes => { try { vaultSessionManager.lock(); } finally { protectWindows(true); syncLabHost?.reset(); remoteLabHost?.reset('locked'); sshSessionManager?.stopToolbars(); authPrompts?.cancelAll(); announce(IPC_CHANNELS.vaultLocked, { minutes } satisfies VaultLockedInfo); } },
+    lock: minutes => { try { vaultSessionManager.lock(); } finally { importSession.clear(); protectWindows(true); syncLabHost?.reset(); remoteLabHost?.reset('locked'); sshSessionManager?.stopToolbars(); authPrompts?.cancelAll(); announce(IPC_CHANNELS.vaultLocked, { minutes } satisfies VaultLockedInfo); } },
     systemIdleSeconds: () => powerMonitor.getSystemIdleTime(),
     rdpConnected: () => rdpSessionManager.hasConnected(),
   });
@@ -458,7 +463,28 @@ app.whenReady().then(async () => {
     vaultSessionManager.getSnapshot();
     const parsed = z.enum(['openssh', 'putty', 'winscp', 'mremoteng']).safeParse(source);
     if (!parsed.success) throw new AppError('core.invalidRequest');
-    return readImport(parsed.data, BrowserWindow.fromWebContents(event.sender));
+    return readImport(parsed.data, BrowserWindow.fromWebContents(event.sender), importSession);
+  });
+  ipcMain.handle(IPC_CHANNELS.importUnlock, (event, password: unknown) => {
+    windowRegistry.requireMain(event);
+    vaultSessionManager.getSnapshot();
+    const parsed = z.string().min(1).max(1024).safeParse(password);
+    if (!parsed.success) throw new AppError('core.invalidRequest');
+    return unlockImport(importSession, parsed.data);
+  });
+  ipcMain.handle(IPC_CHANNELS.importCommit, async (event, request: unknown) => {
+    try {
+      windowRegistry.requireMain(event);
+      vaultSessionManager.getSnapshot();
+      return await commitImport(importSession, request, { current: () => vaultSessionManager.getSnapshot().vault, save: vaultIpc.saveCurrent });
+    } catch (error) {
+      throw toVaultAppError(error);
+    }
+  });
+  // Discarding never needs an unlocked vault.
+  ipcMain.handle(IPC_CHANNELS.importDiscard, event => {
+    windowRegistry.requireMain(event);
+    importSession.clear();
   });
 
   // Test hook for the update URL: only a local fake server is accepted.
