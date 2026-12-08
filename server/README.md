@@ -23,9 +23,9 @@ curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/in
 
 Voraussetzung: Docker Engine ab Version 28 und Docker Compose v2 oder neuer; ältere Engines lehnt der Installer ab. Verfügbar ab Shellherd 0.34.0.
 
-Am Ende nennt der Installer die Adresse, den Befehl zum Lesen des Serverpassworts (`/data/initial-password.txt`, verschwindet nach der ersten Einschreibung), die Schritte zum Anmelden des ersten Geräts und zum Sperren der Einschreibung. Erneut ausführen aktualisiert auf das neueste Release und behält Konto, Geräte und Daten. Ein Wechsel der Origin (z. B. von `--local` zu `--origin`) bindet eingeschriebene Geräte neu; sie müssen sich erneut anmelden. Weitere Optionen: `--port`, `--user`, `--dir`, `--version`, `--help`. Entfernen: `docker compose -f /opt/shellherd-server/compose.yaml down -v` (das löscht Daten und Konto).
+Am Ende nennt der Installer die Adresse, den Befehl zum Lesen des Serverpassworts (`/data/initial-password.txt`, verschwindet nach der ersten Einschreibung), die Schritte zum Anmelden des ersten Geräts und zum Sperren der Einschreibung. Erneut ausführen aktualisiert auf das neueste Release und behält Konto, Geräte und Daten. Ein Wechsel der Origin (z. B. von `--local` zu `--origin`) bindet eingeschriebene Geräte neu: `unlock-enrollment` ausführen, bei gelöschter Passwortdatei mit `rotate-password` ein neues Serverpasswort setzen, Geräte neu einschreiben und wieder `lock-enrollment`. Für einen Schnelltest neben einer echten Installation eigenen Ordner und Port wählen: `--local --dir ~/shellherd-test --port 8788`. Weitere Optionen: `--port`, `--user`, `--dir`, `--version`, `--help`. Entfernen: `docker compose -f <Ordner>/compose.yaml down -v` (Ordner `/opt/shellherd-server` oder `~/shellherd-server`; das löscht Daten und Konto).
 
-Die App verbindet sich mit genau der Origin (bei `--local`: `http://127.0.0.1:8787/`, nicht `localhost`). Den Dialog gibt es nur im Entwicklungs-Build aus dem Checkout (`SHELLHERD_SYNC_LAB=1 npm run dev`), nicht in der installierten App; der Abgleich läuft im Entwicklungsstand nur unter Linux (siehe Handbuch, „Privates Netz und Sync-Lab“). Der Installer prüft das Image über `server-image.txt` im signierten `SHA256SUMS` des Releases und, wenn `cosign` installiert ist, zusätzlich die Sigstore-Signatur des Images.
+Die App verbindet sich mit genau der Origin (bei `--local`: `http://127.0.0.1:8787/`, nicht `localhost`). Den Dialog gibt es nur im Entwicklungs-Build aus dem Checkout (`SHELLHERD_SYNC_LAB=1 npm run dev`), nicht in der installierten App; der Abgleich läuft im Entwicklungsstand nur unter Linux (siehe Handbuch, „Privates Netz und Sync-Lab“). Der Installer prüft `server-image.txt` gegen `SHA256SUMS` des Releases und zieht das Image nur per Digest. Ist `cosign` installiert, prüft er zusätzlich die Sigstore-Signaturen von `SHA256SUMS` und Image; ohne `cosign` bleibt es bei den Prüfsummen.
 
 ## Docker Compose aus dem Checkout (Betrieb hinter Reverse-Proxy)
 
@@ -64,11 +64,13 @@ mit **mindestens 20 Zeichen** und Wiederholung ab. Ein generiertes Passwort
 erscheint nie im Terminal oder Container-Log: Es liegt in `/data/initial-password.txt`
 (Modus 0600) und wird nach der ersten erfolgreichen Geräteanmeldung vom Server
 gelöscht. Lesen, solange die Datei existiert (nur mit `--rm`, damit kein Container
-zurückbleibt). Ohne Terminal (Skripte, cloud-init, der Installer) erzeugt `init --generated <benutzername>` das Konto mit generiertem Passwort in derselben Datei; ein eigenes Passwort ist in diesem Modus nicht möglich.
+zurückbleibt):
 
 ```sh
 docker compose -f server/compose.yaml run --rm --entrypoint cat server /data/initial-password.txt
 ```
+
+Ohne Terminal (Skripte, cloud-init, der Installer) erzeugt `init --generated <benutzername>` das Konto mit generiertem Passwort in derselben Datei; ein eigenes Passwort ist in diesem Modus nicht möglich.
 
 Kein Passwort in Kommandozeile, Compose-Datei oder Umgebungsvariable. Das
 Vault-Passwort bleibt ein separates, ausschließlich lokal verwendetes Geheimnis.
@@ -414,7 +416,7 @@ ausführen. Danach `docker compose -f server/compose.yaml up -d --build`.
 cosign verify ghcr.io/pelmenipower/shellherd-server@<digest> --certificate-identity https://github.com/pelmenipower/Shellherd/.github/workflows/release.yml@refs/heads/main --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-Maintainer: Nach dem ersten Release das GHCR-Paket einmalig auf „public“ stellen und mit dem Repository verknüpfen; der Workflow kann das nicht.
+Maintainer: Nach dem ersten Release das GHCR-Paket einmalig auf „public“ stellen und mit dem Repository verknüpfen; der Workflow kann das nicht. Bis dahin bleibt das Release ein Entwurf (Step „Check anonymous access to the server image“); danach den Job `publish` erneut starten.
 
 ## Lokal ohne Container
 

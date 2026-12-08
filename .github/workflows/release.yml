@@ -310,6 +310,7 @@ jobs:
     needs: [version, container-check]
     if: needs.version.outputs.exists == 'false'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
@@ -321,8 +322,13 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      # Helper images pinned by digest (tags qemu-v10.2.3 and v0.35.1, resolved 2026-12-08 via the Docker Hub registry API).
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+        with:
+          image: tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+        with:
+          driver-opts: image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
       - if: env.DRY == 'false'
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
@@ -481,6 +487,15 @@ jobs:
           subject-name: ghcr.io/pelmenipower/shellherd-server
           subject-digest: ${{ steps.image.outputs.digest }}
           push-to-registry: true
+      - name: Check anonymous access to the server image
+        shell: bash
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          ref="ghcr.io/pelmenipower/shellherd-server@${DIGEST}"
+          docker logout ghcr.io
+          docker buildx imagetools inspect "$ref" > /dev/null || { echo "::error::Das Server-Image ist anonym nicht abrufbar. GHCR-Paket auf public stellen und den Job publish erneut starten; das Release bleibt bis dahin Entwurf."; exit 1; }
+          cosign verify "$ref"             --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@${GITHUB_REF}"             --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
       - name: Publish release
         shell: bash
         run: gh release edit "$TAG" --draft=false --latest
