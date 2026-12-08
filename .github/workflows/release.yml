@@ -495,7 +495,9 @@ jobs:
           ref="ghcr.io/pelmenipower/shellherd-server@${DIGEST}"
           docker logout ghcr.io
           docker buildx imagetools inspect "$ref" > /dev/null || { echo "::error::Das Server-Image ist anonym nicht abrufbar. GHCR-Paket auf public stellen und den Job publish erneut starten; das Release bleibt bis dahin Entwurf."; exit 1; }
-          cosign verify "$ref"             --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@${GITHUB_REF}"             --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          cosign verify "$ref" \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@${GITHUB_REF}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
       - name: Publish release
         shell: bash
         run: gh release edit "$TAG" --draft=false --latest

@@ -245,8 +245,8 @@ check_environment() {
 acquire_lock() {
   local lock_dir
   if ((EUID == 0)); then
-    # Root must not use a world-writable directory: another user could pre-create and hold the lock.
-    if [[ -d /run/lock ]]; then lock_dir=/run/lock; else lock_dir=/run; fi
+    # Root must not use a world-writable directory (/tmp, /run/lock): another user could pre-create and hold the lock.
+    lock_dir=/run
   else
     lock_dir=${XDG_RUNTIME_DIR:-/tmp}
   fi

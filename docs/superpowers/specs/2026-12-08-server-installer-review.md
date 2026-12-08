@@ -164,3 +164,76 @@ Optional einfacher: Der einzige `RUN` im Dockerfile (`mkdir/chown/chmod /data`) 
 | **F2 Release und Doku** | `.github/workflows/release.yml`, `server/README.md`, `docs/handbuch.md`, `docs/manual.md` | R-M1, R-M2, R-M3 (README), R-m5, R-m6, R-m7 | Der Workflow wird von vitest nicht geparst. Die Doku ist nicht testrelevant. Keine Versions- oder CHANGELOG-Änderung. |
 
 Nach beiden Fixes: lokal `npm run typecheck` und `npx vitest run`. Danach T6, also ein grüner CI-Linux-Job (smoke, Container-Check, Installer-Check, Linux-vitest inklusive `server-installer.test.mjs` und `account-init.test.mjs`) und ein grüner Release-Dry-Run. Erst dann ist der Branch freigegeben.
+
+## 6. Nachprüfung (nach F1 `57f4dda` und F2 `b1dd071`)
+
+Stand 2026-12-08 · Prüfer: Opus (Stufe 5) · Grundlage: `git show HEAD~1 HEAD`, Berichte `.superpowers/sdd/2026-12-08-server-quickstart/F1-report.md` und `F2-report.md`.
+
+**Urteil: freigegeben nach T6, mit zwei kleinen Nachbesserungen vor dem Merge.** Von 12 Befunden sind 11 ADDRESSED und 1 PARTIAL (R-m3). Neu sind 3 Minor-Befunde (N-m1 bis N-m3), kein neuer Blocker und kein neuer Major.
+
+### 6.1 Lokal geprüft
+
+- `npm run typecheck` grün. `npx vitest run`: 226 Dateien bestanden, 20 übersprungen; 3708 Tests bestanden, 373 übersprungen. Die Linux-Dateien sind unter Windows weiterhin übersprungen.
+- `bash -n install-server.sh` ok, `node --check scripts/check-server-installer.mjs` ok.
+- Git-Bash-Stub-Läufe mit dem Docker-Stub aus `server-installer.test.mjs` (wörtlich nachgebaut, dazu Stubs für `uname`, `flock`, `sleep`, `cosign` und `curl`):
+  - `ENGINE=''` → Exit 1 mit „gefunden: unbekannt“.
+  - `PULL_EXIT=1` → Exit 1 mit „Das Image konnte nicht geladen werden: ghcr.io/…@sha256:…“. Der Zielordner existiert danach nicht.
+  - `COSIGN_IMAGE_EXIT=1` → Exit 1 ohne `pull`-Aufruf.
+  - Erfolgslauf, Docker-Reihenfolge: `info`, `version`, `compose version`, `pull <image>@<digest>`, `up --no-start`, `run … --entrypoint test`, `run … init --generated`, `up -d`.
+  - Origin-Wechsel mit `UP_NO_START_EXIT=1` → beide Warnzeilen erst nach der Image-Prüfung, danach die Meldung mit `172.31.87.0/24`, kein `init`.
+  - `--user bob` mit `INIT_EXIT=1` → conf behält `ACCOUNT=shellherd`.
+  - Origin-Wechsel mit `ENGINE=27.5.1` → keine Origin-Warnung.
+- Helper-Digests per Docker-Hub-Registry-API nachgeprüft (HEAD auf das Manifest):
+  - `tonistiigi/binfmt:qemu-v10.2.3` → `sha256:400a4873…66f0`
+  - `moby/buildkit:v0.35.1` → `sha256:baf6138e…0b4c`
+
+  Beide stimmen mit `release.yml:328` und `:331` überein. Es sind Index-Digests (`application/vnd.oci.image.index.v1+json`), sie gelten also für jede Runner-Architektur.
+
+### 6.2 Befunde
+
+| Befund | Status | Beleg |
+| --- | --- | --- |
+| R-B1 | ADDRESSED | Stub `server-installer.test.mjs:49-50` nutzt `${ENGINE-…}`/`${COMPOSE-…}`. Test `:188-190` prüft Exit 1 und „gefunden: unbekannt“. Per Stub-Lauf belegt. |
+| R-M1 | ADDRESSED | `release.yml:490-498` steht nach Tag, Signatur und Attestierung und vor „Publish release“ (`:499`). Der Step ändert keine `permissions` und bringt kein Token ein. `docker logout ghcr.io` entfernt die Anmeldung aus `login-action`. Der Job setzt nur `GH_TOKEN`, nicht `GITHUB_TOKEN`, deshalb greift auch der GitHub-Keychain von cosign nicht: `imagetools inspect` und `cosign verify` laufen anonym. Ein erneuter Lauf von `publish` ist idempotent: Der Draft wird wiederverwendet, der Upload läuft mit `--clobber`, Tag und Signatur werden wiederholt. `server/README.md:419` nennt den Ablauf wörtlich. Zur Form siehe N-m3. |
+| R-M2 | ADDRESSED | `docs/handbuch.md:873` und `docs/manual.md:820` stimmen wörtlich mit dem Fix-Text überein, einschließlich HTTPS-Schritt und „nicht für echte Vaults“. |
+| R-M3 | ADDRESSED | Installer `install-server.sh:490-493`, zweite Zeile wörtlich. Test `:453`. README `:26` wörtlich. Der Verweis „Einschreibung sperren“ zeigt auf den fetten Absatz `server/README.md:221`. |
+| R-m1 | ADDRESSED | `up --no-start` vor dem `test`-Lauf (`install-server.sh:427`) mit gemeinsamer Meldung `up_failed`. `write_conf` erst nach erfolgreichem `init` (`:439`). Die Tests `:407-424` passen zum Stub: `*'init --generated'*` und `*'up --no-start'*` stehen vor `--entrypoint test`. Hinweis ohne Befund: Bei `--no-start` bindet Docker keine Ports, der Port-Teil der Meldung trifft dort also nie zu. Unschädlich. |
+| R-m2 | ADDRESSED, Testschutz geschwächt (N-m1) | `docker pull "$image"` am Ende des Release-Zweigs (`:334`), nach der cosign-Prüfung. `compose pull` ist entfernt. Test `:217-225`: Bei Pull-Fehler entsteht kein Ordner. |
+| R-m3 | PARTIAL | Siehe N-m2. Gegenüber vorher eine Verbesserung (unter Fedora/RHEL ist `/run/lock` `0755 root`), unter Debian/Ubuntu aber nicht. |
+| R-m4 | ADDRESSED (CI ausstehend) | `check-server-installer.mjs:86-101`: `down -v` des Proxy-Projekts, `--origin` auf `localDir`, Warnung, `/v1/info` mit neuer Origin, Gateway `172.31.87.1`. Die Pause läuft in jeder Schleifenrunde (`:79`, `:97`). Ob Compose das Netz beim Wechsel neu anlegt, zeigt erst der CI-Linux-Lauf. |
+| R-m5 | ADDRESSED | `release.yml:313` setzt `timeout-minutes: 30`. Die Pins `:328`/`:331` sind gegen die Registry geprüft (6.1), der Kommentar nennt Tag und Datum. |
+| R-m6 | ADDRESSED | `server/README.md:26` (a) und `:28` (b) wörtlich. |
+| R-m7 | ADDRESSED | `server/README.md:67-73`: Doppelpunkt, Codeblock, danach eigener Absatz. |
+| R-m8 | ADDRESSED | `resolve_mode` setzt nur `origin_changed`. Die Ausgabe kommt in `main` nach Lock und `resolve_image` und vor `write_files`. Test `:477-484`. Dass die conf ohne Lock gelesen wird, bleibt bestehen und ist ACCEPTED: V6-2 verlangt Modusfehler vor dem ersten Docker-Aufruf, und gelesen wird nur. |
+
+Nebenbei behoben: Die beiden alten `init`-Fehlertests nutzten einen eigenen Docker-Stub ohne Engine-Version. Sie wären am Engine-28-Check gescheitert und nie bis `init` gekommen. F1 hat sie auf `INIT_EXIT` umgestellt (`:426-433`). Das war ein zweiter latenter CI-Fehler neben R-B1.
+
+### 6.3 Neue Befunde im Fix-Diff
+
+**N-m1 (Minor) – Fünf Schutz-Assertions sind seit R-m2 wirkungslos.**
+`scripts/server-installer.test.mjs:247`, `:259`, `:280`, `:284`, `:306` prüfen `not.toContain(' pull')`. Der Stub schreibt `$*` zeilenweise. Früher lautete die Zeile `compose -f … pull`, jetzt beginnt sie mit `pull ghcr.io/…`, ohne Leerzeichen davor. Im Stub-Lauf ergibt `grep -c ' pull'` auch nach einem erfolgreichen Pull 0.
+*Fehlerszenario:* Ein späterer Umbau zieht das Image vor `verify_asset` oder vor `cosign verify`. Die Tests „checksum wrong“, „wrong format“ und „invalid signature“ bleiben trotzdem grün, obwohl sie genau die Reihenfolge „erst prüfen, dann ziehen“ absichern sollen.
+*Fix:* An allen fünf Stellen `expect(log('docker')).not.toMatch(/^pull /m)`.
+
+**N-m2 (Minor) – `/run/lock` ist unter Debian/Ubuntu ebenfalls für alle beschreibbar (R-m3 nur teilweise behoben).**
+`install-server.sh:249`. Unter Debian und Ubuntu, den üblichen Docker-Hosts, ist `/run/lock` ein tmpfs mit Modus `1777`, eine Debian-Anpassung für Legacy-Lockfiles. Ein lokaler Benutzer kann dort `shellherd-server-install-0.lock` anlegen und mit `flock` halten. Mit `fs.protected_regular` (systemd-Standard) scheitert für root schon `exec 9>>`. Der Fix folgt wörtlich meiner Vorgabe in R-m3. Die Vorgabe war an dieser Stelle falsch.
+*Fehlerszenario:* Ein beliebiger lokaler Benutzer blockiert `sudo`-Installationen und Updates dauerhaft, entweder mit „läuft bereits“ oder mit einem rohen Bash-Fehler. Nur die Verfügbarkeit ist betroffen, Daten und Secrets nicht.
+*Fix:* Für root `lock_dir=/run` (auf allen systemd-Systemen `0755 root`), die Prüfung auf `/run/lock` entfällt. Der Testpfad (Nicht-root mit `XDG_RUNTIME_DIR`) bleibt unverändert.
+
+**N-m3 (Minor, nur Form) – Zeilenfortsetzungen im neuen Workflow-Step zusammengezogen.**
+`.github/workflows/release.yml:498`. Die drei `cosign verify`-Zeilen aus dem Fix-Text stehen auf einer Zeile, die Backslashes sind durch Leerzeichenblöcke ersetzt. Das ist gültiges Bash und funktional gleich, aber schwer lesbar und anders als die Schwester-Steps (`:482-484`).
+*Fix:* Mit `\` auf drei Zeilen umbrechen wie in `:482-484`.
+
+Darüber hinaus keine neuen Fehler. Geprüft wurden:
+- Reihenfolge im Installer: prüfen, `pull`, Warnung, Schreiben, `up --no-start`, `init`, `up -d`.
+- Sicherheitszusagen aus Abschnitt 1: unverändert, also kein Passwort in env, argv oder stdout und jeder neue Docker-Aufruf mit `</dev/null`.
+- Workflow-Rechte: keine neuen.
+- Doku und Installer-Ausgabe: konsistent.
+
+### 6.4 Bis zur Freigabe
+
+1. N-m1 und N-m2 beheben, zusammen etwa sechs Zeilen in `scripts/server-installer.test.mjs` und `install-server.sh` in einem Commit. N-m3 optional im selben Durchgang.
+2. T6:
+   - Ein grüner CI-Linux-Lauf belegt R-B1, die neuen Stub-Tests und Schritt 8 von `check-server-installer.mjs` gegen echtes Compose.
+   - Ein grüner Release-Dry-Run belegt die gepinnten Helper-Images im `container`-Job.
+   - Der Step „Check anonymous access“ läuft erst im echten `publish`. Beim ersten Release bleibt er absichtlich rot, bis das Paket auf public steht.

@@ -244,7 +244,7 @@ describe.runIf(process.platform === 'linux')('Linux Docker server installer', ()
         const result = run(['--local']);
         expect(result.status).toBe(1);
         expect(result.stderr).toContain('Prüfsumme von server-image.txt stimmt nicht überein.');
-        expect(log('docker')).not.toContain(' pull');
+        expect(log('docker')).not.toMatch(/^pull /m);
         expect(existsSync(srv)).toBe(false);
       });
     });
@@ -256,7 +256,7 @@ describe.runIf(process.platform === 'linux')('Linux Docker server installer', ()
           const result = run(['--local']);
           expect(result.status, content).toBe(1);
           expect(result.stderr).toContain('server-image.txt ist ungültig.');
-          expect(log('docker')).not.toContain(' pull');
+          expect(log('docker')).not.toMatch(/^pull /m);
           expect(existsSync(srv)).toBe(false);
         });
       }
@@ -277,11 +277,11 @@ describe.runIf(process.platform === 'linux')('Linux Docker server installer', ()
         publish({ 'server-image.txt': IMAGE_LINE() });
         const sums = run(['--local'], { COSIGN_EXIT: '1' });
         expect(sums.status).toBe(1);
-        expect(log('docker')).not.toContain(' pull');
+        expect(log('docker')).not.toMatch(/^pull /m);
         const image = run(['--local'], { COSIGN_IMAGE_EXIT: '1' });
         expect(image.status).toBe(1);
         expect(image.stderr).toContain('Die Signatur des Server-Images ist ungültig oder nicht abrufbar. Nichts wurde geändert.');
-        expect(log('docker')).not.toContain(' pull');
+        expect(log('docker')).not.toMatch(/^pull /m);
         expect(existsSync(srv)).toBe(false);
       });
     });
@@ -303,7 +303,7 @@ describe.runIf(process.platform === 'linux')('Linux Docker server installer', ()
       expect(result.stdout).toContain('Lokales Image ohne Prüfung: shellherd-server:local');
       expect(log('urls').trim()).toBe('http://127.0.0.1:8787/v1/info');
       expect(log('cosign')).toBe('');
-      expect(log('docker')).not.toContain(' pull');
+      expect(log('docker')).not.toMatch(/^pull /m);
       expect(log('docker')).toContain('image inspect shellherd-server:local');
     });
     withSandbox(({ run, srv }) => {
