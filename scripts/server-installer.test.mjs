@@ -46,9 +46,12 @@ exit "\${COSIGN_EXIT:-0}"`);
 cat >> "$LOGS/stdin"
 case "$*" in
   info) exit 0;;
-  version\\ *) printf '%s\\n' "\${ENGINE:-28.1.1}"; exit 0;;
-  compose\\ version*) printf '%s\\n' "\${COMPOSE:-2.29.0}"; exit 0;;
+  version\\ *) printf '%s\\n' "\${ENGINE-28.1.1}"; exit 0;;
+  compose\\ version*) printf '%s\\n' "\${COMPOSE-2.29.0}"; exit 0;;
   image\\ inspect*) exit "\${IMAGE_EXISTS:-0}";;
+  pull\\ *) exit "\${PULL_EXIT:-0}";;
+  *'init --generated'*) exit "\${INIT_EXIT:-0}";;
+  *'up --no-start'*) exit "\${UP_NO_START_EXIT:-0}";;
   *' --entrypoint test '*) [[ \${CONFIGURED:-0} == 1 ]]; exit $?;;
 esac
 exit 0`);
@@ -182,7 +185,9 @@ describe.runIf(process.platform === 'linux')('Linux Docker server installer', ()
       expect(old.stderr).toContain('ab Version 28');
       expect(log('docker')).not.toMatch(/ run | up /);
       expect(existsSync(srv)).toBe(false);
-      expect(run(['--local', '--image', 'shellherd-server:local'], { ENGINE: '' }).status).toBe(1);
+      const unknown = run(['--local', '--image', 'shellherd-server:local'], { ENGINE: '' });
+      expect(unknown.status).toBe(1);
+      expect(unknown.stderr).toContain('gefunden: unbekannt');
       expect(run(['--local', '--image', 'shellherd-server:local'], { COMPOSE: '1.29.2' }).status).toBe(1);
       const current = run(['--local', '--image', 'shellherd-server:local'], { COMPOSE: 'v5.0.0' });
       expect(current.status, current.stderr).toBe(0);
@@ -203,8 +208,19 @@ describe.runIf(process.platform === 'linux')('Linux Docker server installer', ()
         expect(cosign[0]).toMatch(/^verify-blob --bundle \/\S+SHA256SUMS\.sigstore\.json /);
         expect(cosign[0]).toContain(`--certificate-identity ${IDENTITY}`);
         expect(cosign[1]).toBe(`verify --certificate-identity ${IDENTITY} --certificate-oidc-issuer https://token.actions.githubusercontent.com ghcr.io/pelmenipower/shellherd-server@${DIGEST}`);
-        expect(log('docker')).toContain(`compose -f ${srv}/compose.yaml pull\n`);
+        expect(log('docker')).toContain(`pull ghcr.io/pelmenipower/shellherd-server@${DIGEST}\n`);
+        expect(log('docker')).not.toContain('compose.yaml pull');
         expect(result.stdout).toContain('Image-Signatur geprüft (Sigstore)');
+      });
+    });
+
+    it('pulls before writing anything and aborts without a trace when the pull fails', () => {
+      withSandbox(({ run, publish, srv }) => {
+        publish({ 'server-image.txt': IMAGE_LINE() });
+        const result = run(['--local'], { PULL_EXIT: '1' });
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('Das Image konnte nicht geladen werden: ghcr.io/pelmenipower/shellherd-server@');
+        expect(existsSync(srv)).toBe(false);
       });
     });
 
@@ -388,10 +404,28 @@ describe.runIf(process.platform === 'linux')('Linux Docker server installer', ()
       });
     });
 
+    it('reports a network problem from up --no-start and never runs init', () => {
+      withSandbox(({ run, log }) => {
+        const result = run(['--origin', 'https://sync.example.home', '--image', 'shellherd-server:local'], { UP_NO_START_EXIT: '1' });
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('172.31.87.0/24');
+        expect(log('docker')).not.toContain('init --generated');
+        expect(log('docker')).not.toContain('--entrypoint test');
+      });
+    });
+
+    it('keeps the old account name in the state file when init fails after a differing --user', () => {
+      withSandbox(({ run, read }) => {
+        expect(run(['--local', '--user', 'alice', '--image', 'shellherd-server:local']).status).toBe(0);
+        const result = run(['--user', 'bob', '--image', 'shellherd-server:local'], { INIT_EXIT: '1' });
+        expect(result.status).toBe(1);
+        expect(read('shellherd-server.conf')).toContain('ACCOUNT=alice\n');
+      });
+    });
+
     it('fails clearly when init fails', () => {
-      withSandbox(({ run, stubs }) => {
-        writeFileSync(join(stubs, 'docker'), '#!/bin/bash\ncase "$*" in info|version*|compose\\ version*|image*) exit 0;; *init*) exit 1;; *--entrypoint\\ test*) exit 1;; esac\nexit 0\n', { mode: 0o755 });
-        const result = run(['--local', '--image', 'shellherd-server:local']);
+      withSandbox(({ run }) => {
+        const result = run(['--local', '--image', 'shellherd-server:local'], { INIT_EXIT: '1' });
         expect(result.status).toBe(1);
         expect(result.stderr).toContain('Die Einrichtung des Serverkontos ist fehlgeschlagen.');
       });
@@ -416,6 +450,7 @@ describe.runIf(process.platform === 'linux')('Linux Docker server installer', ()
         const changed = run(['--origin', 'https://neu.example', '--image', 'shellherd-server:local'], { CONFIGURED: '1' });
         expect(changed.status, changed.stderr).toBe(0);
         expect(changed.stdout).toContain('Die Origin ändert sich. Eingeschriebene Geräte sind an die alte Origin gebunden und müssen neu angemeldet werden.');
+        expect(changed.stdout).toContain('Neu anmelden: unlock-enrollment ausführen, bei gelöschter Passwortdatei mit rotate-password ein neues Serverpasswort setzen, Geräte neu einschreiben, danach wieder lock-enrollment (siehe server/README.md, „Einschreibung sperren“).');
         expect(read('compose.yaml')).toContain('SHELLHERD_SERVER_ORIGIN: "https://neu.example"');
         expect(read('shellherd-server.conf')).toContain('MODE=proxy\nORIGIN=https://neu.example\n');
       });
@@ -436,6 +471,15 @@ describe.runIf(process.platform === 'linux')('Linux Docker server installer', ()
           expect(result.stderr).toContain('shellherd-server.conf ist beschädigt');
         }
         expect(log('docker')).toBe('');
+      });
+    });
+
+    it('does not announce an origin change when the run fails before writing', () => {
+      withSandbox(({ run }) => {
+        expect(run(['--local', '--image', 'shellherd-server:local']).status).toBe(0);
+        const failed = run(['--origin', 'https://neu.example', '--image', 'shellherd-server:local'], { ENGINE: '27.5.1' });
+        expect(failed.status).toBe(1);
+        expect(failed.stdout).not.toContain('Die Origin ändert sich');
       });
     });
 

@@ -75,13 +75,30 @@ try {
   assert.equal(proxy.code, 0, 'proxy install failed: ' + proxy.stderr + proxy.stdout);
   let body;
   for (let attempt = 0; attempt < 50 && !body; attempt++) {
-    try { const response = await fetch(`http://127.0.0.1:${proxyPort}/v1/info`); if (response.ok) body = await response.json(); } catch { await pause(100); }
+    try { const response = await fetch(`http://127.0.0.1:${proxyPort}/v1/info`); if (response.ok) body = await response.json(); } catch { /* retry */ }
+    if (!body) await pause(100);
   }
   assert.equal(body?.rendezvous, true); assert.equal(body.origin, origin);
   const proxyConfig = await composeConfig(proxyDir); const proxyServer = proxyConfig.services.server; const proxyNetwork = proxyConfig.networks.default;
   assert.equal(proxyServer.environment.SHELLHERD_SERVER_TRUSTED_PROXY, '172.31.87.1');
   assert.equal(proxyNetwork.ipam.config[0].gateway, '172.31.87.1');
   console.log('PASS: installer --origin publishes the origin and trusts exactly the gateway of the fixed network.');
+  // 8. Origin and mode change in the same folder: the project network is recreated with the fixed IPAM.
+  // The proxy project from step 7 must go first, otherwise both networks overlap on 172.31.87.0/24.
+  const down = await run('docker', ['compose', '-f', join(proxyDir, 'compose.yaml'), 'down', '-v', '--remove-orphans']);
+  assert.equal(down.code, 0, 'proxy project removal failed: ' + down.stderr);
+  const newOrigin = 'https://shellherd2.example.org';
+  const changed = await installer(['--origin', newOrigin, '--image', image, '--dir', localDir]);
+  assert.equal(changed.code, 0, 'origin change failed: ' + changed.stderr + changed.stdout);
+  assert.equal(changed.stdout.includes('Die Origin ändert sich'), true);
+  let changedBody;
+  for (let attempt = 0; attempt < 50 && !changedBody; attempt++) {
+    try { const response = await fetch(`http://127.0.0.1:${port}/v1/info`); if (response.ok) changedBody = await response.json(); } catch { /* retry */ }
+    if (!changedBody) await pause(100);
+  }
+  assert.equal(changedBody?.origin, newOrigin);
+  assert.equal((await composeConfig(localDir)).networks.default.ipam.config[0].gateway, '172.31.87.1');
+  console.log('PASS: switching a local installation to --origin recreates the network and publishes the new origin.');
 } finally {
   for (const store of stores) store.close();
   for (const dir of [localDir, proxyDir]) await run('docker', ['compose', '-f', join(dir, 'compose.yaml'), 'down', '-v', '--remove-orphans']).catch(() => {});

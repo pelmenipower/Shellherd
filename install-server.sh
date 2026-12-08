@@ -35,6 +35,7 @@ dir=''
 work_dir=''
 tmp_file=''
 stored_origin=''
+origin_changed=0
 have_conf=0
 seen=' '
 c_mode=''
@@ -211,7 +212,7 @@ resolve_mode() {
   if ((have_conf)); then account=$c_account; fi
   if ((have_conf == 0)) && [[ -n $arg_user ]]; then account=$arg_user; fi
   if ((have_conf)) && [[ $origin != "$stored_origin" ]]; then
-    say 'Die Origin ändert sich. Eingeschriebene Geräte sind an die alte Origin gebunden und müssen neu angemeldet werden.'
+    origin_changed=1 # announced in main, after the environment checks and the lock
   fi
 }
 
@@ -242,7 +243,14 @@ check_environment() {
 }
 
 acquire_lock() {
-  exec 9>>"${XDG_RUNTIME_DIR:-/tmp}/shellherd-server-install-$(id -u).lock"
+  local lock_dir
+  if ((EUID == 0)); then
+    # Root must not use a world-writable directory: another user could pre-create and hold the lock.
+    if [[ -d /run/lock ]]; then lock_dir=/run/lock; else lock_dir=/run; fi
+  else
+    lock_dir=${XDG_RUNTIME_DIR:-/tmp}
+  fi
+  exec 9>>"$lock_dir/shellherd-server-install-$(id -u).lock"
   flock -n 9 || fail 'Ein anderer Shellherd-Server-Installer läuft bereits.'
 }
 
@@ -323,6 +331,7 @@ resolve_image() { # everything here happens before anything is written to $dir
       fail 'Die Signatur des Server-Images ist ungültig oder nicht abrufbar. Nichts wurde geändert.'
     say 'Image-Signatur geprüft (Sigstore)'
   fi
+  docker pull "$image" </dev/null >/dev/null || fail "Das Image konnte nicht geladen werden: $image"
 }
 
 write_compose() { # prints compose.yaml; only already validated values are substituted
@@ -414,9 +423,8 @@ write_files() {
 
 setup_account() {
   local compose=(docker compose -f "$dir/compose.yaml")
-  if [[ -z $arg_image ]]; then
-    "${compose[@]}" pull </dev/null || fail "Das Image konnte nicht geladen werden: $image"
-  fi
+  # Creates network, volume and container without starting: network or daemon problems surface here, not as a failed test.
+  "${compose[@]}" up --no-start </dev/null || up_failed
   if "${compose[@]}" run --rm -T --entrypoint test server -f /data/server.json </dev/null; then
     say 'Konfiguration vorhanden, init übersprungen.'
     if [[ -n $arg_user && $arg_user != "$account" ]]; then
@@ -425,17 +433,18 @@ setup_account() {
   else
     if [[ -n $arg_user && $arg_user != "$account" ]]; then
       account=$arg_user
-      store "$CONF" write_conf
     fi
     "${compose[@]}" run --rm -T server init --generated "$account" </dev/null ||
       fail 'Die Einrichtung des Serverkontos ist fehlgeschlagen.'
+    store "$CONF" write_conf # only now: a failed init must not leave a wrong account name in the state file
   fi
 }
 
+up_failed() { fail "docker compose up ist fehlgeschlagen (Port 127.0.0.1:$port belegt? Im Proxy-Modus wird zusätzlich das Netz 172.31.87.0/24 gebraucht)."; }
+
 start_server() {
   local compose=(docker compose -f "$dir/compose.yaml") body attempt ok=0
-  "${compose[@]}" up -d </dev/null ||
-    fail "docker compose up ist fehlgeschlagen (Port 127.0.0.1:$port belegt? Im Proxy-Modus wird zusätzlich das Netz 172.31.87.0/24 gebraucht)."
+  "${compose[@]}" up -d </dev/null || up_failed
   for ((attempt = 0; attempt < 60; attempt++)); do
     body=$(curl --fail --silent --max-time 2 --proto '=http' "http://127.0.0.1:$port/v1/info" </dev/null) || body=''
     if [[ $body == *'"rendezvous":true'* && $body == *"\"origin\":\"$origin\""* ]]; then ok=1; break; fi
@@ -478,6 +487,10 @@ main() {
   acquire_lock
   work_dir=$(mktemp -d -t shellherd-server-install.XXXXXXXX </dev/null)
   resolve_image
+  if ((origin_changed)); then
+    say 'Die Origin ändert sich. Eingeschriebene Geräte sind an die alte Origin gebunden und müssen neu angemeldet werden.'
+    say 'Neu anmelden: unlock-enrollment ausführen, bei gelöschter Passwortdatei mit rotate-password ein neues Serverpasswort setzen, Geräte neu einschreiben, danach wieder lock-enrollment (siehe server/README.md, „Einschreibung sperren“).'
+  fi
   write_files
   setup_account
   start_server
