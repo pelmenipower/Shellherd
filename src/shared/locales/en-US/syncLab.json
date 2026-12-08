@@ -20,6 +20,9 @@
   "readyHint": "This server stores encrypted versions for all your devices. Other PCs do not need to be online when synchronizing. The server receives no decryption keys.",
   "changeServer": "Choose another server",
   "errors": {
+    "certificate": "The server certificate is not publicly trusted. Compare the fingerprint and confirm it only if it matches the installer output.",
+    "certificateChanged": "The server certificate has changed. Nothing was transferred.",
+    "syncInteractive": "This sync needs a confirmation in the sync dialog, for example for a new recovery code. Open the dialog and sync there.",
     "unavailable": "This server does not support device enrollment or the development prototype is unavailable.",
     "invalid": "The input is invalid. Use your sync server's base URL without credentials, query parameters or a path.",
     "stale": "This setup is no longer current. Close and reopen the dialog.",

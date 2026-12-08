@@ -20,6 +20,9 @@
   "readyHint": "Dieser Server ist der gemeinsame Speicher für verschlüsselte Versionen. Andere PCs müssen beim Synchronisieren nicht online sein. Der Server erhält keine Entschlüsselungsschlüssel.",
   "changeServer": "Anderen Server auswählen",
   "errors": {
+    "certificate": "Das Zertifikat des Servers ist nicht öffentlich beglaubigt. Vergleiche den Fingerabdruck und bestätige ihn nur, wenn er mit der Ausgabe des Installers übereinstimmt.",
+    "certificateChanged": "Das Zertifikat des Servers hat sich geändert. Es wurde nichts übertragen.",
+    "syncInteractive": "Dieser Abgleich braucht eine Bestätigung im Sync-Dialog, zum Beispiel für einen neuen Wiederherstellungscode. Öffne den Dialog und synchronisiere dort.",
     "unavailable": "Dieser Server unterstützt die Geräteanmeldung nicht oder der Entwicklungs-Prototyp ist nicht verfügbar.",
     "invalid": "Die Eingabe ist ungültig. Verwende die Basis-URL deines Sync-Servers ohne Zugangsdaten, Suchparameter oder Pfad.",
     "stale": "Diese Einrichtung ist nicht mehr aktuell. Schließe den Dialog und öffne ihn erneut.",

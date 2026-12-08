@@ -213,6 +213,7 @@ export function SyncLabDialog({ onClose, vaultName, onVaultChanged }: { onClose:
     syncRotateRaced: t('syncLab:errors.syncRotateRaced'), syncRoster: t('syncLab:errors.syncRoster'), syncInviteKey: t('syncLab:errors.syncInviteKey'),
     unavailable: t('syncLab:errors.unavailable'), invalid: t('syncLab:errors.invalid'), stale: t('syncLab:errors.stale'),
     enrolledElsewhere: t('syncLab:errors.enrolledElsewhere'), syncForeignKey: t('syncLab:errors.syncForeignKey'), syncOtherServer: t('syncLab:errors.syncOtherServer'), syncPlatform: t('syncLab:errors.syncPlatform'),
+    certificate: t('syncLab:errors.certificate'), certificateChanged: t('syncLab:errors.certificateChanged'), syncInteractive: t('syncLab:errors.syncInteractive'),
     connection: t('syncLab:errors.connection'), authentication: t('syncLab:errors.authentication'),
     identity: t('syncLab:errors.identity'), limit: t('syncLab:errors.limit'),
     syncLocked: t('syncLab:errors.syncLocked'), syncChanged: t('syncLab:errors.syncChanged'), syncHistory: t('syncLab:errors.syncHistory'),
