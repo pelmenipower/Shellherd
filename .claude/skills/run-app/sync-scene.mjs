@@ -290,9 +290,15 @@ async function run(url) {
   // 6. B: the next sync reports the new epoch; the new code opens it (the old code would not).
   await openSession(B, url);
   await B.waitFor('Vault-Name bei B (offener Vault)', `${dialogText}.includes(${JSON.stringify(TEXT.activeVault)})`, 20000, true);
-  await settle(B);
-  await B.clickButton(TEXT.syncNow);
-  await B.waitFor('Meldung „Sync-Schlüssel erneuert“ bei B', `document.querySelector('${DIALOG} .field-error[role=alert]')?.textContent.includes(${JSON.stringify(TEXT.rotated)})`);
+  // B is linked since the import (R-SB-12), so the dialog may already have synced on its own and show the epoch notice.
+  const rotatedShown = `!!document.querySelector('${DIALOG} .field-error[role=alert]')?.textContent.includes(${JSON.stringify(TEXT.rotated)})`;
+  const syncReady = `[...document.querySelectorAll('${DIALOG} button')].some(b => b.textContent.trim().startsWith(${JSON.stringify(TEXT.syncNow)}) && !b.disabled)`;
+  await B.waitFor('Abgleich bereit oder Meldung „Sync-Schlüssel erneuert“ bei B', `${rotatedShown} || ${syncReady}`, 30000);
+  if (!await B.evaluate(rotatedShown)) {
+    await pause(1000);
+    await B.clickButton(TEXT.syncNow);
+  }
+  await B.waitFor('Meldung „Sync-Schlüssel erneuert“ bei B', rotatedShown);
   await B.waitFor('Code-Feld bei B', has(`${DIALOG} input[id$="-code"]`));
   await B.fill(`${DIALOG} input[id$="-code"]`, recovery2);
   await B.clickButton(TEXT.syncNow);
