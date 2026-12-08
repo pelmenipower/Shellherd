@@ -84,6 +84,7 @@ describe('commitImport', () => {
     const a = ssh();
     const folder: VaultNode = { id: randomUUID(), type: 'folder', name: 'f', children: [] };
     const local: VaultNode = { ...base, id: randomUUID(), name: 'l', protocol: 'bash' } as VaultNode;
+    const b = ssh();
     const existing = ssh();
     const cyclic: Record<string, unknown> = {}; cyclic.self = cyclic;
     const many = Object.fromEntries(Array.from({ length: 501 }, (_, i) => [randomUUID(), `k${i}`]));
@@ -92,7 +93,7 @@ describe('commitImport', () => {
       ['folder id', { vault: vaultWith([a, folder]), passwords: { [folder.id]: 'ka' } }],
       ['local shell id', { vault: vaultWith([a, local]), passwords: { [local.id]: 'ka' } }],
       ['existing id', { vault: vaultWith([existing]), passwords: { [existing.id]: 'ka' } }],
-      ['duplicate key', { vault: vaultWith([a, ssh()]), passwords: { [a.id]: 'ka', [randomUUID()]: 'ka' } }],
+      ['duplicate key', { vault: vaultWith([a, b]), passwords: { [a.id]: 'ka', [b.id]: 'ka' } }],
       ['too many', { vault: vaultWith([a]), passwords: many }],
       ['broken vault', { vault: { nope: true }, passwords: { [a.id]: 'ka' } }],
       ['cyclic vault', { vault: cyclic, passwords: { [a.id]: 'ka' } }],

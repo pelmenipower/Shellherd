@@ -76,10 +76,14 @@ describe('AEAD cipher', () => {
     expect(cipher.decrypt(utf8)).toBe('b');
     expect(openMRemoteNgCipher(AEAD, '€').decrypt(encryptAead('c', Buffer.from('€', 'utf8'), 1000))).toBe('c');
   });
-  it('never leaks blob, password or plaintext in errors', () => {
+  it('never leaks blob, password or plaintext in errors', async () => {
     const blob = encryptAead('KLARTEXT', Buffer.from('richtig'), 1000);
-    try { openMRemoteNgCipher(AEAD, 'falsch-pw').decrypt(blob); } catch (e) {
-      const m = (e as Error).message;
+    const cipher = openMRemoteNgCipher(AEAD, 'falsch-pw');
+    let sync = '';
+    try { cipher.decrypt(blob); } catch (e) { sync = (e as Error).message; }
+    const async = await cipher.decryptAsync(blob).then(() => '', (e: Error) => e.message);
+    for (const m of [sync, async]) {
+      expect(m).not.toBe('');
       expect(m).not.toContain(blob);
       expect(m).not.toContain('falsch-pw');
       expect(m).not.toContain('KLARTEXT');

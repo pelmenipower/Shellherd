@@ -188,6 +188,17 @@ describe('mRemoteNG session', () => {
     expect(session.pending()).toMatchObject({ file: MR_FILE, text: '<x/>' });
   });
 
+  it('returns canceled when the slot was cleared while the file dialog was open', async () => {
+    const session = new ImportSession();
+    const parse = vi.fn();
+    const deps = mrDeps(parse);
+    const showOpen = deps.showOpen;
+    deps.showOpen = async (...args) => { session.clear(); return showOpen(...args); };
+    await expect(readImport('mremoteng', null, session, deps)).resolves.toEqual({ canceled: true });
+    expect(session.pending()).toBeUndefined();
+    expect(parse).not.toHaveBeenCalled();
+  });
+
   it('returns canceled when the slot was cleared during the parse', async () => {
     const session = new ImportSession();
     const deps = mrDeps(async () => { session.clear(); return needPw(); });

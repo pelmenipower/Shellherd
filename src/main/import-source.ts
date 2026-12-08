@@ -162,12 +162,13 @@ async function readText(file: string, deps: ImportDeps): Promise<string> {
 /** Reads a source after a click: a file dialog for OpenSSH and mRemoteNG, a reg.exe export for PuTTY and WinSCP. */
 export async function readImport(source: ImportSource, parent: BrowserWindow | null, session: ImportSession, deps: ImportDeps = defaultImportDeps()): Promise<ImportReadResult> {
   session.clear();
-  if (source === 'openssh' || source === 'mremoteng') return readFromDialog(source, parent, session, deps);
+  const opened = session.generation;
+  if (source === 'openssh' || source === 'mremoteng') return readFromDialog(source, parent, session, deps, opened);
   if (!deps.registryImport) throw new AppError('core.importWindowsOnly');
   return readRegistry(source, deps);
 }
 
-async function readFromDialog(source: 'openssh' | 'mremoteng', parent: BrowserWindow | null, session: ImportSession, deps: ImportDeps): Promise<ImportReadResult> {
+async function readFromDialog(source: 'openssh' | 'mremoteng', parent: BrowserWindow | null, session: ImportSession, deps: ImportDeps, opened: number): Promise<ImportReadResult> {
   const options: OpenDialogOptions = source === 'openssh'
     ? { title: mainT('dialogs.importOpenSsh.title'), defaultPath: join(deps.home, '.ssh', 'config'), properties: ['openFile'] }
     : {
@@ -180,7 +181,11 @@ async function readFromDialog(source: 'openssh' | 'mremoteng', parent: BrowserWi
   const file = result.filePaths[0];
   if (result.canceled || !file) return { canceled: true };
   const text = await readText(file, deps);
-  if (source === 'mremoteng') return parseMRemoteNg(session, file, text, MREMOTENG_DEFAULT_PASSWORD, deps, session.begin(file, text));
+  if (source === 'mremoteng') {
+    // A lock or session change while the native dialog was open cleared the slot: do not begin a new one.
+    if (session.generation !== opened) return { canceled: true };
+    return parseMRemoteNg(session, file, text, MREMOTENG_DEFAULT_PASSWORD, deps, session.begin(file, text));
+  }
   const { preview } = await deps.parse(source, text, deps.home);
   return { canceled: false, preview: { source, file, candidates: preview.candidates, skipped: preview.skipped } };
 }
