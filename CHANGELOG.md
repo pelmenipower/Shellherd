@@ -4,6 +4,11 @@ Alle nennenswerten Änderungen an Shellherd (bis 0.9.0 unter dem Namen Terminus)
 MAJOR für inkompatible Änderungen (z. B. am Vault-Format), MINOR für neue Funktionen, PATCH für Fehlerbehebungen.
 Jede Version braucht hier einen Abschnitt `## [x.y.z] – JJJJ-MM-TT`; der Build bricht sonst ab.
 
+## [0.35.0] – 2026-12-08
+
+- Neu: Der mRemoteNG-Import liest jetzt auch verschlüsselte Dateien (Ganzdatei-Verschlüsselung, AES-GCM und ältere Versionen). Shellherd probiert zuerst das Standardpasswort und fragt sonst nach dem Master-Passwort. Benutzer, Passwort, Domäne, Port und Protokoll werden aus den Ordnern übernommen, die Beschreibung wird zum Kommentar. Serpent, Twofish, die Modi CCM, EAX und OCB sowie eine Schlüsselableitung über 50 000 Durchläufe werden nicht unterstützt und mit Hinweis gemeldet.
+- Neu: Das Häkchen „Passwörter mit importieren“ (standardmäßig aus) übernimmt die Passwörter aus mRemoteNG verschlüsselt in den Vault. Passwörter von OpenSSH, PuTTY und WinSCP werden weiterhin nie importiert.
+
 ## [0.34.0] – 2026-12-08
 
 - Neu (Entwicklung): Der Storage- und Rendezvous-Server lässt sich auf einem Linux-Host mit Docker mit einem Befehl einrichten (install-server.sh, Schnelltest mit --local oder Betrieb hinter HTTPS mit --origin). Das Server-Image erscheint signiert in der GitHub Container Registry und ist über server-image.txt in den signierten Prüfsummen des Releases verankert. Neu ist außerdem init --generated für die Einrichtung ohne Terminal; das generierte Passwort liegt weiterhin nur in einer geschützten Datei.

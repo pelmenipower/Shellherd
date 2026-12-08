@@ -421,13 +421,14 @@ They belong to a terminal session of this connection.
 - **OpenSSH:** the file `~/.ssh/config`, chosen in the file dialog (default `%USERPROFILE%\.ssh\config`).
 - **PuTTY:** the sessions under `HKCU\Software\SimonTatham\PuTTY\Sessions`, read only, via `reg.exe export`.
 - **WinSCP:** the sessions under `HKCU\Software\Martin Prikryl\WinSCP 2\Sessions`, also read only. Sessions from a portable `WinSCP.ini` are not read. SFTP sessions become file connections, SCP sessions become SFTP.
-- **mRemoteNG:** the file `confCons.xml`, chosen in the file dialog (default `%APPDATA%\mRemoteNG\confCons.xml`). If the file is fully encrypted, the import stops with a note. RDP connections arrive as remote desktop connections with a domain, without a password.
+- **mRemoteNG:** the file `confCons.xml`, chosen in the file dialog (default `%APPDATA%\mRemoteNG\confCons.xml`). Shellherd also reads encrypted files: whole-file encryption as well as AES-GCM and older versions. It tries the default mRemoteNG password first; if that does not fit, a form asks for the master password (a wrong entry shows an error in the dialog). User name, password, domain, port and protocol that an entry inherits from its folder are resolved; the description becomes the comment. Not supported are the ciphers Serpent and Twofish, the modes CCM, EAX and OCB, and a key derivation (KDF) above 50,000 iterations; the import then stops with a note. RDP connections arrive as remote desktop connections with a domain.
 
-Imported are host, port, user name, key path, port forwards and, for WinSCP and mRemoteNG, the folders. Not imported are passwords, passphrases and key contents. Key files are never opened; Shellherd stores only the path. PuTTY keys (`.ppk`) get a hint, because Shellherd reads only format 2 with RSA.
+Imported are host, port, user name, key path, port forwards and, for WinSCP and mRemoteNG, the folders. Not imported are passphrases and key contents. Passwords from OpenSSH, PuTTY and WinSCP are never imported. Key files are never opened; Shellherd stores only the path. PuTTY keys (`.ppk`) get a hint, because Shellherd reads only format 2 with RSA.
 
 - **Duplicates:** a connection with the same host, port and user name as an existing SSH or SFTP connection is marked and unchecked in advance; RDP is compared with RDP. You can still select it.
 - **Jump host:** imported only if it is exactly one hop to another entry of the same source and is selected too. WinSCP and mRemoteNG import no jump host.
 - **Port forwards** do not start automatically after the import, only by click.
+- **Passwords (mRemoteNG only):** entries with a password carry a badge in the preview. The checkbox for importing passwords is off by default; only if you tick it, the passwords end up encrypted in the vault. A message afterwards tells how many passwords were taken over.
 - **Target folder:** by default a new folder “OpenSSH import”, “PuTTY import”, “WinSCP import” or “mRemoteNG import” at the top level. You can also choose an existing folder or the top level. A new import folder can be taken back with one delete.
 - **Not imported:** sessions of other protocols such as FTP, Telnet or VNC. The preview names their number.
 
