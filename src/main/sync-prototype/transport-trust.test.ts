@@ -44,23 +44,28 @@ describe('decideCertificate', () => {
 const setup = (pins: Record<string, string> = {}) => {
   const log: string[] = [];
   let proc: ((request: unknown, callback: (r: number) => void) => void) | undefined;
-  const session = {
-    setCertificateVerifyProc: vi.fn((p: typeof proc) => { proc = p!; log.push('proc'); }),
-    closeAllConnections: vi.fn(async () => { log.push('close'); }),
-    fetch: vi.fn(async () => ({ ok: true })),
-  };
+  const sessions: { setCertificateVerifyProc: ReturnType<typeof vi.fn>; closeAllConnections: ReturnType<typeof vi.fn>; fetch: ReturnType<typeof vi.fn> }[] = [];
+  const sessionFor = vi.fn((generation: number) => {
+    const s = {
+      setCertificateVerifyProc: vi.fn((p: typeof proc) => { proc = p!; log.push(`proc${generation}`); }),
+      closeAllConnections: vi.fn(async () => { log.push(`close${generation}`); }),
+      fetch: vi.fn(async () => ({ ok: true })),
+    };
+    sessions.push(s); log.push(`session${generation}`); return s;
+  });
   const store = { get: vi.fn((h: string) => pins[h.toLowerCase()]), set: vi.fn((h: string, f: string) => { pins[h] = f; log.push('store'); }) };
   let t = 1000;
-  const trust = createTransportTrust({ session: session as never, store: store as unknown as SyncTrustStore, now: () => t });
+  const trust = createTransportTrust({ sessionFor: sessionFor as never, store: store as unknown as SyncTrustStore, now: () => t });
   const verify = (request: Record<string, unknown>) => { let result: number | undefined; proc!(request, r => { result = r; }); return result; };
   const request = (over: Record<string, unknown> = {}) => ({ hostname: 'Sync.Example.net', certificate: { data: PEM, validExpiry: 4_000_000_000 }, isIssuedByKnownRoot: false, errorCode: -202, ...over });
-  return { log, session, store, trust, verify, request, tick: (n: number) => { t += n; }, pins };
+  return { log, sessions, sessionFor, store, trust, verify, request, tick: (n: number) => { t += n; }, pins };
 };
 
 describe('createTransportTrust', () => {
-  it('installs the proc at creation and rejects an unknown certificate while recording it', () => {
-    const { session, verify, request, trust } = setup();
-    expect(session.setCertificateVerifyProc).toHaveBeenCalledTimes(1);
+  it('installs the proc on generation 0 and rejects an unknown certificate while recording it', () => {
+    const { sessions, sessionFor, verify, request, trust } = setup();
+    expect(sessionFor).toHaveBeenCalledWith(0);
+    expect(sessions[0].setCertificateVerifyProc).toHaveBeenCalledTimes(1);
     expect(verify(request())).toBe(-2);
     expect(trust.rejectionSince('sync.example.net', 0)).toEqual({ hostname: 'sync.example.net', fingerprint: FP, validTo: 4_000_000_000_000, at: 1000 });
   });
@@ -96,35 +101,67 @@ describe('createTransportTrust', () => {
     expect(trust.rejectionSince('h16.example', 0)).toBeDefined();
   });
 
-  it('beginAttempt re-installs the same proc, then closes all connections', async () => {
-    const { session, log, trust } = setup();
-    log.length = 0;
+  it('(a) beginAttempt without a rejection stays on generation 0 and closes its connections', async () => {
+    const { sessions, sessionFor, trust, request, verify } = setup({ 'sync.example.net': FP });
+    verify(request());
     await trust.beginAttempt();
-    expect(log).toEqual(['proc', 'close']);
-    expect(session.setCertificateVerifyProc.mock.calls[1][0]).toBe(session.setCertificateVerifyProc.mock.calls[0][0]);
+    expect(sessionFor).toHaveBeenCalledTimes(1);
+    expect(sessions[0].closeAllConnections).toHaveBeenCalledTimes(1);
+    await trust.fetch('https://x/', {} as never);
+    expect(sessions[0].fetch).toHaveBeenCalledTimes(1);
   });
 
-  it('pin writes the file first, then flushes the verifier cache', async () => {
-    const { log, trust, store, verify, request } = setup();
-    verify(request()); log.length = 0;
+  it('(b) beginAttempt after a rejection rotates to generation 1 with the same proc', async () => {
+    const { sessions, sessionFor, trust, verify, request } = setup();
+    verify(request());
+    await trust.beginAttempt();
+    expect(sessionFor).toHaveBeenLastCalledWith(1);
+    expect(sessions[1].setCertificateVerifyProc.mock.calls[0][0]).toBe(sessions[0].setCertificateVerifyProc.mock.calls[0][0]);
+    expect(sessions[0].closeAllConnections).toHaveBeenCalledTimes(1);
+    expect(sessions[1].closeAllConnections).not.toHaveBeenCalled();
+    await trust.fetch('https://x/', {} as never);
+    expect(sessions[1].fetch).toHaveBeenCalledTimes(1);
+    expect(sessions[0].fetch).not.toHaveBeenCalled();
+    // The rotation clears the dirty flag: the next attempt stays on generation 1.
+    await trust.beginAttempt();
+    expect(sessionFor).toHaveBeenCalledTimes(2);
+  });
+
+  it('(c) pin always rotates, after the file write', async () => {
+    const { log, sessions, trust, store, verify, request } = setup();
+    log.length = 0;
     await trust.pin('Sync.Example.net', FP);
     expect(store.set).toHaveBeenCalledWith('sync.example.net', FP, 1000);
-    expect(log).toEqual(['store', 'proc', 'close']);
+    expect(log).toEqual(['store', 'session1', 'proc1', 'close0']);
+    expect(sessions).toHaveLength(2);
     expect(trust.pinned('SYNC.example.net')).toBe(FP);
     expect(verify(request())).toBe(0);
   });
 
-  it('pin does not flush when the store fails', async () => {
+  it('(d) pin does not rotate when the store fails', async () => {
     const { log, trust, store } = setup();
     store.set.mockImplementation(() => { throw new Error('disk'); }); log.length = 0;
     await expect(trust.pin('a.example', FP)).rejects.toThrow('disk');
     expect(log).toEqual([]);
   });
 
-  it('fetch goes through the session', async () => {
-    const { session, trust } = setup();
+  it('(e) an unparsable certificate makes the next attempt rotate', async () => {
+    const { sessionFor, trust, verify, request } = setup();
+    verify(request({ certificate: { data: 'garbage', validExpiry: 1 } }));
+    await trust.beginAttempt();
+    expect(sessionFor).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failing close of the old session does not break the rotation', async () => {
+    const { sessions, trust } = setup();
+    sessions[0].closeAllConnections.mockRejectedValue(new Error('gone'));
+    await expect(trust.pin('a.example', FP)).resolves.toBeUndefined();
+  });
+
+  it('fetch goes through the current session with the given init', async () => {
+    const { sessions, trust } = setup();
     const init = { signal: new AbortController().signal, redirect: 'error', credentials: 'omit' } as const;
     await trust.fetch('https://x/', init);
-    expect(session.fetch).toHaveBeenCalledWith('https://x/', init);
+    expect(sessions[0].fetch).toHaveBeenCalledWith('https://x/', init);
   });
 });

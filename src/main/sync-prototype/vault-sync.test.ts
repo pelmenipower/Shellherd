@@ -974,11 +974,16 @@ it('automatic with an incoming change uploads local edits, leaves the file untou
   const av = f.a.getSnapshot().vault; const first = av.nodes[0]; if (first.type !== 'folder') throw Error('Fixture');
   await f.a.save({ ...av, nodes: [{ ...first, name: 'Local edit A' }, ...av.nodes.slice(1)] });
   const file = await bytesOf(f); const stored = new Set(f.data.keys());
+  // Spy on the lease commit: the automatic run must never reach it (R-SB-11), the following manual run exactly once.
+  const commit = vi.fn(); const capture = f.a.captureForSync.bind(f.a);
+  f.a.captureForSync = (async () => { const lease = await capture(); const real = lease.commit.bind(lease); lease.commit = ((...args: Parameters<typeof real>) => { commit(); return real(...args); }) as typeof real; return lease; }) as typeof f.a.captureForSync;
   const result = await synchronizeVault(f.a, f.remote, context, signal(), { automatic: true });
+  expect(commit).toHaveBeenCalledTimes(0);
   expect(result).toMatchObject({ status: 'synced', incoming: true }); expect(result.snapshot).toBeUndefined(); expect(result.recoveryCode).toBeUndefined();
   expect((await bytesOf(f)).equals(file)).toBe(true); expect(f.data.size).toBeGreaterThan(stored.size);
   expect((await checkpointOf(f.a))?.pending).toBeUndefined();
   const manual = await synchronizeVault(f.a, f.remote, context, signal());
+  expect(commit).toHaveBeenCalledTimes(1);
   expect(manual.incoming).toBeUndefined(); expect(manual.snapshot).toBeDefined(); expect(f.a.getSnapshot().vault.name).toBe('From B');
   expect((await bytesOf(f)).equals(file)).toBe(false);
 });

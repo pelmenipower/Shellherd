@@ -838,11 +838,12 @@ volumes:
       });
     });
 
-    it('stops the containers before run so that run containers never collide with a fixed address', () => {
+    it('stops only the server before run so that run containers never collide with its fixed address', () => {
       withSandbox(({ run, log }) => {
         expect(run(https('sync.example.org')).status).toBe(0);
         const docker = log('docker');
-        const stop = docker.indexOf('compose.yaml stop\n');
+        expect(docker).not.toContain('compose.yaml stop\n');
+        const stop = docker.indexOf('compose.yaml stop server\n');
         expect(stop).toBeGreaterThan(docker.indexOf('up --no-start'));
         expect(stop).toBeLessThan(docker.indexOf('--entrypoint test'));
       });
@@ -932,7 +933,7 @@ volumes:
             'Firewall: eingehend TCP 80 und 443 öffnen (80 nur für die Zertifikatsausstellung), z. B.',
             '  sudo ufw allow 80/tcp && sudo ufw allow 443/tcp        (Details: server/README.md, Abschnitt „Firewall und Netz“)',
             'Serverpasswort für Benutzer „shellherd“ lesen (die Datei verschwindet nach der ersten Einschreibung):',
-            `  ${c} run --rm -T --entrypoint cat server /data/initial-password.txt`,
+            `  ${c} exec -T server cat /data/initial-password.txt`,
             'Nächste Schritte:',
             '  1. In Shellherd: Einstellungen → Allgemein → „Vault-Sync mit eigenem Server (Beta)“ einschalten.',
             '  2. Vault entsperren, Einstellungen → Vault → „Mit Server synchronisieren …“, Server-URL https://sync.example.org/ eingeben, Gerät anmelden und synchronisieren. Den Wiederherstellungscode notieren.',
@@ -941,6 +942,7 @@ volumes:
             `Update: den Installationsbefehl erneut ausführen. Logs: ${c} logs server caddy`,
           ];
           for (const line of wanted) expect(lines, line).toContain(line);
+          expect(lines.some((line) => line.includes('run --rm -T --entrypoint cat'))).toBe(false);
           // The beta line follows the "läuft" line directly; the order of the rest is fixed too.
           const positions = wanted.map((line) => lines.indexOf(line));
           expect([...positions].sort((a, b) => a - b)).toEqual(positions);

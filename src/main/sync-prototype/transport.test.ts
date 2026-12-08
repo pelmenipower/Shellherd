@@ -23,19 +23,23 @@ let userData: string;
 beforeEach(() => { vi.clearAllMocks(); userData = mkdtempSync(join(tmpdir(), 'sync-transport-')); return () => rmSync(userData, { recursive: true, force: true }); });
 
 describe('createSyncTransport', () => {
-  it('uses the isolated non-persistent partition by default and installs the verify proc there', () => {
-    const ses = fakeSession(() => json({}));
-    electron.fromPartition.mockReturnValue(ses);
-    createSyncTransport({ userData });
-    expect(electron.fromPartition).toHaveBeenCalledWith(SYNC_PARTITION, { cache: false });
+  it('uses isolated non-persistent partitions per generation by default and installs the verify proc there', async () => {
+    const first = fakeSession(() => json({})); const second = fakeSession(() => json({}));
+    electron.fromPartition.mockReturnValueOnce(first).mockReturnValueOnce(second);
+    const transport = createSyncTransport({ userData });
+    expect(electron.fromPartition).toHaveBeenCalledWith('shellherd-sync-0', { cache: false });
     expect(SYNC_PARTITION).toBe('shellherd-sync');
-    expect(ses.setCertificateVerifyProc).toHaveBeenCalledTimes(1);
+    expect(first.setCertificateVerifyProc).toHaveBeenCalledTimes(1);
+    await transport.trust.pin('sync.example.net', Array.from({ length: 32 }, () => 'AA').join(':'));
+    expect(electron.fromPartition).toHaveBeenLastCalledWith('shellherd-sync-1', { cache: false });
+    expect(second.setCertificateVerifyProc).toHaveBeenCalledTimes(1);
+    for (const call of electron.fromPartition.mock.calls) expect(String(call[0]).startsWith('persist:')).toBe(false);
   });
 
   it('sends the server probe through the session fetch only (K12)', async () => {
     const global = vi.spyOn(globalThis, 'fetch');
     const ses = fakeSession(() => json(infoBody));
-    const transport = createSyncTransport({ userData, session: ses as never });
+    const transport = createSyncTransport({ userData, sessionFor: () => ses as never });
     const result = await transport.probe.probeSyncServer('https://sync.example.net', { allowLoopbackHttp: true, allowPrivateHttp: false, signal: new AbortController().signal });
     expect(result.serverId).toBe(info.serverId);
     expect(ses.fetch).toHaveBeenCalledTimes(1);
@@ -47,7 +51,7 @@ describe('createSyncTransport', () => {
 
   it('cannot be talked out of the trusted fetch by the caller', async () => {
     const ses = fakeSession(() => json(infoBody)); const other = vi.fn();
-    const transport = createSyncTransport({ userData, session: ses as never });
+    const transport = createSyncTransport({ userData, sessionFor: () => ses as never });
     await transport.probe.probeSyncServer('https://sync.example.net', { allowLoopbackHttp: true, allowPrivateHttp: false, signal: new AbortController().signal, fetch: other });
     expect(other).not.toHaveBeenCalled(); expect(ses.fetch).toHaveBeenCalledTimes(1);
   });
@@ -56,7 +60,7 @@ describe('createSyncTransport', () => {
     const global = vi.spyOn(globalThis, 'fetch');
     const identity = generateRemoteIdentity();
     const ses = fakeSession(url => url.endsWith('/v1/challenge') ? json({ nonce: 'b'.repeat(64) }) : json({ token: 'c'.repeat(64), expiresAt: Date.now() + 1000, device: identity.id }));
-    const transport = createSyncTransport({ userData, session: ses as never });
+    const transport = createSyncTransport({ userData, sessionFor: () => ses as never });
     const store = new transport.account.AccountStore(info, { signal: new AbortController().signal });
     await store.openSession(identity);
     expect(ses.fetch.mock.calls.map(call => call[0])).toEqual(['https://sync.example.net/v1/challenge', 'https://sync.example.net/v1/session']);
@@ -66,7 +70,7 @@ describe('createSyncTransport', () => {
 
   it('exposes the trust object bound to the same session', async () => {
     const ses = fakeSession(() => json({}));
-    const transport = createSyncTransport({ userData, session: ses as never });
+    const transport = createSyncTransport({ userData, sessionFor: () => ses as never });
     expect(await transport.trust.beginAttempt()).toBeTypeOf('number');
     expect(ses.closeAllConnections).toHaveBeenCalledTimes(1);
   });

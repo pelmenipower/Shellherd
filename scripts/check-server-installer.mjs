@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { X509Certificate, randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createServer } from 'node:net';
+import { connect, createServer } from 'node:net';
 import { request as httpsRequest } from 'node:https';
 import { connect as tlsConnect } from 'node:tls';
 import { tmpdir } from 'node:os';
@@ -35,10 +35,12 @@ const freePort = () => new Promise((resolve, reject) => {
   probe.listen(0, '127.0.0.1', () => { const { port } = probe.address(); probe.close(() => resolve(port)); });
 });
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-// Fails loudly when a port is taken: the HTTPS run is never skipped silently.
+// Fails loudly when a port is taken: the HTTPS run is never skipped silently. Probes by connecting (binding 80 needs root).
 const requireFreePort = port => new Promise((resolve, reject) => {
-  const probe = createServer(); probe.once('error', error => reject(new Error('Port ' + port + ' is not free (' + error.code + '); the HTTPS installer run needs ports 80 and 443.')));
-  probe.listen(port, '0.0.0.0', () => probe.close(() => resolve()));
+  const socket = connect({ host: '127.0.0.1', port });
+  socket.setTimeout(2000, () => socket.destroy(new Error('timeout')));
+  socket.once('connect', () => { socket.destroy(); reject(new Error('Port ' + port + ' is not free; the HTTPS installer run needs ports 80 and 443.')); });
+  socket.once('error', error => error.code === 'ECONNREFUSED' ? resolve() : reject(new Error('Port ' + port + ' could not be probed (' + error.code + '); the HTTPS installer run needs ports 80 and 443.')));
 });
 // One TLS handshake against ip:443 that trusts only the given root; resolves with the peer certificate.
 const handshake = (ip, ca) => new Promise((resolve, reject) => {
@@ -136,6 +138,13 @@ try {
   assert.equal(secure.code, 0, 'https install failed: ' + secure.stderr + secure.stdout);
   const printed = secure.stdout.split('\n').map(line => /^Zertifikat: intern, Fingerabdruck SHA-256: ([0-9A-F]{2}(?::[0-9A-F]{2}){31})$/.exec(line)).find(Boolean)?.[1];
   assert.ok(printed, 'the installer did not print a fingerprint line:' + '\n' + secure.stdout);
+  // The printed password command must work while the server runs (a run container would collide with its fixed address).
+  const execLine = `  docker compose -f ${httpsDir}/compose.yaml exec -T server cat /data/initial-password.txt`;
+  assert.equal(secure.stdout.split('\n').includes(execLine), true, 'the installer did not print the exec form:\n' + secure.stdout);
+  const [, ...execArgs] = execLine.trim().split(' ');
+  const httpsRead = await run('docker', execArgs);
+  assert.equal(httpsRead.code, 0, 'printed password command failed: ' + httpsRead.stderr);
+  assert.equal(httpsRead.stdout.trim().length > 0, true, 'the printed command returned an empty password');
   assert.equal(secure.stdout.split('\n').includes('Vault-Sync: Beta · ohne unabhängigen Sicherheitsreview.'), true);
   const httpsConfig = await composeConfig(httpsDir); const { server: httpsServer, caddy } = httpsConfig.services;
   assert.equal(httpsServer.ports, undefined, 'the server must publish no host port in HTTPS mode');

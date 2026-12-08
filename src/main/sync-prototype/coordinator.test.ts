@@ -269,6 +269,29 @@ describe('SyncCoordinator mapping (4.6)', () => {
   });
 });
 
+describe('SyncCoordinator certificate throttle (R-SB-13)', () => {
+  it.each(['certificate', 'certificateChanged'] as const)('saved() plans no run while %s stands; unlocked() runs again', async code => {
+    const t = setup();
+    t.replies.connect = fail(code);
+    t.coordinator.unlocked();
+    await flush();
+    expect(t.coordinator.status().vault).toMatchObject({ phase: 'attention', reason: code });
+    t.coordinator.saved();
+    expect(t.timers).toHaveLength(0);
+    t.coordinator.unlocked();
+    await flush();
+    expect(t.host.connect).toHaveBeenCalledTimes(2);
+  });
+  it('saved() still plans a run for other attention reasons', async () => {
+    const t = setup();
+    t.replies.connect = fail('authentication');
+    t.coordinator.unlocked();
+    await flush();
+    t.coordinator.saved();
+    expect(t.timers).toHaveLength(1);
+  });
+});
+
 describe('SyncCoordinator lifecycle', () => {
   it('preempt aborts a running run and waits for it', async () => {
     const t = setup();

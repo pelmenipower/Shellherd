@@ -84,7 +84,9 @@ export function registerSyncLabIpc(options: SyncLabIpcOptions): SyncLabHost {
       return host.performSync(owner, request).then(reply => {
         if (reply.ok && reply.vaultChanged) options.onSynced?.(reply.vaultChanged);
         const serverUrl = reply.ok ? reply.state.server?.serverUrl : undefined;
-        if (reply.ok && (kind === 'synchronize' || kind === 'keepLocal') && reply.state.sync?.status === 'synced' && serverUrl !== undefined && options.sessions?.isUnlocked()) options.onManualSynced?.(serverUrl);
+        // An import links the new vault to the server it came from (R-SB-12), so it needs a changed vault; the other kinds need no change.
+        const linking = kind === 'synchronize' || kind === 'keepLocal' || (kind === 'importVault' && reply.ok && reply.vaultChanged !== undefined);
+        if (reply.ok && linking && reply.state.sync?.status === 'synced' && serverUrl !== undefined && options.sessions?.isUnlocked()) options.onManualSynced?.(serverUrl);
         return reply;
       });
     }

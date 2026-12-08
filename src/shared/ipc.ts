@@ -221,7 +221,7 @@ export interface HelloStatus { available: boolean; enrolled: boolean }
 export interface HelloUnlockRequest { filePath: string }
 
 export interface DesktopApi {
-  /** Development-only sync lab, enabled by SHELLHERD_SYNC_LAB=1 in an unpackaged checkout. */
+  /** Dev flag only (`--shellherd-sync-lab`); the server sync itself is switched by beta.serverSync. */
   syncLabEnabled: boolean;
   syncLabAction: (request: import('./sync-lab').SyncLabRequest) => Promise<import('./sync-lab').SyncLabReply>;
   syncStatus: () => Promise<import('./sync-status').SyncStatus>;

@@ -78,6 +78,23 @@ it('reports a manual run only for synchronize and keepLocal that ended synced wi
   await handler(event, { kind: 'synchronize', clientId });
   expect(onManualSynced).not.toHaveBeenCalled();
 });
+it('links an imported vault (R-SB-12): onSynced first, then onManualSynced; no call without a result', async () => {
+  const order: string[] = [];
+  const onSynced = vi.fn(() => { order.push('synced'); }); const onManualSynced = vi.fn(() => { order.push('manual'); });
+  const vaultChanged = { filePath: '/v.term', vault: {} } as never;
+  const { host, handler } = register({ onSynced, onManualSynced, sessions: { isUnlocked: () => true } as never });
+  const perform = vi.spyOn(host, 'performSync');
+  perform.mockResolvedValue({ ...syncedReply('synced'), vaultChanged });
+  await handler(event, { kind: 'importVault', clientId });
+  expect(order).toEqual(['synced', 'manual']);
+  expect(onManualSynced).toHaveBeenCalledWith('https://sync.example.net/');
+  onManualSynced.mockClear();
+  perform.mockResolvedValue(syncedReply('synced')); // Cancelled path pick: no vault came back.
+  await handler(event, { kind: 'importVault', clientId });
+  perform.mockResolvedValue({ ok: false, code: 'syncKey' });
+  await handler(event, { kind: 'importVault', clientId });
+  expect(onManualSynced).not.toHaveBeenCalled();
+});
 it('hands a changed vault to onSynced', async () => {
   const onSynced = vi.fn(); const vaultChanged = { filePath: '/v.term', vault: {} } as never;
   const { host, handler } = register({ onSynced });

@@ -682,8 +682,8 @@ setup_account() {
   # Creates network, volume and container without starting: network or daemon problems surface here, not as a failed test.
   "${compose[@]}" up --no-start --remove-orphans </dev/null || up_failed
   if [[ $mode == https ]]; then
-    # A run container inherits the fixed address of its service: the running containers must release it first.
-    "${compose[@]}" stop </dev/null || true
+    # A run container inherits the fixed address of the server: only the server must release it first (Caddy keeps serving).
+    "${compose[@]}" stop server </dev/null || true
   fi
   if "${compose[@]}" run --rm -T --entrypoint test server -f /data/server.json </dev/null; then
     say 'Konfiguration vorhanden, init übersprungen.'
@@ -796,7 +796,12 @@ print_summary() {
     say "  $ufw        (Details: server/README.md, Abschnitt „Firewall und Netz“)"
   fi
   say "Serverpasswort für Benutzer „$account“ lesen (die Datei verschwindet nach der ersten Einschreibung):"
-  say "  $c run --rm -T --entrypoint cat server /data/initial-password.txt"
+  if [[ $mode == https ]]; then
+    # The server runs and holds its fixed address: a run container would collide with it.
+    say "  $c exec -T server cat /data/initial-password.txt"
+  else
+    say "  $c run --rm -T --entrypoint cat server /data/initial-password.txt"
+  fi
   say 'Nächste Schritte:'
   if [[ $mode == proxy ]]; then
     say "  $n. 127.0.0.1:$port unter $origin per HTTPS erreichbar machen, z. B. mit tailscale serve --bg $port oder Caddy (siehe server/README.md)."

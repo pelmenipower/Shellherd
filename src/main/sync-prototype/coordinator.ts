@@ -142,8 +142,11 @@ export class SyncCoordinator {
 
   /** Unlock: immediate run. */
   unlocked(): void { this.#changedStreak = 0; this.#start(); }
-  /** After a user save: one run, 20 s after the last save. */
-  saved(): void { this.#changedStreak = 0; this.#schedule(() => this.#start()); }
+  /** After a user save: one run, 20 s after the last save. Not while a certificate problem stands (each rejected run costs a partition, R-SB-13). */
+  saved(): void {
+    if (this.#phase === 'attention' && (this.#reason === 'certificate' || this.#reason === 'certificateChanged')) return;
+    this.#changedStreak = 0; this.#schedule(() => this.#start());
+  }
   locked(): void { this.#cancel(); this.#reset(); this.#emit(); }
   /** Another vault is open (or none): state belongs to the old one. The unlock hook starts the next run. */
   vaultSwitched(): void { this.#cancel(); this.#reset(); this.#emit(); }
