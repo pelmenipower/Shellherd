@@ -4,6 +4,10 @@ All notable changes to Shellherd (called Terminus up to 0.9.0). Version numbers 
 MAJOR for incompatible changes (e.g. to the vault format), MINOR for new features, PATCH for bug fixes.
 Every version needs a section `## [x.y.z] – YYYY-MM-DD` here; the build fails otherwise.
 
+## [0.34.0] – 2026-12-08
+
+- New (development): The storage and rendezvous server can be set up on a Linux host with Docker in one command (install-server.sh, quick test with --local or operation behind HTTPS with --origin). The server image is published signed in the GitHub Container Registry and anchored through server-image.txt in the release's signed checksums. Also new: init --generated for setup without a terminal; the generated password still lives only in a protected file.
+
 ## [0.33.0] – 2026-11-16
 
 - New: Search in container and pod logs with a match count ("1 of 100"), match case, regular expressions and whole words, highlighted matches and Ctrl+F. An "Auto-scroll" switch keeps the view at the end or holds it in place.

@@ -20,6 +20,14 @@ describe('verifyNotes', () => {
     expect(text).toContain('sha256sum --check --ignore-missing SHA256SUMS\n');
   });
 
+  it('adds the server image verification before the Windows lines', () => {
+    const text = verifyNotes('v1.2.3', true);
+    expect(text).toContain('**Server.**');
+    expect(text).toContain('cosign verify "ghcr.io/pelmenipower/shellherd-server@$(cut -d@ -f2 server-image.txt)" \\\n');
+    expect(text).toContain(`  --certificate-identity ${IDENTITY} \\\n  --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null\n`);
+    expect(text.indexOf('**Server.**')).toBeLessThan(text.indexOf('Windows:'));
+  });
+
   it('adds the signed Windows lines', () => {
     const text = verifyNotes('v1.2.3', true);
     expect(text.endsWith('```\n\nWindows: signed with a certificate from the SignPath Foundation (free code signing provided by SignPath.io). The uninstaller is not signed yet.\n\nWindows: signiert mit einem Zertifikat der SignPath Foundation (kostenlose Code-Signatur durch SignPath.io). Der Uninstaller ist noch nicht signiert.\n')).toBe(true);

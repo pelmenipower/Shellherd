@@ -63,6 +63,7 @@ jobs:
           node server/smoke.mjs
           SHELLHERD_SERVER_ORIGIN=https://shellherd.example.org docker compose -f server/compose.yaml build
           node scripts/check-server-container.mjs
+          node scripts/check-server-installer.mjs
       - if: runner.os == 'Linux'
         name: Check packaged Linux startup
         run: |

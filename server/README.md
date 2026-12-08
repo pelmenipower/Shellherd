@@ -10,7 +10,24 @@ keine Bildschirme und führt keine Tastatur-/Mauseingaben aus. Der Referenzclien
 demonstriert die Vermittlung. Eine Integration in Windows-/Linux-Agenten und
 ein unabhängiges Review des E2EE-Sitzungsprotokolls stehen noch aus.
 
-## Docker Compose
+## Mit einem Befehl einrichten
+
+Auf einem Linux-Host mit Docker Engine und Compose v2. Der Installer holt das veröffentlichte Image, prüft es gegen das signierte Release, legt `/opt/shellherd-server` (als normaler Benutzer: `~/shellherd-server`) mit `compose.yaml` und `shellherd-server.conf` an, erzeugt das Serverkonto mit generiertem Passwort und startet den Server. Er fragt nie nach einem Passwort und gibt keines aus.
+
+```sh
+# Betrieb: Adresse, unter der die Clients den Server per HTTPS erreichen (Reverse-Proxy oder tailscale serve auf diesem Host)
+curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/install-server.sh | bash -s -- --origin https://sync.example.home
+# Schnelltest nur auf diesem Rechner
+curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/install-server.sh | bash -s -- --local
+```
+
+Voraussetzung: Docker Engine ab Version 28 und Docker Compose v2 oder neuer; ältere Engines lehnt der Installer ab. Verfügbar ab Shellherd 0.34.0.
+
+Am Ende nennt der Installer die Adresse, den Befehl zum Lesen des Serverpassworts (`/data/initial-password.txt`, verschwindet nach der ersten Einschreibung), die Schritte zum Anmelden des ersten Geräts und zum Sperren der Einschreibung. Erneut ausführen aktualisiert auf das neueste Release und behält Konto, Geräte und Daten. Ein Wechsel der Origin (z. B. von `--local` zu `--origin`) bindet eingeschriebene Geräte neu: `unlock-enrollment` ausführen, bei gelöschter Passwortdatei mit `rotate-password` ein neues Serverpasswort setzen, Geräte neu einschreiben und wieder `lock-enrollment`. Für einen Schnelltest neben einer echten Installation eigenen Ordner und Port wählen: `--local --dir ~/shellherd-test --port 8788`. Weitere Optionen: `--port`, `--user`, `--dir`, `--version`, `--help`. Entfernen: `docker compose -f <Ordner>/compose.yaml down -v` (Ordner `/opt/shellherd-server` oder `~/shellherd-server`; das löscht Daten und Konto).
+
+Die App verbindet sich mit genau der Origin (bei `--local`: `http://127.0.0.1:8787/`, nicht `localhost`). Den Dialog gibt es nur im Entwicklungs-Build aus dem Checkout (`SHELLHERD_SYNC_LAB=1 npm run dev`), nicht in der installierten App; der Abgleich läuft im Entwicklungsstand nur unter Linux (siehe Handbuch, „Privates Netz und Sync-Lab“). Der Installer prüft `server-image.txt` gegen `SHA256SUMS` des Releases und zieht das Image nur per Digest. Ist `cosign` installiert, prüft er zusätzlich die Sigstore-Signaturen von `SHA256SUMS` und Image; ohne `cosign` bleibt es bei den Prüfsummen.
+
+## Docker Compose aus dem Checkout (Betrieb hinter Reverse-Proxy)
 
 Aus dem Repository-Verzeichnis, mit Docker Engine und Compose v2:
 
@@ -52,6 +69,8 @@ zurückbleibt):
 ```sh
 docker compose -f server/compose.yaml run --rm --entrypoint cat server /data/initial-password.txt
 ```
+
+Ohne Terminal (Skripte, cloud-init, der Installer) erzeugt `init --generated <benutzername>` das Konto mit generiertem Passwort in derselben Datei; ein eigenes Passwort ist in diesem Modus nicht möglich.
 
 Kein Passwort in Kommandozeile, Compose-Datei oder Umgebungsvariable. Das
 Vault-Passwort bleibt ein separates, ausschließlich lokal verwendetes Geheimnis.
@@ -391,12 +410,23 @@ node:22-bookworm-slim`), in der `FROM`-Zeile und im Kommentar darüber (Tag,
 Datum) ersetzen, neu bauen und `node scripts/check-server-container.mjs`
 ausführen. Danach `docker compose -f server/compose.yaml up -d --build`.
 
+**Veröffentlichtes Image.** Jedes Release veröffentlicht das Image `ghcr.io/pelmenipower/shellherd-server` mit den Tags `v<version>` und `latest`. Den Digest nennt `server-image.txt` im Release. Prüfen:
+
+```sh
+cosign verify ghcr.io/pelmenipower/shellherd-server@<digest> --certificate-identity https://github.com/pelmenipower/Shellherd/.github/workflows/release.yml@refs/heads/main --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+Maintainer: Nach dem ersten Release das GHCR-Paket einmalig auf „public“ stellen und mit dem Repository verknüpfen; der Workflow kann das nicht. Bis dahin bleibt das Release ein Entwurf (Step „Check anonymous access to the server image“); danach den Job `publish` erneut starten.
+
 ## Lokal ohne Container
 
 ```sh
 node server/main.mjs init
+node server/main.mjs init --generated <benutzername>   # ohne Terminal, nur generiertes Passwort
 node server/main.mjs serve
 ```
+
+`init --generated <benutzername>` nimmt nie ein Passwort entgegen; es erzeugt eines und legt es in der geschützten Passwortdatei ab.
 
 Standard: privates `./server-data`, Listener `127.0.0.1:8787`. Umgebungsvariablen:
 

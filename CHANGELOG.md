@@ -4,6 +4,10 @@ Alle nennenswerten Änderungen an Shellherd (bis 0.9.0 unter dem Namen Terminus)
 MAJOR für inkompatible Änderungen (z. B. am Vault-Format), MINOR für neue Funktionen, PATCH für Fehlerbehebungen.
 Jede Version braucht hier einen Abschnitt `## [x.y.z] – JJJJ-MM-TT`; der Build bricht sonst ab.
 
+## [0.34.0] – 2026-12-08
+
+- Neu (Entwicklung): Der Storage- und Rendezvous-Server lässt sich auf einem Linux-Host mit Docker mit einem Befehl einrichten (install-server.sh, Schnelltest mit --local oder Betrieb hinter HTTPS mit --origin). Das Server-Image erscheint signiert in der GitHub Container Registry und ist über server-image.txt in den signierten Prüfsummen des Releases verankert. Neu ist außerdem init --generated für die Einrichtung ohne Terminal; das generierte Passwort liegt weiterhin nur in einer geschützten Datei.
+
 ## [0.33.0] – 2026-11-16
 
 - Neu: Suche in Container- und Pod-Logs mit Trefferzahl („1 von 100“), Groß-/Kleinschreibung, regulären Ausdrücken und ganzen Wörtern, hervorgehobenen Treffern und Strg+F. Ein Schalter „Automatisch scrollen“ hält die Ansicht am Ende oder lässt sie stehen.

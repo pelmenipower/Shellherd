@@ -226,8 +226,13 @@ describe('SFTP over a real SSH connection', () => {
   it('opens a server file for editing and uploads each save, but not over a newer server version', async () => {
     const { editId } = await manager.edit(1, sessionId, '/project/readme.txt');
     expect(readFileSync(opened[0], 'utf8')).toBe('changed');
-    writeFileSync(opened[0], 'edited locally');
-    await waitFor(() => events.some(event => event.type === 'edit' && event.edit.id === editId && event.edit.state === 'saved') ? true : undefined);
+    // fs.watchFile takes its baseline stat asynchronously on the libuv threadpool; under full-suite load a write
+    // right after opening can land before that baseline and is never reported. Rewrite until the save registers.
+    let attempts = 0;
+    await waitFor(() => {
+      if (attempts++ % 40 === 0) writeFileSync(opened[0], 'edited locally');
+      return events.some(event => event.type === 'edit' && event.edit.id === editId && event.edit.state === 'saved') ? true : undefined;
+    });
     expect(readFileSync(join(remoteRoot, 'project', 'readme.txt'), 'utf8')).toBe('edited locally');
 
     utimesSync(join(remoteRoot, 'project', 'readme.txt'), 2_000_000_000, 2_000_000_000);

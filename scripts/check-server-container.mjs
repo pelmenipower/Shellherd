@@ -10,7 +10,7 @@ import { probeSyncServer } from './sync-prototype/http-common.mjs';
 import { RendezvousPeer } from './sync-prototype/rendezvous-client.mjs';
 import { createDeviceIdentity } from './sync-prototype/device-proof.mjs';
 
-const image = 'shellherd-server:local'; const suffix = randomBytes(8).toString('hex');
+const image = process.env.SHELLHERD_SERVER_IMAGE ?? 'shellherd-server:local'; const suffix = randomBytes(8).toString('hex');
 const name = `shellherd-server-test-${suffix}`; const volume = `${name}-data`; const restored = `${name}-restored`;
 const volumes = []; const stores = []; const channels = []; let running = false;
 const docker = (args, { input, binary = false, env } = {}) => new Promise((resolve, reject) => {
@@ -50,10 +50,12 @@ try {
   // The trusted proxy is the gateway of the fixed project network: both must stay the same address.
   assert.equal(compose.services.server.environment.SHELLHERD_SERVER_TRUSTED_PROXY, compose.networks.default.ipam.config[0].gateway);
   for (const item of [volume, restored]) { await docker(['volume', 'create', item]); volumes.push(item); }
-  const password = randomBytes(32).toString('hex');
-  const config = { account: await createAccount('container-test', password), serverId: randomBytes(32).toString('hex'), namespace: 'container-test' };
-  const bootstrap = "import {readFileSync} from 'node:fs'; import {writeFile} from 'node:fs/promises'; const config=JSON.parse(readFileSync(0,'utf8')); await writeFile('/data/server.json',JSON.stringify(config),{mode:0o600,flag:'wx'});";
-  await docker(['run', '--rm', '-i', '--network', 'none', '--read-only', ...volumeMount(volume), '--entrypoint', 'node', image, '--input-type=module', '-e', bootstrap], { input: JSON.stringify(config) });
+  // The account comes from the image's own init --generated; the password is read back from the volume and never printed.
+  const readPassword = () => docker(['run', '--rm', '--network', 'none', '--read-only', ...volumeMount(volume), '--entrypoint', 'cat', image, '/data/initial-password.txt']);
+  const initOutput = await docker(['run', '--rm', '--network', 'none', '--read-only', ...volumeMount(volume), image, 'init', '--generated', 'container-test']);
+  assert.equal(initOutput.includes('initial-password.txt'), true);
+  const password = await readPassword(); assert.equal(password.length, 24); assert.equal(initOutput.includes(password), false);
+  await assert.rejects(() => docker(['run', '--rm', '--network', 'none', '--read-only', ...volumeMount(volume), image, 'init', '--generated', 'container-test']));
   let info = await start(volume);
   // Enroll a device with the account password (needed once), or sign an enrolled one in with its key alone.
   async function enroll(currentInfo, enrollPassword = password, identity = createDeviceIdentity()) {
@@ -62,6 +64,8 @@ try {
   }
   async function signIn(currentInfo, identity) { const store = new AccountStore(currentInfo); stores.push(store); await store.openSession(identity); return store; }
   const { store: first, identity: firstIdentity } = await enroll(info); const { store: second, identity: secondIdentity } = await enroll(info);
+  // The first enrollment consumes the initial password file.
+  await assert.rejects(readPassword);
   // Enrollment code: the first device invites, a third one enrolls with the code alone and the roster names the issuer.
   async function enrollByInvite(issuerStore, issuerIdentity, currentInfo) {
     const secret = randomBytes(32).toString('hex'); await issuerStore.invite(issuerIdentity, { secret, object: null });
