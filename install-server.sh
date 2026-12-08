@@ -533,6 +533,8 @@ write_caddyfile() { # prints the Caddyfile; the tabs are part of the format
 	skip_install_trust
 EOF2
   if [[ $tls == acme && -n $email ]]; then printf '\temail %s\n' "$email"; fi
+  # Clients send no SNI for an IP address; without default_sni Caddy finds no certificate for the handshake.
+  if [[ $tls == internal ]]; then printf '\tdefault_sni %s\n' "$https_host"; fi
   cat <<'EOF2'
 	servers {
 		protocols h1 h2

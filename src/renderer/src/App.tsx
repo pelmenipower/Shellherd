@@ -221,9 +221,10 @@ export default function App() {
   // Vault sync (beta): the main process owns the state and pushes changes; with beta off the dialog closes.
   const applySyncStatus = useCallback((status: SyncStatus): void => { setSyncStatus(status); if (!status.beta) setSyncLabOpen(false); }, []);
   useEffect(() => window.desktopApi.onSyncStatus(applySyncStatus), [applySyncStatus]);
-  // At start and whenever a vault opens or unlocks.
+  // At start, whenever a vault opens or unlocks, and when Settings opens (key store availability can change meanwhile).
   const vaultUnlockedId = locked === null ? vault?.id : undefined;
-  useEffect(() => { void window.desktopApi.syncStatus().then(applySyncStatus).catch(() => {}); }, [applySyncStatus, screen, vaultUnlockedId]);
+  const settingsShown = appDialog?.kind === 'settings';
+  useEffect(() => { void window.desktopApi.syncStatus().then(applySyncStatus).catch(() => {}); }, [applySyncStatus, screen, vaultUnlockedId, settingsShown]);
   // Windows Hello: for the locked vault and for the file selected on the open screen.
   const [lockHello, refreshLockHello] = useHelloStatus(locked ? vaultPath : null);
   const [openHello, refreshOpenHello] = useHelloStatus(screen === 'open' ? selectedVaultPath : null);

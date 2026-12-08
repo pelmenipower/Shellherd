@@ -116,7 +116,8 @@ async function enableBeta(side) {
   await openSettings(side);
   const box = 'dialog.settings-dialog section.settings-beta-sync input[type=checkbox]';
   await side.waitFor(`Beta-Checkbox „${TEXT.betaLabel}“`, has(box));
-  if (await side.evaluate(`document.querySelector(${JSON.stringify(box)}).disabled`)) throw new Fail(`${side.label}: die Beta-Checkbox ist gesperrt (Schlüsselspeicher nicht verfügbar?)`);
+  // Settings reloads the sync status on open, so the stand-in shows up a moment later.
+  await side.waitFor('Beta-Checkbox freigegeben (sonst Schlüsselspeicher nicht verfügbar)', `!document.querySelector(${JSON.stringify(box)}).disabled`);
   if (!await side.evaluate(`document.querySelector(${JSON.stringify(box)}).checked`)) await side.click(box);
   await side.waitFor('Beta im Main-Prozess an', 'window.desktopApi.syncStatus().then(s => s.beta && s.available)');
   await side.call('key', undefined, '?k=Escape');
