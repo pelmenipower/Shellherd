@@ -51,11 +51,13 @@ export interface VaultIpcOptions {
   onLock?: () => void;
   /** Called after the vault content changed (unlock or save). */
   onVaultChange?: () => void;
+  /** After a save by the user (not on unlock); drives the debounced auto sync. */
+  onSaved?: () => void;
   /** Rejects senders that may not use vault commands (e.g. detached windows). */
   guard?: (event: IpcMainInvokeEvent) => void;
 }
 
-export function registerVaultIpcHandlers({ onSessionChange = () => {}, onUnlock = () => {}, onLock = () => {}, onVaultChange = () => {}, guard = () => {} }: VaultIpcOptions = {}): void {
+export function registerVaultIpcHandlers({ onSessionChange = () => {}, onUnlock = () => {}, onLock = () => {}, onVaultChange = () => {}, onSaved = () => {}, guard = () => {} }: VaultIpcOptions = {}): void {
   const handle = (channel: string, listener: (event: IpcMainInvokeEvent, ...args: never[]) => unknown): void => {
     ipcMain.handle(channel, async (event, ...args) => {
       try {
@@ -277,6 +279,7 @@ export function registerVaultIpcHandlers({ onSessionChange = () => {}, onUnlock 
       // save may have renamed the file (extension added), so the stored path must follow.
       await recent.touch(result.filePath);
       onVaultChange();
+      onSaved();
       return result;
     },
   );

@@ -39,6 +39,14 @@ it('reports a lab marker in out/main', () => {
   expect(checkWinPackage(input)).toHaveLength(1);
 });
 
+it('allows the bundled sync host but not its old env flag', () => {
+  const input = good();
+  input.mainTexts = ['class SyncLabHost {}'];
+  expect(checkWinPackage(input)).toEqual([]);
+  input.mainTexts = ['process.env.SHELLHERD_SYNC_LAB'];
+  expect(checkWinPackage(input)).toEqual(['Release bundle must not contain lab code: SHELLHERD_SYNC_LAB in out/main']);
+});
+
 it('reports the media page in the asar', () => {
   const input = good();
   input.asarFiles.push('/out/renderer/remote-media.html');
