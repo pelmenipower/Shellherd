@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { buildImportNodes, importDuplicates, importFolder, type ImportCandidate, type ImportNoteCode, type ImportPreview, type ImportSkipCode, type ImportSource } from '../../../shared/import';
+import { decodeError } from '../../../shared/errors';
+import { buildImportNodes, importDuplicates, importFolder, importPasswordMap, type ImportCandidate, type ImportNoteCode, type ImportPreview, type ImportReadResult, type ImportSkipCode, type ImportSource } from '../../../shared/import';
 import type { VaultNode } from '../../../shared/vault/types';
 import { folderOptions } from '../connection-form';
 import { errorText } from '../error-text';
@@ -7,9 +8,10 @@ import { useNativeSurfaceBlock } from '../native-surface';
 import { notify } from '../notice-store';
 import { t, useT } from '../i18n';
 
+export interface ImportSaveOutcome { passwordsImported: number; passwordsFailed: number }
 export interface ImportDialogProps { source: ImportSource; nodes: VaultNode[]; busy: boolean; onClose: () => void;
-  /** Adds the nodes under parentId (undefined = top level) and saves; false when saving failed. */
-  onImport: (nodes: VaultNode[], parentId: string | undefined) => Promise<boolean> }
+  /** Adds the nodes under parentId and saves; passwords (nodeId → candidate key) only with the tick set. null when saving failed. */
+  onImport: (nodes: VaultNode[], parentId: string | undefined, passwords: Record<string, string> | undefined) => Promise<ImportSaveOutcome | null> }
 
 // Target select values; folder ids are UUIDs, so they never collide with these.
 const NEW_FOLDER = '__new__';
@@ -80,18 +82,42 @@ export function ImportDialog({ source, nodes, busy, onClose, onImport }: ImportD
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [target, setTarget] = useState(NEW_FOLDER);
   const [saving, setSaving] = useState(false);
+  const [withPasswords, setWithPasswords] = useState(false);
+  // File waiting for a master password; null outside that step.
+  const [masterFile, setMasterFile] = useState<string | null>(null);
+  const [master, setMaster] = useState('');
+  const [masterError, setMasterError] = useState<string | null>(null);
+  const [unlocking, setUnlocking] = useState(false);
+  const masterRef = useRef<HTMLInputElement>(null);
+  const mounted = useRef(true);
   useNativeSurfaceBlock(true);
 
   useEffect(() => { dialogRef.current?.showModal(); }, []);
+  // Main holds blobs and the master password while the dialog lives; every way out ends here.
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; void window.desktopApi.importDiscard(); };
+  }, []);
+
+  /** Applies a read or unlock result; a result arriving after unmount is discarded in main. */
+  function accept(result: ImportReadResult): void {
+    if (!mounted.current) { void window.desktopApi.importDiscard(); return; }
+    if (result.canceled) { onClose(); return; }
+    if ('passwordRequired' in result) { setMasterFile(result.file); return; }
+    setMaster('');
+    setMasterFile(null);
+    setPreview(result.preview);
+    setSelected(preselected(result.preview.candidates, importDuplicates(result.preview.candidates, nodes)));
+  }
+
   // StrictMode mounts twice in development; only the surviving mount opens the file dialog.
   useEffect(() => {
     let current = true;
     const timer = setTimeout(() => {
       window.desktopApi.importRead(source).then(result => {
-        if (!current) return;
-        if (result.canceled || !('preview' in result)) { onClose(); return; }
-        setPreview(result.preview);
-        setSelected(preselected(result.preview.candidates, importDuplicates(result.preview.candidates, nodes)));
+        // A StrictMode remount keeps the dialog mounted; only a real unmount discards.
+        if (!current && mounted.current) return;
+        accept(result);
       }).catch(failure => { if (current) setError(errorText(failure)); });
     });
     return () => { current = false; clearTimeout(timer); };
@@ -106,6 +132,30 @@ export function ImportDialog({ source, nodes, busy, onClose, onImport }: ImportD
   const someChecked = selected.size > 0 && !allChecked;
   useEffect(() => { if (allRef.current) allRef.current.indeterminate = someChecked; }, [someChecked]);
   const locked = busy || saving;
+  const hasPasswords = source === 'mremoteng' && candidates.some(candidate => candidate.hasPassword);
+
+  async function unlock(): Promise<void> {
+    if (!master || unlocking) return;
+    setUnlocking(true);
+    setMasterError(null);
+    try {
+      accept(await window.desktopApi.importUnlock(master));
+    } catch (failure) {
+      if (!mounted.current) return;
+      const coded = decodeError(failure instanceof Error ? failure.message : '');
+      if (coded?.code === 'core.importMasterPassword') {
+        setMasterError(errorText(failure));
+        masterRef.current?.focus();
+        masterRef.current?.select();
+      } else {
+        setMaster('');
+        setMasterFile(null);
+        setError(errorText(failure));
+      }
+    } finally {
+      if (mounted.current) setUnlocking(false);
+    }
+  }
 
   function toggle(key: string): void {
     setSelected(current => {
@@ -120,13 +170,16 @@ export function ImportDialog({ source, nodes, busy, onClose, onImport }: ImportD
     const parentId = target === NEW_FOLDER || target === ROOT ? undefined : target;
     const list = target === NEW_FOLDER ? [importFolder(folderName(source), plan.nodes)] : plan.nodes;
     setSaving(true);
-    let saved: boolean;
-    try { saved = await onImport(list, parentId); } finally { setSaving(false); }
+    const passwords = withPasswords ? importPasswordMap(plan.keys, candidates) : undefined;
+    let saved: ImportSaveOutcome | null;
+    try { saved = await onImport(list, parentId, passwords); } finally { setSaving(false); }
     if (!saved) return;
     const skipped = candidates.length - imported + preview.skipped.reduce((sum, entry) => sum + entry.count, 0);
     const body = [
       skipped > 0 ? t('vault:import.resultSkipped', { count: skipped }) : '',
       plan.jumpsDropped > 0 ? t('vault:import.resultJumps', { count: plan.jumpsDropped }) : '',
+      saved.passwordsImported > 0 ? t('vault:import.resultPasswords', { count: saved.passwordsImported }) : '',
+      saved.passwordsFailed > 0 ? t('vault:import.resultPasswordsFailed', { count: saved.passwordsFailed }) : '',
     ].filter(Boolean).join(' ');
     notify.ok(t('vault:import.done', { count: imported }), { body: body || undefined });
     onClose();
@@ -136,8 +189,23 @@ export function ImportDialog({ source, nodes, busy, onClose, onImport }: ImportD
     <dialog ref={dialogRef} className="confirm-dialog import-dialog" aria-labelledby={`${id}-title`}
       onCancel={event => { event.preventDefault(); if (!locked) onClose(); }}>
       <h2 id={`${id}-title`}>{titleText(source)}</h2>
-      {!preview && !error && <p>{t('vault:import.reading')}</p>}
+      {!preview && !error && masterFile === null && <p>{t('vault:import.reading')}</p>}
       {error && <p className="field-error" role="alert">{error}</p>}
+      {!preview && !error && masterFile !== null && <form onSubmit={event => { event.preventDefault(); void unlock(); }}>
+        <p>{t('vault:import.master.intro')}</p>
+        <p className="field-hint">{sourceLine('mremoteng', masterFile)}</p>
+        <label className="import-master">
+          <span>{t('vault:import.master.label')}</span>
+          <input ref={masterRef} type="password" autoComplete="off" autoFocus value={master} readOnly={unlocking}
+            aria-invalid={masterError ? true : undefined} aria-describedby={masterError ? `${id}-master-error` : undefined}
+            onChange={event => setMaster(event.target.value)} />
+        </label>
+        {masterError && <p id={`${id}-master-error`} className="field-error" role="alert">{masterError}</p>}
+        <div className="form-actions">
+          <button className="secondary-button" type="button" onClick={onClose}>{t('common:actions.cancel')}</button>
+          <button className="primary-button" type="submit" disabled={!master || unlocking}>{t('vault:import.master.submit')}</button>
+        </div>
+      </form>}
       {preview && <>
         <p className="field-hint">{sourceLine(source, preview.file)}</p>
         {candidates.length === 0 ? <p>{t('vault:import.empty')}</p> : <>
@@ -164,6 +232,7 @@ export function ImportDialog({ source, nodes, busy, onClose, onImport }: ImportD
                   {via && <span>{t('vault:import.via', { name: via.name })}</span>}
                   {candidate.forwards.length > 0 && <span>{t('vault:import.forwards', { count: candidate.forwards.length })}</span>}
                   {candidate.keyPath && <span title={candidate.keyPath}>{t('vault:import.keyFile')}</span>}
+                  {candidate.hasPassword && <span className="import-badge">{t('vault:import.passwords.badge')}</span>}
                   {duplicates.has(candidate.key) && <span className="import-badge">{t('vault:import.duplicate')}</span>}
                 </div>
                 {candidate.notes.map(code => <small key={code} className="field-hint">{noteText(code)}</small>)}
@@ -172,7 +241,15 @@ export function ImportDialog({ source, nodes, busy, onClose, onImport }: ImportD
           </ul>
         </>}
         {preview.skipped.map(entry => <p key={entry.code} className="field-hint import-skip">{skipText(entry.code, entry.count)}</p>)}
+        {hasPasswords && <>
+          <label className="import-secrets">
+            <input type="checkbox" checked={withPasswords} disabled={locked} onChange={event => setWithPasswords(event.target.checked)} />
+            {t('vault:import.passwords.toggle')}
+          </label>
+          <p className="field-hint">{t('vault:import.passwords.hint')}</p>
+        </>}
         <p className="field-hint">{t('vault:import.hint')}</p>
+        {(source === 'openssh' || source === 'putty' || source === 'winscp') && <p className="field-hint">{t('vault:import.hintNoPasswords')}</p>}
         <label className="import-target">
           <span>{t('vault:import.target')}</span>
           <select value={target} disabled={locked} onChange={event => setTarget(event.target.value)}>
@@ -182,7 +259,7 @@ export function ImportDialog({ source, nodes, busy, onClose, onImport }: ImportD
           </select>
         </label>
       </>}
-      <div className="form-actions">
+      {(preview || error) && <div className="form-actions">
         {error
           ? <button className="secondary-button" type="button" onClick={onClose}>{t('common:actions.close')}</button>
           : <>
@@ -191,7 +268,7 @@ export function ImportDialog({ source, nodes, busy, onClose, onImport }: ImportD
               {t('vault:import.submit', { count: imported })}
             </button>
           </>}
-      </div>
+      </div>}
     </dialog>
   );
 }

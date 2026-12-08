@@ -205,7 +205,22 @@
       "winscp": "WinSCP-Import",
       "mremoteng": "mRemoteNG-Import"
     },
-    "hint": "Passwörter werden nie importiert. Schlüsseldateien bleiben, wo sie sind; Shellherd speichert nur den Pfad. Weiterleitungen starten erst per Klick.",
+    "hint": "Schlüsseldateien bleiben, wo sie sind; Shellherd speichert nur den Pfad. Weiterleitungen starten erst per Klick.",
+    "hintNoPasswords": "Passwörter werden nie importiert.",
+    "passwords": {
+      "toggle": "Passwörter mit importieren",
+      "hint": "Standardmäßig aus. Die Passwörter kommen nur in diesen Vault und werden dort wie alle anderen verschlüsselt gespeichert; die Vorschau zeigt sie nicht.",
+      "badge": "mit Passwort"
+    },
+    "master": {
+      "intro": "Die Datei ist mit einem eigenen Master-Passwort geschützt.",
+      "label": "Master-Passwort",
+      "submit": "Entsperren"
+    },
+    "resultPasswords_one": "{{count}} Passwort übernommen.",
+    "resultPasswords_other": "{{count}} Passwörter übernommen.",
+    "resultPasswordsFailed_one": "{{count}} Passwort ließ sich nicht entschlüsseln.",
+    "resultPasswordsFailed_other": "{{count}} Passwörter ließen sich nicht entschlüsseln.",
     "submit_one": "{{count}} Verbindung importieren",
     "submit_other": "{{count}} Verbindungen importieren",
     "done_one": "{{count}} Verbindung importiert",
