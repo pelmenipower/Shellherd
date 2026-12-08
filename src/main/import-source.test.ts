@@ -92,11 +92,11 @@ describe('readImport from a file', () => {
     await expect(readImport('openssh', null, deps)).rejects.toMatchObject({ code: 'core.importUnreadable' });
   });
 
-  it('passes the encrypted-file error of mRemoteNG through', async () => {
+  it('passes importMasterPassword through', async () => {
     const file = 'C:\\confCons.xml';
-    const { deps } = fakeDeps({ [file]: Buffer.from('<Connections FullFileEncryption="true"></Connections>') });
+    const { deps } = fakeDeps({ [file]: Buffer.from('<Connections ConfVersion="2.6" FullFileEncryption="true">AAAA</Connections>') });
     deps.showOpen = async () => ({ canceled: false, filePaths: [file] });
-    await expect(readImport('mremoteng', null, deps)).rejects.toMatchObject({ code: 'core.importEncrypted' });
+    await expect(readImport('mremoteng', null, deps)).rejects.toMatchObject({ code: 'core.importMasterPassword' });
   });
 });
 
@@ -151,7 +151,7 @@ describe('readImport from the registry', () => {
     expect(runs).toHaveLength(0);
     expect(made).toHaveLength(0);
     expect(result).toMatchObject({ canceled: false, preview: { source, candidates: [{}] } });
-    expect(result.canceled === false && result.preview.file).toBeUndefined();
+    expect('preview' in result && result.preview.file).toBeUndefined();
   });
 
   it('exports the WinSCP sessions key', async () => {
