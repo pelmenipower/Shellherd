@@ -3,7 +3,7 @@
 Separater Node-Server ohne Electron oder npm-Laufzeitabhängigkeiten. Er speichert
 einen Konto-Hash und verschlüsselte Vault-Versionen dauerhaft und vermittelt
 explizit freigegebene Sitzungen mit verschlüsselten Signalisierungsnachrichten.
-Der vorhandene Linux-Sync-Entwicklungsdialog kann denselben Server verwenden.
+Der Vault-Sync der Desktop-App (Beta, ohne unabhängigen Sicherheitsreview) kann denselben Server verwenden.
 
 Die Desktop-Fernsteuerung ist noch nicht implementiert: Dieser Server erfasst
 keine Bildschirme und führt keine Tastatur-/Mauseingaben aus. Der Referenzclient
@@ -15,6 +15,10 @@ ein unabhängiges Review des E2EE-Sitzungsprotokolls stehen noch aus.
 Auf einem Linux-Host mit Docker Engine und Compose v2. Der Installer holt das veröffentlichte Image, prüft es gegen das signierte Release, legt `/opt/shellherd-server` (als normaler Benutzer: `~/shellherd-server`) mit `compose.yaml` und `shellherd-server.conf` an, erzeugt das Serverkonto mit generiertem Passwort und startet den Server. Er fragt nie nach einem Passwort und gibt keines aus.
 
 ```sh
+# Empfohlen: HTTPS mit Caddy als zweitem Container. DNS-Name: Let's Encrypt, automatisch erneuert
+curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/install-server.sh | bash -s -- --https sync.example.org
+# IPv4-Adresse oder lokaler Name: internes Zertifikat, der Installer druckt den Fingerabdruck
+curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/install-server.sh | bash -s -- --https 192.168.1.20
 # Betrieb: Adresse, unter der die Clients den Server per HTTPS erreichen (Reverse-Proxy oder tailscale serve auf diesem Host)
 curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/install-server.sh | bash -s -- --origin https://sync.example.home
 # Schnelltest nur auf diesem Rechner
@@ -25,7 +29,38 @@ Voraussetzung: Docker Engine ab Version 28 und Docker Compose v2 oder neuer; äl
 
 Am Ende nennt der Installer die Adresse, den Befehl zum Lesen des Serverpassworts (`/data/initial-password.txt`, verschwindet nach der ersten Einschreibung), die Schritte zum Anmelden des ersten Geräts und zum Sperren der Einschreibung. Erneut ausführen aktualisiert auf das neueste Release und behält Konto, Geräte und Daten. Ein Wechsel der Origin (z. B. von `--local` zu `--origin`) bindet eingeschriebene Geräte neu: `unlock-enrollment` ausführen, bei gelöschter Passwortdatei mit `rotate-password` ein neues Serverpasswort setzen, Geräte neu einschreiben und wieder `lock-enrollment`. Für einen Schnelltest neben einer echten Installation eigenen Ordner und Port wählen: `--local --dir ~/shellherd-test --port 8788`. Weitere Optionen: `--port`, `--user`, `--dir`, `--version`, `--help`. Entfernen: `docker compose -f <Ordner>/compose.yaml down -v` (Ordner `/opt/shellherd-server` oder `~/shellherd-server`; das löscht Daten und Konto).
 
-Die App verbindet sich mit genau der Origin (bei `--local`: `http://127.0.0.1:8787/`, nicht `localhost`). Den Dialog gibt es nur im Entwicklungs-Build aus dem Checkout (`SHELLHERD_SYNC_LAB=1 npm run dev`), nicht in der installierten App; der Abgleich läuft im Entwicklungsstand nur unter Linux (siehe Handbuch, „Privates Netz und Sync-Lab“). Der Installer prüft `server-image.txt` gegen `SHA256SUMS` des Releases und zieht das Image nur per Digest. Ist `cosign` installiert, prüft er zusätzlich die Sigstore-Signaturen von `SHA256SUMS` und Image; ohne `cosign` bleibt es bei den Prüfsummen.
+Die App verbindet sich mit genau der Origin (bei `--local`: `http://127.0.0.1:8787/`, nicht `localhost`). Der Sync ist eine Beta ohne unabhängigen Sicherheitsreview und in den Einstellungen der App einschaltbar (Einstellungen → Allgemein → „Vault-Sync mit eigenem Server (Beta)“). Der Installer prüft `server-image.txt` gegen `SHA256SUMS` des Releases und zieht das Image nur per Digest. Ist `cosign` installiert, prüft er zusätzlich die Sigstore-Signaturen von `SHA256SUMS` und Image; ohne `cosign` bleibt es bei den Prüfsummen.
+
+### HTTPS mit Caddy (`--https`)
+
+`--https <host>` startet neben dem Server einen zweiten Container mit Caddy (Image per Digest im Skript gepinnt, Ports 443 und bei Let's Encrypt zusätzlich 80). Der Server selbst veröffentlicht **keinen** Host-Port; Caddy erreicht ihn im Projektnetz `172.31.87.0/24` (Caddy `172.31.87.2`, Server `172.31.87.3`). `--https` lässt sich nicht mit `--origin`, `--local` oder `--port` kombinieren. Der Installer ändert keine Firewall und braucht kein `sudo`.
+
+- **Zertifikat:** `--tls acme` (Let's Encrypt, nur für DNS-Namen) oder `--tls internal` (Caddy-eigene Zertifizierungsstelle). Ohne `--tls` gilt `internal` bei IPv4-Adressen, bei Namen ohne Punkt und bei den Endungen `.local`, `.lan`, `.internal`, `.home.arpa`, sonst `acme`. `--email <adresse>` (nur mit ACME) setzt den Kontakt bei Let's Encrypt.
+- **Internes Zertifikat:** Das Zertifikat läuft 3 Jahre und wird von der Caddy-Wurzel signiert. Der Installer liest es nach dem Start aus dem laufenden Caddy und druckt bei **jedem** Lauf den SHA-256-Fingerabdruck. Shellherd zeigt ihn beim ersten Verbinden; bestätige ihn nur, wenn er genau übereinstimmt. Nach einer Erneuerung (etwa alle 3 Jahre) fragt Shellherd mit einer Warnung erneut. Ist die Laufzeit kürzer als erwartet, bricht der Installer ab.
+- **Moduswechsel:** Beim Wechsel zwischen `--local`, `--origin` und `--https` ersetzt der Installer die bisherigen Container (ohne `-v`, Daten bleiben). Eingeschriebene Geräte sind an die Origin gebunden (siehe oben).
+- **Beta:** Vault-Sync: Beta · ohne unabhängigen Sicherheitsreview.
+
+## Firewall und Netz
+
+Der Installer ändert nie die Firewall. Im HTTPS-Modus gilt:
+
+1. **Vorher:** DNS-A/AAAA-Record auf den Host (Let's Encrypt) oder eine feste LAN-IP (internes Zertifikat). Eine Port-Weiterleitung am Router (80/443) brauchst du nur, wenn der Server aus dem Internet erreichbar sein soll; für Geräte im selben Netz reicht das LAN.
+2. **Öffnen** (eingehend TCP; bei Let's Encrypt 80 und 443, beim internen Zertifikat nur 443; kein UDP):
+
+   ```sh
+   # ufw
+   sudo ufw allow 80/tcp && sudo ufw allow 443/tcp && sudo ufw status
+   # firewalld
+   sudo firewall-cmd --permanent --add-service=http --add-service=https && sudo firewall-cmd --reload
+   ```
+
+   Cloud-Security-Group (Hetzner, AWS, Azure, GCP): eingehend TCP 80 und 443 von `0.0.0.0/0` bzw. `::/0` erlauben. Port 80 bleibt bei Let's Encrypt offen: Caddy braucht ihn für Ausstellung und Erneuerung (HTTP-01) und leitet sonst nur auf HTTPS um.
+3. **Nicht öffnen:** 8787. Im HTTPS-Modus veröffentlicht der Server keinen Host-Port, im `--origin`-Modus bleibt er an `127.0.0.1`.
+4. **Docker-Falle:** Von Docker veröffentlichte Ports umgehen `ufw`-Regeln, weil Docker eigene iptables-Ketten schreibt. Deshalb veröffentlicht nur Caddy 80/443. `ufw` schützt hier Host-Dienste, nicht die Ports von Containern. Wer 80/443 sperren will, tut das in der Security Group oder mit Regeln in der `DOCKER-USER`-Kette.
+5. **IPv6:** Docker leitet IPv6-Clients ohne ip6tables-Unterstützung über den Userland-Proxy weiter. Alle IPv6-Clients erscheinen dann mit der Gateway-Adresse bei Caddy und teilen sich ein Limit pro Quelle.
+6. **Prüfen:** Von einem anderen Rechner `curl -sS https://<host>/v1/info`. Beim internen Zertifikat `curl --insecure` nur für diesen Test, und nie mit einem Geheimnis.
+7. **Zertifikat pro Host:** Shellherd merkt sich bestätigte Fingerabdrücke pro Hostname ohne Port (höchstens 16, der älteste fällt weg). Zwei Server mit unterschiedlichen internen Zertifikaten auf derselben IP und verschiedenen Ports ersetzen sich gegenseitig; Shellherd warnt dann bei jedem Wechsel.
+8. **Bei ACME-Fehlern:** `docker compose -f <Ordner>/compose.yaml logs caddy`. Typische Ursachen: der DNS-Name zeigt woanders hin, Port 80 ist geschlossen, oder Let's Encrypt hat nach vielen Fehlversuchen ein Rate-Limit gesetzt.
 
 ## Docker Compose aus dem Checkout (Betrieb hinter Reverse-Proxy)
 

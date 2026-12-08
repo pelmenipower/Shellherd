@@ -58,7 +58,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - if: runner.os == 'Linux'
-        name: Check selfhosted storage and rendezvous container
+        # The installer check includes a real HTTPS run (Caddy, internal certificate, ports 80 and 443); it fails when a port is taken.
+        name: Check selfhosted storage, rendezvous container and installer (with HTTPS)
+        timeout-minutes: 15
         run: |
           node server/smoke.mjs
           SHELLHERD_SERVER_ORIGIN=https://shellherd.example.org docker compose -f server/compose.yaml build

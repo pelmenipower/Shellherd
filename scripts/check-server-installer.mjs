@@ -1,10 +1,12 @@
 // Integration test for install-server.sh against the locally built image (CI on Linux only).
 // Uses uniquely named temp folders; the password is read once for enrollment and never printed.
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { X509Certificate, randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
+import { request as httpsRequest } from 'node:https';
+import { connect as tlsConnect } from 'node:tls';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +17,7 @@ import { createDeviceIdentity } from './sync-prototype/device-proof.mjs';
 const image = process.env.SHELLHERD_SERVER_IMAGE ?? 'shellherd-server:local';
 const installerPath = fileURLToPath(new URL('../install-server.sh', import.meta.url));
 const base = await mkdtemp(join(tmpdir(), 'shellherd-installer-')); const suffix = randomBytes(4).toString('hex');
-const localDir = join(base, 'sh-local-' + suffix); const proxyDir = join(base, 'sh-proxy-' + suffix);
+const localDir = join(base, 'sh-local-' + suffix); const proxyDir = join(base, 'sh-proxy-' + suffix); const httpsDir = join(base, 'sh-https-' + suffix);
 const stores = [];
 // Resolves with the exit code and output; never rejects on a non-zero exit.
 const run = (command, args) => new Promise((resolve, reject) => {
@@ -33,6 +35,27 @@ const freePort = () => new Promise((resolve, reject) => {
   probe.listen(0, '127.0.0.1', () => { const { port } = probe.address(); probe.close(() => resolve(port)); });
 });
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+// Fails loudly when a port is taken: the HTTPS run is never skipped silently.
+const requireFreePort = port => new Promise((resolve, reject) => {
+  const probe = createServer(); probe.once('error', error => reject(new Error('Port ' + port + ' is not free (' + error.code + '); the HTTPS installer run needs ports 80 and 443.')));
+  probe.listen(port, '0.0.0.0', () => probe.close(() => resolve()));
+});
+// One TLS handshake against ip:443 that trusts only the given root; resolves with the peer certificate.
+const handshake = (ip, ca) => new Promise((resolve, reject) => {
+  const socket = tlsConnect({ host: ip, port: 443, ca, minVersion: 'TLSv1.2' }, () => {
+    const raw = socket.getPeerCertificate(true).raw; const authorized = socket.authorized; const error = socket.authorizationError;
+    socket.end(); authorized ? resolve(new X509Certificate(raw)) : reject(new Error('certificate not trusted by the Caddy root: ' + error));
+  });
+  socket.once('error', reject);
+});
+const getJson = (ip, ca) => new Promise((resolve, reject) => {
+  const req = httpsRequest({ host: ip, port: 443, path: '/v1/info', ca, agent: false, timeout: 5000 }, response => {
+    const chunks = []; response.on('data', chunk => chunks.push(chunk));
+    response.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch (error) { reject(error); } });
+  });
+  req.once('error', reject); req.once('timeout', () => req.destroy(new Error('timeout')));
+  req.end();
+});
 async function probe(url) {
   for (let attempt = 0; attempt < 50; attempt++) {
     try { return await probeSyncServer(url, { allowLoopbackHttp: true }); }
@@ -99,8 +122,47 @@ try {
   assert.equal(changedBody?.origin, newOrigin);
   assert.equal((await composeConfig(localDir)).networks.default.ipam.config[0].gateway, '172.31.87.1');
   console.log('PASS: switching a local installation to --origin recreates the network and publishes the new origin.');
+  // 9. HTTPS mode with Caddy and the internal certificate, chosen automatically for an IP address (K17).
+  // The projects of steps 1 to 8 must go first: they hold 172.31.87.0/24 and the loopback ports.
+  for (const dir of [localDir, proxyDir]) {
+    const gone = await run('docker', ['compose', '-f', join(dir, 'compose.yaml'), 'down', '-v', '--remove-orphans']);
+    assert.equal(gone.code, 0, 'project removal failed: ' + gone.stderr);
+  }
+  await requireFreePort(80); await requireFreePort(443);
+  const addresses = (await run('hostname', ['-I'])).stdout.trim().split(/\s+/);
+  const ip = addresses.find(address => /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/.test(address));
+  assert.ok(ip, 'no IPv4 address found in hostname -I: ' + addresses.join(' '));
+  const secure = await installer(['--https', ip, '--image', image, '--dir', httpsDir]);
+  assert.equal(secure.code, 0, 'https install failed: ' + secure.stderr + secure.stdout);
+  const printed = secure.stdout.split('\n').map(line => /^Zertifikat: intern, Fingerabdruck SHA-256: ([0-9A-F]{2}(?::[0-9A-F]{2}){31})$/.exec(line)).find(Boolean)?.[1];
+  assert.ok(printed, 'the installer did not print a fingerprint line:' + '\n' + secure.stdout);
+  assert.equal(secure.stdout.split('\n').includes('Vault-Sync: Beta · ohne unabhängigen Sicherheitsreview.'), true);
+  const httpsConfig = await composeConfig(httpsDir); const { server: httpsServer, caddy } = httpsConfig.services;
+  assert.equal(httpsServer.ports, undefined, 'the server must publish no host port in HTTPS mode');
+  assert.equal(httpsServer.networks.default.ipv4_address, '172.31.87.3'); assert.equal(caddy.networks.default.ipv4_address, '172.31.87.2');
+  assert.equal(httpsServer.environment.SHELLHERD_SERVER_TRUSTED_PROXY, '172.31.87.2'); assert.equal(httpsServer.environment.SHELLHERD_SERVER_ORIGIN, 'https://' + ip);
+  assert.deepEqual(caddy.ports.map(entry => entry.published + ':' + entry.target), ['443:443']);
+  const validate = await run('docker', ['run', '--rm', '-v', join(httpsDir, 'Caddyfile') + ':/etc/caddy/Caddyfile:ro', caddy.image, 'caddy', 'validate', '--config', '/etc/caddy/Caddyfile']);
+  assert.equal(validate.code, 0, 'caddy validate failed: ' + validate.stderr);
+  console.log('PASS: installer --https renders a valid Caddyfile and a compose file without a server port and with fixed addresses.');
+  // 10. The certificate Caddy really serves: trusted through the Caddy root, as long-lived as promised, equal to the printed fingerprint.
+  const rootPem = await run('docker', ['compose', '-f', join(httpsDir, 'compose.yaml'), 'exec', '-T', 'caddy', 'cat', '/data/caddy/pki/authorities/local/root.crt']);
+  assert.equal(rootPem.code, 0, 'reading the Caddy root failed: ' + rootPem.stderr);
+  const leaf = await handshake(ip, rootPem.stdout);
+  assert.equal(leaf.fingerprint256, printed, 'the served leaf differs from the printed fingerprint');
+  const hours = (Date.parse(leaf.validTo) - Date.parse(leaf.validFrom)) / 3600000;
+  assert.equal(hours >= 26000, true, 'the leaf lives only ' + hours + ' h; sign_with_root must keep the full lifetime');
+  const httpsInfo = await getJson(ip, rootPem.stdout);
+  assert.equal(httpsInfo.origin, 'https://' + ip); assert.equal(httpsInfo.rendezvous, true);
+  console.log('PASS: the served certificate chains to the Caddy root, lives at least 26000 h and matches the printed fingerprint.');
+  // 11. An update run without arguments keeps mode, certificate and fingerprint (run containers must not collide with the fixed addresses).
+  const update = await installer(['--image', image, '--dir', httpsDir]);
+  assert.equal(update.code, 0, 'https update run failed: ' + update.stderr + update.stdout);
+  assert.equal(update.stdout.includes('Zertifikat: intern, Fingerabdruck SHA-256: ' + printed), true);
+  assert.equal((await handshake(ip, rootPem.stdout)).fingerprint256, printed);
+  console.log('PASS: re-running the HTTPS installer keeps the certificate and prints the same fingerprint.');
 } finally {
   for (const store of stores) store.close();
-  for (const dir of [localDir, proxyDir]) await run('docker', ['compose', '-f', join(dir, 'compose.yaml'), 'down', '-v', '--remove-orphans']).catch(() => {});
+  for (const dir of [localDir, proxyDir, httpsDir]) await run('docker', ['compose', '-f', join(dir, 'compose.yaml'), 'down', '-v', '--remove-orphans']).catch(() => {});
   await rm(base, { recursive: true, force: true });
 }
