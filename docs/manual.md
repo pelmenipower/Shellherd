@@ -808,6 +808,17 @@ Report the result (Windows version, path, anything unusual) as a finding.
 
 ## Private network and sync lab (development)
 
+### Set up the server with one command
+
+On a Linux host with Docker (Engine 28 or newer) you set the server up with one command. `--local` is the quick test on this machine only, `--origin` is operation behind HTTPS (proxy or `tailscale serve`):
+
+```bash
+curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/install-server.sh | bash -s -- --local
+curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/install-server.sh | bash -s -- --origin https://sync.example.home
+```
+
+Then: 1. Read the server password (the installer prints the command). 2. Sign in the first device with exactly this origin (with `--local`: `http://127.0.0.1:8787/`, not `localhost`). 3. Lock enrollment (`lock-enrollment`, the installer prints the command). In this development stage synchronization runs on Linux only, and the dialog exists only in the development build. Details: `server/README.md`, “Mit einem Befehl einrichten”.
+
 The sync lab (Settings → `Set up self-hosted sync (development)`) exists only in an unpacked development build with `SHELLHERD_SYNC_LAB=1` (independent of the remote access flag `SHELLHERD_REMOTE_LAB`), only on Linux and explicitly without security sign-off: the feature has no independent security review. Do not use it for real vaults or real credentials. On other systems the dialog reports “In this development stage, synchronization is available on Linux only.” Packaged builds switch both labs off.
 
 **Private network (WireGuard/Tailscale):** In the remote access and sync dialogs the option `Private network (WireGuard/Tailscale): allow HTTP` allows HTTP for the address of a private tunnel (10/8, 172.16/12, 192.168/16, 100.64/10, IPv6 `fc00::/7`; no names, no `fe80::`, no public addresses). The option is meant only for a WireGuard or Tailscale address of this server: outside such a tunnel the network could read the server password and data. Your vault password stays local. Without the tick HTTP stays allowed only for `127.0.0.1` and `::1`. **Caution with 100.64/10:** this range is allowed because Tailscale uses it. Many providers also use it for carrier-grade NAT (CGNAT); then other customers share the same “private” network and could read the server password and data. Use the option only with Tailscale or WireGuard, not inside a provider NAT. Server operation is described in the server README (`compose.wireguard.yaml`).

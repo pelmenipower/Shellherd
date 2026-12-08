@@ -861,6 +861,17 @@ Melde das Ergebnis (Windows-Version, Pfad, Auffälligkeiten) als Befund.
 
 ## Privates Netz und Sync-Lab (Entwicklung)
 
+### Server mit einem Befehl einrichten
+
+Auf einem Linux-Host mit Docker (Engine ab 28) richtest du den Server mit einem Befehl ein. `--local` ist der Schnelltest nur auf diesem Rechner, `--origin` der Betrieb hinter HTTPS (Proxy oder `tailscale serve`):
+
+```bash
+curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/install-server.sh | bash -s -- --local
+curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/install-server.sh | bash -s -- --origin https://sync.example.home
+```
+
+Danach: 1. Serverpasswort lesen (der Installer nennt den Befehl). 2. Das erste Gerät mit genau dieser Origin anmelden (bei `--local`: `http://127.0.0.1:8787/`, nicht `localhost`). 3. Die Einschreibung sperren (`lock-enrollment`, der Installer nennt den Befehl). Der Abgleich läuft im Entwicklungsstand nur unter Linux, der Dialog nur im Entwicklungs-Build. Einzelheiten: `server/README.md`, „Mit einem Befehl einrichten“.
+
 Der Sync-Lab (Einstellungen → `Selfhosted Sync einrichten (Entwicklung)`) gibt es nur in einem ungepackten Entwicklungs-Build mit `SHELLHERD_SYNC_LAB=1` (unabhängig vom Fernzugriff-Flag `SHELLHERD_REMOTE_LAB`), nur unter Linux und ausdrücklich ohne Sicherheitsfreigabe: Die Funktion hat keinen unabhängigen Sicherheitsreview. Nicht für echte Vaults oder echte Zugangsdaten einsetzen. Unter anderen Systemen meldet der Dialog „Der Abgleich ist in diesem Entwicklungsstand nur unter Linux verfügbar.“ Gepackte Builds schalten beide Labs aus.
 
 **Privates Netz (WireGuard/Tailscale):** Im Fernzugriff- und im Sync-Dialog erlaubt die Option `Privates Netz (WireGuard/Tailscale): HTTP erlauben` HTTP für die Adresse eines privaten Tunnels (10/8, 172.16/12, 192.168/16, 100.64/10, IPv6 `fc00::/7`; keine Namen, kein `fe80::`, keine öffentlichen Adressen). Die Option ist nur für eine WireGuard- oder Tailscale-Adresse dieses Servers gedacht: Außerhalb eines solchen Tunnels könnte das Netz Serverpasswort und Daten mitlesen. Das Vault-Passwort bleibt lokal. Ohne Haken bleibt HTTP nur für `127.0.0.1` und `::1` erlaubt. **Achtung bei 100.64/10:** Dieser Bereich ist erlaubt, weil Tailscale ihn nutzt. Viele Provider nutzen ihn aber auch für Carrier-NAT (CGNAT); dann liegen fremde Kunden im selben „privaten“ Netz und könnten Serverpasswort und Daten mitlesen. Nutze die Option nur mit Tailscale oder WireGuard, nicht in einem Provider-NAT. Der Server-Betrieb steht im Server-README (`compose.wireguard.yaml`).
