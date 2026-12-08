@@ -25,6 +25,12 @@ on:
       - scripts/release-notes.mjs
       - scripts/release-verify-notes.mjs
       - scripts/linux-after-pack.cjs
+      - install-server.sh
+      - server/Dockerfile
+      - .dockerignore
+      - scripts/check-server-container.mjs
+      - scripts/check-server-installer.mjs
+      - scripts/server-installer.test.mjs
 
 permissions:
   contents: read
@@ -276,8 +282,67 @@ jobs:
             dist/Shellherd-*.AppImage
             dist/Shellherd-*.deb
 
+  # Read-only: runs repository npm code, so it never holds a write token or registry credentials.
+  # Runs in dry runs and real runs alike.
+  container-check:
+    needs: version
+    if: needs.version.outputs.exists == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: docker build -f server/Dockerfile -t shellherd-server:local .
+      - run: node scripts/check-server-container.mjs
+      - run: node scripts/check-server-installer.mjs
+
+  # Pushes the image by digest without a tag. No npm, no repository scripts, no stored checkout credentials.
+  # Dry runs never log in and never push.
+  container:
+    needs: [version, container-check]
+    if: needs.version.outputs.exists == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    env:
+      DRY: ${{ needs.version.outputs.dry }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - if: env.DRY == 'false'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: server/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          provenance: false
+          sbom: false
+          labels: org.opencontainers.image.source=https://github.com/pelmenipower/Shellherd
+          annotations: index:org.opencontainers.image.source=https://github.com/pelmenipower/Shellherd
+          outputs: type=image,name=ghcr.io/pelmenipower/shellherd-server,push-by-digest=true,name-canonical=true,push=${{ needs.version.outputs.dry == 'false' }}
+
   sign:
-    needs: [version, build-windows, build-linux]
+    needs: [version, build-windows, build-linux, container]
     if: needs.version.outputs.exists == 'false'
     runs-on: ubuntu-latest
     permissions:
@@ -285,6 +350,8 @@ jobs:
       id-token: write
     env:
       TAG: ${{ needs.version.outputs.tag }}
+      DIGEST: ${{ needs.container.outputs.digest }}
+      DRY: ${{ needs.version.outputs.dry }}
       SIGNED: ${{ needs.build-windows.outputs.signed == 'true' && 'signed' || 'unsigned' }}
       # Fork pull requests get no OIDC token, so Sigstore is skipped for them.
       FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
@@ -301,9 +368,16 @@ jobs:
           node scripts/release-verify-notes.mjs "$TAG" "$SIGNED" >> release-notes.md
       - name: Prepare installer and checksums
         run: |
-          cp install.sh install.ps1 dist/
+          # The placeholder digest exists only for dry runs. A real run stops on a missing or malformed digest.
+          if [ "$DRY" = true ] && ! printf '%s' "$DIGEST" | grep -Eq '^sha256:[a-f0-9]{64}$'; then
+            DIGEST="sha256:$(printf '0%.0s' $(seq 64))"
+            echo "::notice::Dry-Run: kein Image-Digest, Platzhalter in server-image.txt."
+          fi
+          printf '%s' "$DIGEST" | grep -Eq '^sha256:[a-f0-9]{64}$' || { echo "::error::Ungültiger Image-Digest."; exit 1; }
+          printf 'ghcr.io/pelmenipower/shellherd-server:%s@%s\n' "$TAG" "$DIGEST" > dist/server-image.txt
+          cp install.sh install.ps1 install-server.sh dist/
           cd dist
-          sha256sum *.exe *.AppImage *.deb install.sh install.ps1 > SHA256SUMS
+          sha256sum *.exe *.AppImage *.deb install.sh install.ps1 install-server.sh server-image.txt > SHA256SUMS
       - if: env.FORK_PR != 'true'
         uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
         with:
@@ -328,13 +402,14 @@ jobs:
             dist/*
             release-notes.md
 
-  # The only job with write access. It runs only for pushes to main, never for dry runs.
+  # Publishes the release and tags, signs and attests the image. Runs only for pushes to main, never for dry runs.
   publish:
     needs: [version, sign]
     if: needs.version.outputs.exists == 'false' && needs.version.outputs.dry == 'false'
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      packages: write
       id-token: write
       attestations: write
     env:
@@ -367,10 +442,45 @@ jobs:
           test -n "$(find dist -name 'Shellherd-Portable-*.exe' -print -quit)"
           test -n "$(find dist -name 'Shellherd-*.AppImage' -print -quit)"
           test -n "$(find dist -name 'Shellherd-*.deb' -print -quit)"
+          test -s dist/install-server.sh
+          test -s dist/server-image.txt
           if gh release view "$TAG" --json isDraft --jq '.isDraft' > draft-state; then
             test "$(cat draft-state)" = true
           else
             gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Shellherd ${TAG#v}" --notes-file release-notes.md
           fi
-          gh release upload "$TAG" dist/*.exe dist/*.AppImage dist/*.deb dist/install.sh dist/install.ps1 dist/SHA256SUMS dist/SHA256SUMS.sigstore.json --clobber
-          gh release edit "$TAG" --draft=false --latest
+          gh release upload "$TAG" dist/*.exe dist/*.AppImage dist/*.deb dist/install.sh dist/install.ps1 dist/install-server.sh dist/server-image.txt dist/SHA256SUMS dist/SHA256SUMS.sigstore.json --clobber
+      # The image gets its tags, signature and attestation after the upload and before the draft goes public.
+      # A failed run leaves the draft; a retry repeats these steps without changing anything.
+      - id: image
+        name: Read server image digest
+        shell: bash
+        run: |
+          line=$(cat dist/server-image.txt)
+          printf '%s\n' "$line" | grep -Eqx "ghcr\.io/pelmenipower/shellherd-server:${TAG//./\\.}@sha256:[a-f0-9]{64}"
+          [ "$(wc -l < dist/server-image.txt)" -eq 1 ]
+          echo "digest=${line#*@}" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Tag, sign and verify the server image
+        shell: bash
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          ref="ghcr.io/pelmenipower/shellherd-server@${DIGEST}"
+          docker buildx imagetools create -t "ghcr.io/pelmenipower/shellherd-server:${TAG}" -t ghcr.io/pelmenipower/shellherd-server:latest "$ref"
+          cosign sign --yes "$ref"
+          cosign verify "$ref" \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@${GITHUB_REF}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-name: ghcr.io/pelmenipower/shellherd-server
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true
+      - name: Publish release
+        shell: bash
+        run: gh release edit "$TAG" --draft=false --latest
