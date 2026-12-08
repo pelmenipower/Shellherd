@@ -89,7 +89,7 @@ export function ImportDialog({ source, nodes, busy, onClose, onImport }: ImportD
     const timer = setTimeout(() => {
       window.desktopApi.importRead(source).then(result => {
         if (!current) return;
-        if (result.canceled) { onClose(); return; }
+        if (result.canceled || !('preview' in result)) { onClose(); return; }
         setPreview(result.preview);
         setSelected(preselected(result.preview.candidates, importDuplicates(result.preview.candidates, nodes)));
       }).catch(failure => { if (current) setError(errorText(failure)); });
