@@ -210,3 +210,97 @@ Nach jedem Task müssen `npm run typecheck` und `npx vitest run` grün sein. F1 
 | **F2 Renderer, Texte, Doku, Szenen** | B-3 (UI, Doku, Szene), M-1, M-2 (Handbuch/Manual), m-6, m-7, m-8, m-9 (css), m-10 | `src/renderer/src/components/SettingsDialog.tsx`, `SyncLabDialog.tsx`, `src/renderer/src/App.tsx`, `sync-lab-view.ts`, `sync-lab-view.test.ts`, `sync-badge.css`, `src/shared/locales/de-DE/app.json`, `en-US/app.json`, `de-DE/syncLab.json`, `en-US/syncLab.json`, `docs/handbuch.md`, `docs/manual.md`, `docs/plans/selfhosted-threat-model.md`, `.claude/skills/run-app/sync-scene.mjs`, `sync-beta-scene.mjs`, `SKILL.md` |
 
 Abschluss (nach F1+F2, kein eigener Task): lokal `sync-beta-scene.mjs` unter Windows ohne Patch grün (5 Screenshots + m-6/m-7). Danach muss die PR-CI grün sein: `container-check` mit K17, `check (ubuntu-latest)` mit `ci-sync-scene` inklusive HTTPS-, 302- und B-Import-Schritt, `smoke-linux`, Windows-Vitest. Der Bericht nennt R-SB-12 bis R-SB-14.
+
+---
+
+## Nachprüfung (2026-12-08, Fix-Welle F1 `e148b29`, F2 `7a79c17`)
+
+**Urteil: ready after corrections** · 15 Befunde: 10 ADDRESSED, 4 ACCEPTED (m-2, m-3, m-5, m-10; bei m-10 ist der Satz ergänzt), 1 teilweise (m-6 → N-1), 0 NOT ADDRESSED · Neue Fehler im Fix-Diff: 0 Critical, 0 Important, 1 Minor (N-1) · Merge erst nach grüner PR-CI. Bei der Prüfung standen in #64 `container-check`, `check (ubuntu-latest)` mit `ci-sync-scene`, `check (windows-latest)` und `build-*` noch auf `pending`. Grün war nur `version`.
+
+Belege: `npx vitest run` für `src/main/sync-prototype`, `sync-lab-view.test.ts` und `src/shared/locales` lokal grün (14 Dateien, 402 Tests). Typecheck, das vollständige vitest und `sync-beta-scene.mjs` unter Windows gegen die echte App ohne Patch hat der Orchestrator belegt (Exit 0: B4-Pin, Wiederöffnen ohne Frage, POST über Pin mit 401, 302, offline). Ledger und Reports F1/F2 sind gelesen.
+
+### Restbefund (zuerst)
+
+**N-1 (Minor, neu im Fix-Diff, betrifft m-6): Die K23-Prüfung läuft in keiner echten Umgebung.**
+`.claude/skills/run-app/sync-beta-scene.mjs:145-159`, `.claude/skills/run-app/ci-sync-scene.mjs:113-116`, `.claude/skills/run-app/sync-scene.mjs:115`
+
+*Fehlerszenario:*
+- Unter Windows ist `available` von Anfang an `true`. Der Block wird übersprungen.
+- In CI, dem einzigen Linux-Lauf, startet `ci-sync-scene.mjs` zuerst `sync-scene.mjs` gegen denselben A-Prozess (`A_PORT`). Dessen `enableBeta` installiert `KEYSTORE_STANDIN` im Main von A.
+- Läuft `sync-beta-scene.mjs` danach, ist `initial.available` bereits `true`. `if (!initial.available)` überspringt die K23-Prüfung deshalb stillschweigend, und `sync-beta-unavailable.png` entsteht nie.
+- m-6 steht damit im Code, wirkt aber nirgends.
+
+*Fix-Richtung:* Die Prüfung kommt in `enableBeta` von `sync-scene.mjs`, vor `side.call('main', KEYSTORE_STANDIN)`, nur bei `process.platform === 'linux'` und nur beim ersten Aufruf je Seite. Sie prüft:
+- die Checkbox ist `disabled`,
+- `deApp.settings.beta.unavailable` ist sichtbar,
+- ein Shot wird erstellt.
+
+Alternative: `sync-beta-scene.mjs` verlangt unter Linux `initial.available === false` und scheitert laut, wenn das nicht gilt. Dann muss `ci-sync-scene` die Reihenfolge der Szenen tauschen. In beiden Varianten darf die Szene den Schritt nicht still überspringen, wenn der Stand-in schon greift.
+
+### Je Befund
+
+| ID | Status | Beleg |
+| --- | --- | --- |
+| B-1 | **ADDRESSED** | Siehe „Belege zu B-1“ unter der Tabelle. |
+| B-2 | **ADDRESSED** (CI ausstehend) | `check-server-installer.mjs:38-44` prüft per `connect`: `ECONNREFUSED` heißt frei, eine angenommene Verbindung heißt belegt, jeder andere Fehler und der Timeout scheitern laut. Es wird nichts mehr gebunden. Hört ein Dienst nur auf einer anderen Adresse als Loopback, scheitert danach `compose up` laut (`up_failed`), also wird nichts still übersprungen. Den Nachweis liefert erst ein grüner `container-check` mit den Schritten 9 bis 11. |
+| B-3 | **ADDRESSED** (CI ausstehend) | UI: `SettingsDialog.tsx:158-161` nutzt genau die Bedingung aus dem Fix, der Vault-Block hat zusätzlich `vault !== undefined` (`:180`). Die Texte stimmen wörtlich (de/en). Main: `lab-ipc.ts:85-89` ruft zuerst `onSynced`, dann `onManualSynced`, und nur bei `vaultChanged`. Tests decken Import, Abbruch bei der Pfadwahl und Fehler ab. R-SB-12 ohne Automatik-Risiko, siehe „Belege zu B-3“ unter der Tabelle. Doku und `sync-scene.mjs` (`'load'`, `vault.mode === 'server'`) sind angepasst, der CI-Lauf steht aus. |
+| M-1 | **ADDRESSED** | `sync-lab-view.ts:36-42` liefert bei `holdApply` nie `synchronize`. Verbinden und Sitzung laufen weiter (Test `sync-lab-view.test.ts:111-117`). Der Hinweis `syncLab:applyClosesSessions` (wörtlich) steht im Vault-Abschnitt direkt vor „Jetzt synchronisieren“ (`SyncLabDialog.tsx:333`). `App.tsx:914` nutzt das Prädikat `tabs.some(tab => !isWelcomeTab(tab))`. Handbuch und Manual sind an beiden Stellen angepasst. |
+| M-2 | **ADDRESSED** (CI ausstehend) | `install-server.sh:799-804` druckt im HTTPS-Modus `exec -T server cat …`, sonst `run`. Unit-Tests: `server-installer.test.mjs:936` und `:945` (im HTTPS-Modus kein `run`-cat), die anderen Modi mit `run` in `:531`/`:552`. Im K17-Lauf führt `check-server-installer.mjs:141-147` den gedruckten Befehl aus und erwartet Exit 0 und ein nicht leeres Passwort. README, Handbuch und Manual nennen beide Formen. |
+| m-1 | **ADDRESSED** | `install-server.sh:686` nutzt `stop server`. Der Test erwartet `stop server` und kein nacktes `stop`. Hinweis: Je nach Compose-Version stoppt `stop server` abhängige Dienste mit. Das ist unkritisch, weil der spätere `up` alles startet. |
+| m-2 | ACCEPTED | Das Ruling bleibt, der Beleg folgt mit K17 in CI. |
+| m-3 | ACCEPTED | Keine Änderung, wie entschieden. |
+| m-4 | **ADDRESSED** | `vault-sync.test.ts:977-986`: Ein Spy auf `lease.commit` zählt 0 im Auto-Lauf und 1 im manuellen Lauf. |
+| m-5 | ACCEPTED | Ergänzt ist nur die Drosselung aus B-1. |
+| m-6 | **teilweise** (→ N-1) | Der Code steht in `sync-beta-scene.mjs:145-159`, greift in CI aber nicht. |
+| m-7 | **ADDRESSED** | Der Stub beantwortet `POST /v1/devices` mit 401 und prüft `content-length` gegen den Körper. Die Szene meldet nach dem Pin an und erwartet `errors.authentication` (`sync-beta-scene.mjs:221-233`). Lokal unter Windows ohne Patch grün. |
+| m-8 | **ADDRESSED** | `SyncLabDialog.tsx:267` unterdrückt die Fehlerzeile nur bei `certificate`. Bei `certificateChanged` bleibt sie. |
+| m-9 | **ADDRESSED** | Kommentar in `ipc.ts:224`, `sync-badge.css:7` nutzt `--color-danger`. |
+| m-10 | ACCEPTED, Satz ergänzt | `selfhosted-threat-model.md:102` |
+
+**Belege zu B-1**
+
+*Vertrag:* `transport-trust.ts:385-425` setzt ihn wörtlich um.
+- Die Proc setzt `dirty` bei einer Ablehnung und bei einem Parse-Fehler.
+- `rotate()` installiert die Proc auf der neuen Session vor dem ersten `fetch` und schließt die alte Session best effort.
+- `beginAttempt` rotiert nur bei `dirty`.
+- `pin` rotiert immer, und erst nach `store.set`.
+- `fetch` nutzt immer die aktuelle Session.
+
+*Partitionen:* `transport.ts:506-508` legt `shellherd-sync-<g>` mit `cache: false` an, nie `persist:`. Die Default-Session bleibt unberührt, `index.ts:292` nutzt den Standard.
+
+*Tests und Nachweis:* Die Tests (a) bis (e), der Close-Fehler und die Partitionsnamen sind vorhanden. Den Electron-Nachweis liefern die lokale Szene ohne Patch und die Probe im F1-Report.
+
+*Speicher begrenzt:* Eine Rotation gibt es nur nach einer Ablehnung in der aktuellen Generation oder nach einem Pin. Jeder Auto-Lauf braucht einen Auslöser durch den Nutzer: Entsperren, Speichern, `setBeta(true)`, den Folgelauf `#again` oder den einmaligen `syncChanged`-Retry. Einen periodischen Timer gibt es nicht.
+
+*Alte Sessions geschlossen:* `old.closeAllConnections()` läuft. Die alte Proc bleibt (die strengere Variante), und alte Generationen bekommen kein `fetch` mehr.
+
+*Drosselung:* `coordinator.ts:146-149`, mit Tests.
+
+*Restlücken (bewusst hingenommen):*
+- `preempt()` setzt die Phase auf `idle`. Das erste `saved()` nach einem abgebrochenen Zertifikatsdialog plant deshalb wieder einen Lauf. Das kostet höchstens eine Partition je Dialogöffnung, danach steht wieder `attention` und die Drosselung greift.
+- Wer während eines laufenden Laufs speichert, erzeugt ebenfalls höchstens einen Folgelauf.
+- Ein Proc-Aufruf aus einem noch laufenden Request der alten Session kann `dirty` auf die neue Generation setzen. Das kostet höchstens eine zusätzliche Rotation und ist harmlos.
+
+**Belege zu B-3: R-SB-12 ohne Automatik-Risiko**
+
+- `importSyncedVault` verlangt einen gesperrten Zustand (`vault-sync.ts:516`).
+- Der neue Vault wird synchron per `openWithKey` geöffnet, bevor die Antwort zurückgeht. `manualSynced` verknüpft deshalb genau den importierten Pfad mit seiner Vault-ID.
+- `manualSynced` startet keinen Lauf, sondern setzt nur `synced`. Spätere Auto-Läufe übernehmen weiterhin nie (R-SB-11).
+- Bei `bindings` oder einem Abbruch gibt es keinen `snapshot` und damit keine Verknüpfung.
+
+### Sicherheit der Fixes
+
+- TLS wird weiterhin nicht global geschwächt. Jede neue Session bekommt die Proc vor jedem `fetch`. Es gibt kein `certificate-error`, kein `commandLine` und kein `rejectUnauthorized`. Pins entstehen weiterhin nur über `pin()` nach einer bestätigten Ablehnung. Die Rotation lockert nichts, weil jede Generation dieselbe Proc und denselben `SyncTrustStore` nutzt.
+- Auf der Platte entsteht nichts Neues (keine `persist:`-Partition, `cache: false`). Es gibt keine neuen Secrets. Das Passwort liest der Nutzer selbst per `exec`, es wird nicht protokolliert. Der CI-Lauf hält es nur im Speicher des Prüfskripts.
+- Die Automatik hat weiterhin keinen Schreibpfad (R-SB-11). R-SB-12 und R-SB-14 öffnen keinen Weg ohne Klick: Der Import ist ein Klick im Dialog, und bei offenen Sitzungen braucht das Übernehmen einen zweiten Klick.
+- „Nur lesen“, kubeconfig und Exec sind nicht berührt.
+
+### Abschluss
+
+Der Branch ist mergebar, sobald PR #64 vollständig grün ist:
+- `container-check` inklusive K17-exec,
+- `ci-sync-scene` inklusive B-Import mit `'load'` und Verknüpfung sowie HTTPS/302,
+- Windows-Vitest,
+- `build-*`.
+
+N-1 ist Minor und blockiert den Merge nicht, wenn der Orchestrator ihn als Folgeaufgabe festhält. Sonst wird er vor dem Merge als kleiner Fix in den Szenen-Dateien behoben. Eine weitere Prüfrunde gibt es nicht.
