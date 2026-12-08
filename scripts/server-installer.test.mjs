@@ -326,7 +326,7 @@ describe.runIf(process.platform === 'linux')('Linux Docker server installer', ()
         for (const needle of ['read_only: true', 'cap_drop: [ALL]', 'no-new-privileges:true', 'restart: unless-stopped', '- "127.0.0.1:8787:8787"']) {
           expect(compose).toContain(needle);
         }
-        expect(compose).not.toMatch(/TRUSTED_PROXY:/);
+        expect(compose).not.toMatch(/^\s*SHELLHERD_SERVER_TRUSTED_PROXY:/m);
         for (const needle of ['ipam', 'networks:', 'build:', '${']) expect(compose).not.toContain(needle);
         expect(read('shellherd-server.conf')).toBe(
           '# Written by install-server.sh. Not read by Docker Compose.\nMODE=local\nORIGIN=http://127.0.0.1:8787\nPORT=8787\nACCOUNT=shellherd\nIMAGE=shellherd-server:local\nVERSION=local\n',
