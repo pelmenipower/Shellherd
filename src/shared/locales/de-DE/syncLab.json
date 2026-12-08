@@ -58,6 +58,7 @@
   "serverPassword": "Serverpasswort",
   "passwordHint": "Nur für die einmalige Anmeldung dieses Geräts. Danach weist sich das Gerät mit seinem Schlüssel aus. Verwende ein anderes Passwort als für deinen Vault.",
   "manualNotice": "Der Abgleich startet bewusst per Klick. Vor einer lokalen Übernahme wird eine verschlüsselte Sicherung erstellt. Neue oder geänderte Verbindungen können eine lokale Freigabe benötigen.",
+  "applyClosesSessions": "Übernimmt der Abgleich Änderungen vom Server, schließt Shellherd alle offenen Sitzungen und Nebenfenster.",
   "vaultSync": "Vault synchronisieren",
   "activeVault": "Geöffneter Vault: {{name}}",
   "syncNow": "Jetzt synchronisieren",

@@ -155,6 +155,10 @@ export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus =
               {t('app:settings.beta.serverSync')}</label>
             <p className="settings-hint" id={`${id}-beta-hint`}>{t('app:settings.beta.hint')}</p>
             {!syncStatus.available && <p className="settings-hint">{t('app:settings.beta.unavailable')}</p>}
+            {syncStatus.beta && syncStatus.available && syncStatus.vault === undefined && <>
+              <p className="settings-hint">{t('app:settings.beta.loadVaultHint')}</p>
+              <button type="button" className="secondary-button" disabled={busy} onClick={() => sync.onOpen(false)}>{t('app:settings.beta.loadVault')}</button>
+            </>}
             {syncFailure && <p className="field-error" role="alert">{syncFailure}</p>}
           </section>}
           {onRemoteLab && <button type="button" className="secondary-button" onClick={onRemoteLab} disabled={busy}>{t('remoteLab:entry')}</button>}
@@ -173,7 +177,7 @@ export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus =
           </div>
           <p className="settings-hint" id={`${id}-autolock-hint`}>{t('app:settings.autoLock.hint')}</p>
           {vaultPath && <HelloSetting filePath={vaultPath} busy={busy} />}
-          {sync && syncStatus?.beta && syncStatus.available && <section className="settings-vault-sync" aria-labelledby={`${id}-vault-sync`}>
+          {sync && syncStatus?.beta && syncStatus.available && syncStatus.vault !== undefined && <section className="settings-vault-sync" aria-labelledby={`${id}-vault-sync`}>
             <h4 id={`${id}-vault-sync`}>{t('app:settings.vaultSync.title')}</h4>
             {syncStatus.vault?.mode === 'server' ? <>
               <p className="settings-summary">{t('app:settings.vaultSync.server', { url: syncStatus.vault.serverUrl })}</p>

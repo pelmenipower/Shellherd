@@ -284,7 +284,9 @@
       "title": "Beta",
       "serverSync": "Vault sync with your own server (beta)",
       "hint": "No independent security review. A server vault always keeps a local copy; without the server you keep working offline. The default is \"local only\".",
-      "unavailable": "This system has no secure key storage; sync cannot be used here."
+      "unavailable": "This system has no secure key storage; sync cannot be used here.",
+      "loadVault": "Download vault from server…",
+      "loadVaultHint": "For another device: enroll it on the server and download the vault as a new local file."
     },
     "vaultSync": {
       "title": "Synchronization",

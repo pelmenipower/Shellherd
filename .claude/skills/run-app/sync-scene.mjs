@@ -39,7 +39,7 @@ const REPO = path.resolve(import.meta.dirname, '../../..');
 const de = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../../../src/shared/locales/de-DE/syncLab.json'), 'utf8'));
 const deApp = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../../../src/shared/locales/de-DE/app.json'), 'utf8'));
 const TEXT = {
-  betaLabel: deApp.settings.beta.serverSync, vaultLink: deApp.settings.vaultSync.link, vaultSyncNow: deApp.settings.vaultSync.syncNow,
+  betaLabel: deApp.settings.beta.serverSync, vaultLink: deApp.settings.vaultSync.link, loadVault: deApp.settings.beta.loadVault, vaultSyncNow: deApp.settings.vaultSync.syncNow,
   syncNow: de.syncNow, noted: de.recoveryCodeNoted, synced: de.synced, revoke: de.revokeDevice, revoked: de.deviceRevoked, openSession: de.openSession,
   authentication: de.errors.authentication, activeVault: de.activeVault.split(':')[0], close: 'Schließen',
   recoveryTitle: de.recoveryCodeTitle, inviteTitle: de.inviteCodeTitle, inviteDevice: de.inviteDevice, inviteDone: de.inviteCodeDone, withInvite: de.enrollWithInvite,
@@ -126,19 +126,19 @@ async function enableBeta(side) {
 
 // Opens the sync dialog from Settings → Vault. Not linked yet: "Mit Server synchronisieren …" (the URL form follows).
 // Linked: "Jetzt synchronisieren", which connects, opens the session and syncs without another click.
-// Returns 'link' or 'auto'. A side without a vault has no Vault section; the link button is then searched in the whole settings dialog.
+// Returns 'link', 'load' or 'auto'. A side without a vault has no Vault section; its entry is "Vault vom Server laden …" in the Beta block (R-SB-12).
 async function openDialog(side) {
   await openSettings(side);
   const buttons = `[...document.querySelectorAll('dialog.settings-dialog button')]`;
-  const wanted = `${buttons}.find(b => [${JSON.stringify(TEXT.vaultLink)}, ${JSON.stringify(TEXT.vaultSyncNow)}].some(label => b.textContent.trim().startsWith(label)))`;
+  const wanted = `${buttons}.find(b => [${JSON.stringify(TEXT.vaultLink)}, ${JSON.stringify(TEXT.vaultSyncNow)}, ${JSON.stringify(TEXT.loadVault)}].some(label => b.textContent.trim().startsWith(label)))`;
   await side.waitFor('Sync-Knopf in den Einstellungen', `!!(${wanted})`);
-  const mode = await side.evaluate(`${wanted}.textContent.trim().startsWith(${JSON.stringify(TEXT.vaultSyncNow)}) ? 'auto' : 'link'`);
+  const mode = await side.evaluate(`${wanted}.textContent.trim().startsWith(${JSON.stringify(TEXT.vaultSyncNow)}) ? 'auto' : ${wanted}.textContent.trim().startsWith(${JSON.stringify(TEXT.loadVault)}) ? 'load' : 'link'`);
   await side.call('eval', `${wanted}.click()`);
   await side.waitFor('Sync-Dialog', has(`${DIALOG}[open]`));
   return mode;
 }
 
-// Connects with the URL form (mode 'link'); after 'auto' the dialog connects itself and only the ready state is awaited.
+// Connects with the URL form (mode 'link' or 'load'); after 'auto' the dialog connects itself and only the ready state is awaited.
 async function connect(side, url, mode = 'link') {
   if (mode === 'auto') {
     await side.waitFor('Dialog verbunden (automatischer Abgleich)', `${has(`${DIALOG} .sync-server-ready`)} || ${has(`${DIALOG} input[type=password]`)} || ${has(`${DIALOG} .field-error[role=alert]`)}`, 30000);
@@ -154,7 +154,7 @@ async function connect(side, url, mode = 'link') {
 async function openSession(side, url) {
   const mode = await openDialog(side);
   await connect(side, url, mode);
-  if (mode === 'link') {
+  if (mode !== 'auto') {
     await side.waitFor('„Sitzung öffnen“ (Einschreibung gemerkt)', `[...document.querySelectorAll('${DIALOG} button')].some(b => b.textContent.trim() === ${JSON.stringify(TEXT.openSession)})`);
     await side.clickButton(TEXT.openSession);
   }
@@ -234,7 +234,7 @@ async function run(url) {
   log('A: Anmeldecode erzeugt und gelesen, nach „übertragen“ nirgends mehr im DOM');
 
   // 3. B: enroll with the code, no server password; the vault loads with a new local password and without a code field.
-  if (await openDialog(B) !== 'link') throw new Fail('B: ohne Verknüpfung muss der Dialog über „Mit Server synchronisieren …“ öffnen');
+  if (await openDialog(B) !== 'load') throw new Fail('B: ohne Vault muss der Dialog über „Vault vom Server laden …“ öffnen');
   await connect(B, url);
   await B.clickButton(TEXT.withInvite);
   await B.waitFor('Anmeldecode-Feld bei B', has(`${DIALOG} input[id$="-enroll-code"]`));
@@ -251,7 +251,8 @@ async function run(url) {
   await B.click(`${DIALOG} form button[type=submit]`);
   await B.waitFor('Vault bei B offen (Dialog zu, Verbindungsliste)', `!${has(`${DIALOG}[open]`)} && ${has('.settings-button')} && [...document.querySelectorAll('.vault-tree-row')].some(row => row.textContent.includes('web-01'))`, 60000, true);
   if (!fs.existsSync(path.join(B.runDir, 'profile', 'demo.term'))) throw new Fail('B: die Vault-Datei wurde nicht im Profil von B angelegt');
-  log('B: mit Anmeldecode angemeldet, Vault ohne Code-Feld geladen, Verbindungsliste sichtbar');
+  if (await B.evaluate("window.desktopApi.syncStatus().then(s => s.vault?.mode === 'server')") !== true) throw new Fail('B: der geladene Vault ist nicht mit dem Server verknüpft (R-SB-12)');
+  log('B: mit Anmeldecode angemeldet, Vault ohne Code-Feld geladen, Verbindungsliste sichtbar, mit dem Server verknüpft');
 
   // 4. A: a third device enrolls with the server password behind A's back; A's next sync shows the "new device" notice.
   const info = await probeSyncServer(url, { allowLoopbackHttp: true });

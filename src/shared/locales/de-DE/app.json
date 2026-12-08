@@ -284,7 +284,9 @@
       "title": "Beta",
       "serverSync": "Vault-Sync mit eigenem Server (Beta)",
       "hint": "Ohne unabhängigen Sicherheitsreview. Ein Server-Vault behält immer eine lokale Kopie; ohne Server arbeitest du offline weiter. Standard ist „nur lokal“.",
-      "unavailable": "Auf diesem System fehlt ein sicherer Schlüsselspeicher; der Sync kann hier nicht genutzt werden."
+      "unavailable": "Auf diesem System fehlt ein sicherer Schlüsselspeicher; der Sync kann hier nicht genutzt werden.",
+      "loadVault": "Vault vom Server laden …",
+      "loadVaultHint": "Für ein weiteres Gerät: Gerät am Server anmelden und den Vault als neue lokale Datei laden."
     },
     "vaultSync": {
       "title": "Synchronisierung",

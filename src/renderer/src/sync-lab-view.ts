@@ -32,13 +32,13 @@ export function inviteReady(code: string, deviceName: string, elsewhereConfirmed
 export function certificateReady(checked: boolean, busy: boolean): boolean { return checked && !busy; }
 
 export type AutoStep = 'connect' | 'openSession' | 'synchronize' | 'none';
-/** Which request an opened dialog sends next without a click (chip and "Jetzt synchronisieren"); each step runs once, any failure stops the chain. */
-export function nextAutoStep(input: { autoSync: boolean; busy: boolean; failed: boolean; hasUrl: boolean; hasVault: boolean; connected: boolean; enrolled: boolean; signedIn: boolean; tried: readonly AutoStep[] }): AutoStep {
+/** Which request an opened dialog sends next without a click (chip and "Jetzt synchronisieren"); each step runs once, any failure stops the chain. holdApply (open sessions) keeps the apply for the explicit button (R-SB-14). */
+export function nextAutoStep(input: { autoSync: boolean; busy: boolean; failed: boolean; hasUrl: boolean; hasVault: boolean; connected: boolean; enrolled: boolean; signedIn: boolean; holdApply: boolean; tried: readonly AutoStep[] }): AutoStep {
   if (!input.autoSync || input.busy || input.failed) return 'none';
   const next = (step: AutoStep): AutoStep => input.tried.includes(step) ? 'none' : step;
   if (!input.connected) return input.hasUrl ? next('connect') : 'none';
   if (!input.signedIn) return input.enrolled ? next('openSession') : 'none';
-  return input.hasVault ? next('synchronize') : 'none';
+  return input.hasVault && !input.holdApply ? next('synchronize') : 'none';
 }
 
 /** Full literals for every error code, shared by the dialog and the header chip so the catalog check sees each key. */

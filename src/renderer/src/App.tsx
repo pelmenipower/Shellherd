@@ -911,7 +911,7 @@ export default function App() {
   const settingsVault = screen === 'vault' ? vault : null;
   const syncLinkUrl = syncStatus?.vault?.mode === 'server' ? syncStatus.vault.serverUrl : undefined;
   const openSyncLab = (autoSync: boolean): void => { setAppDialog(null); setSyncLabAuto(autoSync); setSyncLabOpen(true); };
-  const syncLabDialog = syncLabOpen && <SyncLabDialog initialServerUrl={syncLinkUrl} autoSync={syncLabAuto} vaultName={screen === 'vault' && !locked ? vault?.name : undefined} onVaultChanged={result => { openFresh(result); setSyncLabOpen(false); notify.ok(t('syncLab:synced')); }} onClose={() => { setSyncLabOpen(false); setAppDialog({ kind: 'settings', instant: true, focus: 'close' }); }} />;
+  const syncLabDialog = syncLabOpen && <SyncLabDialog initialServerUrl={syncLinkUrl} autoSync={syncLabAuto} holdApply={terminals.tabs.some(tab => !isWelcomeTab(tab))} vaultName={screen === 'vault' && !locked ? vault?.name : undefined} onVaultChanged={result => { openFresh(result); setSyncLabOpen(false); notify.ok(t('syncLab:synced')); }} onClose={() => { setSyncLabOpen(false); setAppDialog({ kind: 'settings', instant: true, focus: 'close' }); }} />;
   const remoteLabDialog = remote && remoteLabOpen && <RemoteLabDialog controller={remote} onClose={() => { setRemoteLabOpen(false); setAppDialog({ kind: 'settings', instant: true, focus: 'close' }); }} />;
   const remoteSession = remoteView?.state.session;
   const settingsDialog = appDialog?.kind === 'settings' && <SettingsDialog vault={settingsVault} vaultPath={settingsVault ? vaultPath : null} busy={busy}

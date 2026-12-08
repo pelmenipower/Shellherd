@@ -10,10 +10,13 @@
 //   3 sync-beta-chip        header chip "attention" after the automatic run at unlock (certificate not trusted)
 //   4 sync-beta-cert        click on the chip → dialog with the certificate step (fingerprint = the fingerprint of the generated certificate)
 //   5 sync-beta-offline     header chip "offline" (link to a closed port)
+//   (Linux only, before 1: sync-beta-unavailable, the locked checkbox)
 // B4 proof (rejection → certificate step → confirm → connect → close → reopen without a prompt) and the 302 proof run on the way.
 // Usage: node .claude/skills/run-app/sync-beta-scene.mjs
 // Needs: a driver (`npm run drive`, default port 9333) with the demo vault unlocked (`demo-setup.mjs`) and out/ built (`npx electron-vite build`).
 // Env: A_RUN_DIR/A_PORT (default SHELLHERD_RUN_DIR / DRIVER_PORT, else <tmp>/shellherd-run, 9333), OPENSSL (path to openssl).
+// m-6: on Linux the scene first looks at the unavailable state (checkbox locked + hint) before it replaces safeStorage (K23, shot sync-beta-unavailable).
+// m-7: the HTTPS stub also answers POST /v1/devices with 401 and checks content-length against the received body (the scene enrolls once after the pin).
 // Synthetic data only. The scene switches the beta on, adds a link for the demo vault and removes both again at the end.
 // A pin of a former run (same app instance) turns the first connect into "certificateChanged"; for a first-run look restart the driver.
 // Linux drivers run with --password-store=basic, where the app reports the sync as unavailable; the scene then replaces
@@ -39,7 +42,8 @@ const VAULT_PASSWORD = 'synthetic-vault-demo';
 const DIALOG = 'dialog.sync-lab-dialog';
 const de = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../../../src/shared/locales/de-DE/syncLab.json'), 'utf8'));
 const deApp = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../../../src/shared/locales/de-DE/app.json'), 'utf8'));
-const TEXT = { betaLabel: deApp.settings.beta.serverSync, close: 'Schließen', connection: de.errors.connection, certificate: de.errors.certificate, notEnrolled: de.chip.reasonNotEnrolled };
+const TEXT = { betaLabel: deApp.settings.beta.serverSync, close: 'Schließen', connection: de.errors.connection, certificate: de.errors.certificate, notEnrolled: de.chip.reasonNotEnrolled, authentication: de.errors.authentication, unavailable: deApp.settings.beta.unavailable };
+const SERVER_PASSWORD = 'synthetic-server-pass';
 
 class Fail extends Error { constructor(message, code = 1) { super(message); this.code = code; } }
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -138,6 +142,20 @@ async function closeDialog() {
 
 async function run(servers) {
   if (!await evaluate('window.desktopApi.syncLabEnabled')) throw new Fail('der Sync ist nicht verdrahtet (syncLabEnabled ist false). Neu bauen: npx electron-vite build', 2);
+  // K23 (m-6): without a secure key store the checkbox is locked and the hint is visible. Only afterwards the stand-in is installed.
+  const initial = await status();
+  if (!initial.available) {
+    await openSettings();
+    const lockedBox = 'dialog.settings-dialog section.settings-beta-sync input[type=checkbox]';
+    await waitFor('Beta-Block ohne Schlüsselspeicher', has(lockedBox));
+    if (!await evaluate(`document.querySelector(${JSON.stringify(lockedBox)}).disabled`)) throw new Fail('K23: die Beta-Checkbox ist ohne Schlüsselspeicher nicht gesperrt');
+    if (!(await evaluate(`document.querySelector('dialog.settings-dialog section.settings-beta-sync').textContent`)).includes(TEXT.unavailable)) throw new Fail('K23: der Hinweis „kein sicherer Schlüsselspeicher“ fehlt');
+    await evaluate(`document.querySelector('dialog.settings-dialog section.settings-beta-sync').scrollIntoView({ block: 'center' })`);
+    await pause(300);
+    await shot('sync-beta-unavailable');
+    log('K23: ohne Schlüsselspeicher gesperrt, Hinweis sichtbar');
+    await closeSettings();
+  }
   await call('main', KEYSTORE_STANDIN);
   if (!await evaluate(has('.settings-button'))) throw new Fail('kein entsperrter Vault (demo-setup.mjs zuerst ausführen)', 2);
 
@@ -200,6 +218,19 @@ async function run(servers) {
   const pins = JSON.parse(fs.readFileSync(TRUST, 'utf8')).servers ?? [];
   if (!pins.some(pin => pin.host === '127.0.0.1' && pin.fingerprint === servers.fingerprint)) throw new Fail('sync-trust.json enthält den bestätigten Fingerabdruck nicht');
   log('4b: bestätigt, erneut verbunden (Einschreibeformular), Pin gespeichert');
+  // m-7: a POST body over the pinned TLS connection; the stub answers 401, the dialog shows the authentication error.
+  await call('fill', `${DIALOG} input[autocomplete=username]
+scene-user`);
+  await call('fill', `${DIALOG} input[type=password]
+${SERVER_PASSWORD}`);
+  await call('fill', `${DIALOG} input[id$="-device-name"]
+Scene-Gerät`);
+  await click(`${DIALOG} form button[type=submit]`);
+  await waitFor('Fehler „Zugangsdaten falsch“ nach der Einschreibung', `${has(`${DIALOG} .field-error[role=alert]`)} && document.querySelector('${DIALOG} .field-error[role=alert]').textContent.trim() === ${JSON.stringify(TEXT.authentication)}`, 30000);
+  if (servers.postHits.length < 1) throw new Fail('POST /v1/devices: der Stub hat nie einen Körper erhalten');
+  const badPost = servers.postHits.find(hit => !hit.complete);
+  if (badPost) throw new Fail(`POST /v1/devices: content-length ${badPost.declared} passt nicht zum Körper (${badPost.received} Bytes)`);
+  log('4b2: Einschreibung über die gepinnte Verbindung: Stub antwortet 401, Dialog zeigt den Authentifizierungsfehler, Körper vollständig');
   await closeDialog();
   await click(chip('attention'));
   await waitFor('Wiederöffnen ohne Rückfrage (Einschreibeformular)', has(`${DIALOG} input[type=password]`), 30000);
@@ -242,7 +273,7 @@ async function cleanup() {
 }
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'shellherd-sync-beta-'));
-const servers = { redirectHits: { info: 0, elsewhere: 0 } };
+const servers = { redirectHits: { info: 0, elsewhere: 0 }, postHits: [] };
 let tlsServer; let redirectServer;
 let code = 0;
 try {
@@ -250,6 +281,15 @@ try {
   servers.fingerprint = new X509Certificate(cert).fingerprint256;
   tlsServer = https.createServer({ key, cert }, (request, response) => {
     if (request.url === '/v1/info') { response.writeHead(200, { 'content-type': 'application/json' }); response.end(INFO(`https://127.0.0.1:${tlsServer.address().port}`)); }
+    else if (request.method === 'POST' && request.url === '/v1/devices') {
+      const chunks = [];
+      request.on('data', chunk => chunks.push(chunk));
+      request.on('end', () => {
+        const received = Buffer.concat(chunks).length;
+        servers.postHits.push({ declared: request.headers['content-length'], received, complete: received > 0 && Number(request.headers['content-length']) === received });
+        response.writeHead(401, { 'content-type': 'application/json' }); response.end('{"error":"unauthorized"}');
+      });
+    }
     else { response.writeHead(404); response.end(); }
   });
   tlsServer.on('tlsClientError', () => {}); // A rejected handshake is the point of the scene.
