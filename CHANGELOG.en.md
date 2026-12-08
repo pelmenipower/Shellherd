@@ -7,7 +7,7 @@ Every version needs a section `## [x.y.z] – YYYY-MM-DD` here; the build fails 
 ## [0.35.0] – 2026-12-08
 
 - New: The mRemoteNG import now also reads encrypted files (whole-file encryption, AES-GCM and older versions). Shellherd tries the default password first and otherwise asks for the master password. User name, password, domain, port and protocol are taken over from the folders, and the description becomes the comment. Serpent, Twofish, the modes CCM, EAX and OCB, and a key derivation above 50,000 iterations are not supported and reported with a note.
-- New: The checkbox "Passwörter mit importieren" (off by default) takes over the mRemoteNG passwords, encrypted, into the vault. Passwords from OpenSSH, PuTTY and WinSCP are still never imported.
+- New: The checkbox "Import passwords too" (off by default) takes over the mRemoteNG passwords, encrypted, into the vault. Passwords from OpenSSH, PuTTY and WinSCP are still never imported.
 
 ## [0.34.0] – 2026-12-08
 

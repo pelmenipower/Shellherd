@@ -1269,7 +1269,7 @@ const blocks = {
       await fill('dialog.import-dialog[open] .import-master input', 'demo-master');
       await click('dialog.import-dialog[open] form .primary-button');
       await waitFor('Vorschau nach Master-Passwort', `!!document.querySelector('dialog.import-dialog[open] .import-list')`);
-      if (!await evaluate(`!!document.querySelector('dialog.import-dialog[open] .import-badge')`)) throw new Error('import: keine Passwort-Markierung in der Vorschau');
+      if (!await evaluate(`[...document.querySelectorAll('dialog.import-dialog[open] .import-badge')].some(e => e.textContent === 'mit Passwort')`)) throw new Error('import: keine Passwort-Markierung in der Vorschau');
       await cancelImport();
     } finally {
       if (await evaluate(`!!document.querySelector('dialog.import-dialog[open]')`)) { await key('Escape'); await pause(300); }

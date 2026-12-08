@@ -428,7 +428,7 @@ Imported are host, port, user name, key path, port forwards and, for WinSCP and 
 - **Duplicates:** a connection with the same host, port and user name as an existing SSH or SFTP connection is marked and unchecked in advance; RDP is compared with RDP. You can still select it.
 - **Jump host:** imported only if it is exactly one hop to another entry of the same source and is selected too. WinSCP and mRemoteNG import no jump host.
 - **Port forwards** do not start automatically after the import, only by click.
-- **Passwords (mRemoteNG only):** entries with a password carry a badge in the preview. The checkbox for importing passwords is off by default; only if you tick it, the passwords end up encrypted in the vault. A message afterwards tells how many passwords were taken over.
+- **Passwords (mRemoteNG only):** entries with a password carry a badge in the preview. The checkbox for importing passwords is off by default; only if you tick it, the passwords end up encrypted in the vault. The final notice says how many passwords were imported and how many could not be decrypted.
 - **Target folder:** by default a new folder “OpenSSH import”, “PuTTY import”, “WinSCP import” or “mRemoteNG import” at the top level. You can also choose an existing folder or the top level. A new import folder can be taken back with one delete.
 - **Not imported:** sessions of other protocols such as FTP, Telnet or VNC. The preview names their number.
 

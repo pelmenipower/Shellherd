@@ -259,7 +259,7 @@ export function ImportDialog({ source, nodes, busy, onClose, onImport }: ImportD
           </select>
         </label>
       </>}
-      {(preview || error) && <div className="form-actions">
+      {(preview || error || masterFile === null) && <div className="form-actions">
         {error
           ? <button className="secondary-button" type="button" onClick={onClose}>{t('common:actions.close')}</button>
           : <>

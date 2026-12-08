@@ -449,7 +449,7 @@ Unter `Weitere Angaben` einer SSH-Verbindung legst du Port-Weiterleitungen fest
 - **Duplikate:** Eine Verbindung mit gleichem Host, Port und Benutzer wie eine vorhandene SSH- oder SFTP-Verbindung ist markiert und vorab abgewählt; RDP wird mit RDP verglichen. Du kannst sie trotzdem wählen.
 - **Sprunghost:** Er wird nur übernommen, wenn er genau ein Hop zu einem anderen Eintrag derselben Quelle ist und mit ausgewählt ist. Bei WinSCP und mRemoteNG entfällt er.
 - **Weiterleitungen** starten nach dem Import nicht automatisch, sondern erst per Klick.
-- **Passwörter (nur mRemoteNG):** Einträge mit Passwort tragen in der Vorschau eine Markierung. Das Häkchen „Passwörter mit importieren“ ist standardmäßig aus; nur wenn du es setzt, landen die Passwörter verschlüsselt im Vault. Danach meldet eine Meldung, wie viele Passwörter übernommen wurden.
+- **Passwörter (nur mRemoteNG):** Einträge mit Passwort tragen in der Vorschau eine Markierung. Das Häkchen „Passwörter mit importieren“ ist standardmäßig aus; nur wenn du es setzt, landen die Passwörter verschlüsselt im Vault. Die Abschlussmeldung nennt, wie viele Passwörter übernommen wurden und wie viele sich nicht entschlüsseln ließen.
 - **Zielordner:** standardmäßig ein neuer Ordner „OpenSSH-Import“, „PuTTY-Import“, „WinSCP-Import“ oder „mRemoteNG-Import“ auf oberster Ebene. Wahlweise geht es in einen vorhandenen Ordner oder auf die oberste Ebene. Ein neuer Importordner lässt sich mit einem Löschvorgang zurücknehmen.
 - **Nicht übernommen:** Sitzungen anderer Protokolle wie FTP, Telnet oder VNC. Die Vorschau nennt die Anzahl.
 
