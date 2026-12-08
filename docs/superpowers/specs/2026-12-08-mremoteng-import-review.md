@@ -98,3 +98,25 @@ Danach müssen `npm run typecheck` und `npx vitest run` grün sein. Test-first, 
 | F2 Renderer und Doku | `src/renderer/src/components/ImportDialog.tsx`, `CHANGELOG.en.md`, `docs/handbuch.md`, `docs/manual.md`, `.claude/skills/run-app/screens.mjs` | M1, M5, M6, M7 |
 
 Nach F2 kommt ein kurzer run-app-Blick auf den Lesezustand: Abbrechen sichtbar und aktiv, Importieren gesperrt.
+
+---
+
+## 5. Nachprüfung (Fix-Welle, `ade0ea8..b24a044`)
+
+Geprüft wurde `git diff ade0ea8..HEAD` (Commits `ad9dcc4` und `b24a044`, 9 Dateien). `npm run typecheck` ist grün, ebenso `npx vitest run` für die drei betroffenen Main-Testdateien (58 Tests). Der Orchestrator meldet die Gesamtsuite mit 3772 Tests grün.
+
+| Befund | Status | Beleg |
+|---|---|---|
+| M1 | behoben | `ImportDialog.tsx:262`: `(preview \|\| error \|\| masterFile === null)`. Der Initialwert ist `useState<string \| null>(null)` (`:87`), deshalb ist die Leiste ab dem ersten Render bis zum Ergebnis sichtbar. Im Lesezustand sind `preview` und `error` null. Es erscheinen Abbrechen (aktiv, `disabled={locked}`, beim Lesen ist `saving` false) und Importieren (gesperrt, weil `plan` null ist). Abbrechen ruft `onClose` auf. Das Unmount-Cleanup (`:99`) ruft `importDiscard` auf. Main leert dabei den Slot, ein laufender Parse endet über die Generation als `canceled`, und ein spätes Ergebnis wird in `accept` bei `!mounted` erneut verworfen (`:104`). Im Master-Formular (`masterFile !== null`, ohne Fehler) bleibt die Leiste ausgeblendet, das Formular hat eigene Buttons (`:205-206`). Bei einem Unlock-Fehler, der nicht das Master-Passwort betrifft, wird `masterFile` auf null gesetzt und `error` gesetzt. Dann erscheint nur Schließen. Doppelte Buttons gibt es in keinem Zustand. |
+| M2 | behoben | `import-source.ts:165` merkt `opened` direkt nach `session.clear()`. `:186` bricht vor `session.begin` ab, wenn sich die Generation geändert hat. `ImportSession.clear` und `begin` erhöhen beide `gen` (`import-session.ts:16-24`). Die Prüfung steht nach `await readText` und deckt damit auch eine Sperre während des Dateilesens ab. Test `import-source.test.ts:191-200`: `showOpen` leert den Slot, erwartet werden `{ canceled: true }`, `pending() === undefined` und kein `parse`. Ohne den Fix würde der Test scheitern. OpenSSH ist nicht betroffen, weil es keinen Slot gibt. |
+| M3 | behoben | `import-commit.test.ts:87,96`: Beide Ids stehen im Vault (`vaultWith([a, b])`). Der Fall erreicht damit die Eindeutigkeitsprüfung statt „unknown id“. |
+| M4 | behoben | `import-mremoteng-crypto.test.ts:79-90`: `decrypt` und `decryptAsync` werden beide geprüft, `expect(m).not.toBe('')` verhindert einen leeren Durchlauf. |
+| M5 | behoben | `CHANGELOG.en.md:10` nennt „Import passwords too“. Das entspricht `en-US/vault.json:211`. |
+| M6 | behoben | `docs/handbuch.md:452` und `docs/manual.md:431` haben den Wortlaut aus dem Fix. |
+| M7 | behoben | `screens.mjs:1272` prüft den Text `'mit Passwort'`. Das entspricht `de-DE/vault.json:213`. Das Badge rendert nur `t(...)` ohne weiteren Text (`ImportDialog.tsx:235`), `textContent ===` passt also exakt. |
+
+**Neue Probleme im Fix-Diff:** keine.
+
+Hinweis ohne Fix: Der in Abschnitt 4 verlangte run-app-Blick auf den Lesezustand ist nicht Teil dieser Nachprüfung. Er bleibt Aufgabe des Orchestrators.
+
+**Urteil: ready (7/7 behoben, 0 offen, 0 neu).**
