@@ -1,30 +1,97 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 const mock = vi.hoisted(() => ({
-  app: { isPackaged: true, getAppPath: vi.fn(() => '/nonexistent-sync-lab-checkout') },
+  app: { getPath: vi.fn(() => '/unused') },
   handle: vi.fn(), guard: vi.fn(),
 }));
 vi.mock('electron', () => ({ app: mock.app, ipcMain: { handle: mock.handle } }));
 vi.mock('../windows', () => ({ windowRegistry: { requireMain: mock.guard } }));
 const sync = vi.hoisted(() => ({ synchronizeVault: vi.fn(), importSyncedVault: vi.fn(), removeForeignObjects: vi.fn(), rotateSyncKey: vi.fn(), createInvite: vi.fn() }));
 vi.mock('./vault-sync', () => sync);
+const transportMock = vi.hoisted(() => ({ createSyncTransport: vi.fn() }));
+vi.mock('./transport', () => transportMock);
 import { buildSyncLabHost, registerSyncLabIpc, vaultPasswordMatcher } from './lab-ipc';
 import { AppError } from '../../shared/errors';
 import { IPC_CHANNELS } from '../../shared/ipc';
-beforeEach(() => { vi.clearAllMocks(); vi.unstubAllEnvs(); mock.app.isPackaged = true; });
-it('never loads the prototype backend in a packaged app, even with the environment flag', async () => {
-  vi.stubEnv('SHELLHERD_SYNC_LAB', '1');
-  const host = await registerSyncLabIpc(); expect(host.enabled).toBe(false); expect(mock.app.getAppPath).not.toHaveBeenCalled();
-  const handler = mock.handle.mock.calls[0][1]; const event = { sender: { id: 1 } };
-  expect(handler(event, { kind: 'status', clientId: '123e4567-e89b-42d3-a456-426614174000' })).toEqual({ ok: false, code: 'unavailable' });
+beforeEach(() => { vi.clearAllMocks(); });
+const clientId = '123e4567-e89b-42d3-a456-426614174000';
+const event = { sender: { id: 1 } };
+const fakeTransport = () => ({ probe: { probeSyncServer: vi.fn() }, account: { AccountStore: vi.fn() as never }, trust: { beginAttempt: vi.fn(async () => 0), rejectionSince: vi.fn(), pinned: vi.fn(), pin: vi.fn(), fetch: vi.fn() } }) as never;
+const register = (over: Partial<Parameters<typeof registerSyncLabIpc>[0]> = {}) => {
+  const host = registerSyncLabIpc({ isEnabled: () => true, transport: fakeTransport(), identity: {} as never, ...over });
+  return { host, handler: mock.handle.mock.calls[0][1] as (event: unknown, request: unknown) => unknown };
+};
+it('answers every kind except close with unavailable when the beta is off, without touching the host (B3)', async () => {
+  const { host, handler } = register({ isEnabled: () => false });
+  const spies = ['connect', 'signIn', 'signInWithInvite', 'openSession', 'devices', 'performSync', 'trustCertificate'].map(name => vi.spyOn(host, name as 'connect'));
+  const kinds = ['status', 'connect', 'signIn', 'signInWithInvite', 'openSession', 'listDevices', 'revokeDevice', 'acknowledgeDevice', 'synchronize', 'keepLocal', 'importVault', 'removeForeign', 'invite', 'rotateKey', 'trustCertificate'];
+  for (const kind of kinds) expect(await handler(event, { kind, clientId })).toEqual({ ok: false, code: 'unavailable' });
+  for (const spy of spies) expect(spy).not.toHaveBeenCalled();
   expect(mock.guard).toHaveBeenCalledWith(event);
+  expect(await handler(event, { kind: 'close', clientId })).toEqual({ ok: true, state: { phase: 'idle' } }); // Cleanup stays possible.
   mock.guard.mockImplementationOnce(() => { throw Error('Main frame required'); });
   expect(() => handler(event, {})).toThrow('Main frame required');
 });
-it('stays unavailable without opt-in and fails closed if the development backend cannot load', async () => {
-  mock.app.isPackaged = false; vi.stubEnv('SHELLHERD_SYNC_LAB', '0');
-  expect((await registerSyncLabIpc()).enabled).toBe(false); expect(mock.app.getAppPath).not.toHaveBeenCalled();
-  vi.stubEnv('SHELLHERD_SYNC_LAB', '1');
-  expect((await registerSyncLabIpc()).enabled).toBe(false); expect(mock.app.getAppPath).not.toHaveBeenCalled();
+it('reads the beta switch per request', async () => {
+  let on = false;
+  const { handler } = register({ isEnabled: () => on });
+  expect(await handler(event, { kind: 'connect', clientId, serverUrl: 'https://x.example' })).toEqual({ ok: false, code: 'unavailable' });
+  on = true;
+  expect(await handler(event, { kind: 'connect', clientId, serverUrl: 'https://x.example' })).not.toEqual({ ok: false, code: 'unavailable' });
+});
+it('runs beforeConnect before connect and still connects if it fails', async () => {
+  const order: string[] = [];
+  const beforeConnect = vi.fn(async () => { order.push('before'); });
+  const { host, handler } = register({ beforeConnect });
+  vi.spyOn(host, 'connect').mockImplementation(async () => { order.push('connect'); return { ok: false, code: 'connection' }; });
+  await handler(event, { kind: 'connect', clientId, serverUrl: 'https://x.example' });
+  expect(order).toEqual(['before', 'connect']);
+  beforeConnect.mockRejectedValueOnce(new Error('x')); order.length = 0;
+  await handler(event, { kind: 'connect', clientId, serverUrl: 'https://x.example' });
+  expect(order).toEqual(['connect']);
+});
+it('routes trustCertificate to the host', async () => {
+  const { host, handler } = register();
+  const trust = vi.spyOn(host, 'trustCertificate').mockResolvedValue({ ok: true, state: { phase: 'idle' } });
+  const request = { kind: 'trustCertificate', clientId, fingerprint: 'F', confirmed: true };
+  expect(await handler(event, request)).toEqual({ ok: true, state: { phase: 'idle' } });
+  expect(trust).toHaveBeenCalledWith(1, request);
+});
+const syncedReply = (status: 'synced' | 'conflict') => ({ ok: true as const, state: { phase: 'serverReady' as const, server: { serverUrl: 'https://sync.example.net/', serverId: 's', namespace: 'n' }, sync: { status, versions: 1, conflicts: 0, canKeepLocal: false, approvals: 0 } } });
+it('reports a manual run only for synchronize and keepLocal that ended synced with an unlocked vault (K19)', async () => {
+  const onManualSynced = vi.fn(); const unlocked = vi.fn(() => true);
+  const { host, handler } = register({ onManualSynced, sessions: { isUnlocked: unlocked } as never });
+  const perform = vi.spyOn(host, 'performSync');
+  perform.mockResolvedValue(syncedReply('synced'));
+  await handler(event, { kind: 'synchronize', clientId });
+  expect(onManualSynced).toHaveBeenCalledWith('https://sync.example.net/');
+  onManualSynced.mockClear();
+  await handler(event, { kind: 'keepLocal', clientId });
+  expect(onManualSynced).toHaveBeenCalledTimes(1);
+  onManualSynced.mockClear();
+  for (const kind of ['importVault', 'removeForeign', 'invite', 'rotateKey']) await handler(event, { kind, clientId });
+  expect(onManualSynced).not.toHaveBeenCalled();
+  perform.mockResolvedValue(syncedReply('conflict'));
+  await handler(event, { kind: 'synchronize', clientId });
+  perform.mockResolvedValue({ ok: false, code: 'connection' });
+  await handler(event, { kind: 'synchronize', clientId });
+  perform.mockResolvedValue(syncedReply('synced')); unlocked.mockReturnValue(false);
+  await handler(event, { kind: 'synchronize', clientId });
+  expect(onManualSynced).not.toHaveBeenCalled();
+});
+it('hands a changed vault to onSynced', async () => {
+  const onSynced = vi.fn(); const vaultChanged = { filePath: '/v.term', vault: {} } as never;
+  const { host, handler } = register({ onSynced });
+  vi.spyOn(host, 'performSync').mockResolvedValue({ ...syncedReply('synced'), vaultChanged });
+  await handler(event, { kind: 'synchronize', clientId });
+  expect(onSynced).toHaveBeenCalledWith(vaultChanged);
+});
+it('builds the host with the default transport for the userData folder and no environment gate', async () => {
+  const trust = { beginAttempt: vi.fn(), rejectionSince: vi.fn(), pinned: vi.fn(), pin: vi.fn(), fetch: vi.fn() };
+  transportMock.createSyncTransport.mockReturnValue({ probe: { probeSyncServer: vi.fn() }, account: { AccountStore: vi.fn() }, trust });
+  mock.app.getPath.mockReturnValue('/user-data');
+  const host = registerSyncLabIpc({ isEnabled: () => true, identity: {} as never });
+  expect(transportMock.createSyncTransport).toHaveBeenCalledWith({ userData: '/user-data' });
+  expect(host.enabled).toBe(true);
 });
 it('maps a locked vault to undefined and propagates other failures', async () => {
   expect(vaultPasswordMatcher(undefined)).toBeUndefined();
@@ -54,10 +121,8 @@ it('passes the versions opt-in through to removeForeignObjects', async () => {
   expect(sync.removeForeignObjects.mock.calls[0][5]).toEqual({ versions: true });
 });
 it('uses the central channel constant and rejects unknown kinds as invalid (A4, A9, K16)', async () => {
-  await registerSyncLabIpc();
+  const { handler } = register();
   expect(mock.handle.mock.calls[0][0]).toBe(IPC_CHANNELS.syncLabAction);
-  const handler = mock.handle.mock.calls[0][1]; const event = { sender: { id: 1 } };
-  const clientId = '123e4567-e89b-42d3-a456-426614174000';
   for (const kind of ['start', 'requestAccess', 'refreshAccess', 'confirm', 'resolve', 'nope'])
     expect(handler(event, { kind, clientId })).toEqual({ ok: false, code: 'invalid' });
   for (const bad of [null, 'x', {}, { kind: 5 }]) expect(handler(event, bad)).toEqual({ ok: false, code: 'invalid' });
@@ -77,11 +142,10 @@ it('adds the device to the sync context and routes key rotation and import to th
   expect(sync.importSyncedVault.mock.calls[0].slice(2, 5)).toEqual([{ serverId: 's', namespace: 'n', device }, { recoveryCode: 'rc' }, 'p']);
 });
 it('dispatches the device-key requests to the host', async () => {
-  const host = await registerSyncLabIpc(); const handler = mock.handle.mock.calls[0][1]; const event = { sender: { id: 1 } };
-  const clientId = '123e4567-e89b-42d3-a456-426614174000';
+  const { host, handler } = register();
   for (const kind of ['openSession', 'listDevices', 'revokeDevice', 'acknowledgeDevice', 'rotateKey', 'invite', 'signIn', 'signInWithInvite'])
     expect(await handler(event, { kind, clientId })).toMatchObject({ ok: false });
-  expect(host.enabled).toBe(false);
+  expect(host.enabled).toBe(true);
 });
 it('forwards allowPrivateHttp to the server probe', async () => {
   const probeSyncServer = vi.fn(async () => ({ serverUrl: 'u', serverId: 's', namespace: 'n' }));
@@ -103,4 +167,18 @@ it('routes invites and the held enrollment code to the core', async () => {
   expect(sync.importSyncedVault.mock.calls[0].slice(3, 5)).toEqual([{ inviteCode: 'ic' }, 'p']);
   await host.syncVault(driver, info, signal, { kind: 'synchronize', inviteCode: 'ic' }, device);
   expect(sync.synchronizeVault.mock.calls[0][4]).toMatchObject({ inviteCode: 'ic' });
+});
+it('passes the trusted fetch to both modules and the automatic flag to the core', async () => {
+  const fetch = vi.fn(); const trust = { beginAttempt: vi.fn(), rejectionSince: vi.fn(), pinned: vi.fn(), pin: vi.fn(), fetch };
+  const probeSyncServer = vi.fn(async () => ({ serverUrl: 'u', serverId: 's', namespace: 'n' })); const AccountStore = vi.fn();
+  const host = buildSyncLabHost({ probeSyncServer }, { AccountStore: AccountStore as never }, { sessions: {} as never }, trust) as unknown as {
+    probe: (u: string, p: boolean, s: AbortSignal) => Promise<unknown>; createAccount: (i: unknown, s: AbortSignal) => unknown; syncVault: (...a: unknown[]) => Promise<unknown> };
+  const signal = new AbortController().signal;
+  await host.probe('https://x.example', false, signal);
+  expect(probeSyncServer).toHaveBeenCalledWith('https://x.example', { allowLoopbackHttp: true, allowPrivateHttp: false, signal, fetch });
+  host.createAccount({ serverId: 's' }, signal);
+  expect(AccountStore).toHaveBeenCalledWith({ serverId: 's' }, { signal, fetch });
+  sync.synchronizeVault.mockResolvedValue({});
+  await host.syncVault({ list: async () => [], get: async () => 'w', put: async () => 'id' }, {} as never, signal, { kind: 'synchronize', automatic: true }, undefined);
+  expect(sync.synchronizeVault.mock.calls[0][4]).toMatchObject({ automatic: true });
 });
