@@ -202,7 +202,7 @@ sha256sum --check --ignore-missing SHA256SUMS
 gh attestation verify Shellherd-Setup-x.y.z.exe --repo pelmenipower/Shellherd
 ```
 
-The first command proves that `SHA256SUMS` was produced by the Release workflow of this repository on `main`, the second that your files match it, the third that GitHub built the file from this repository. Releases before the signing work have no Sigstore bundle; only the checksum check applies to them.
+The first command proves that `SHA256SUMS` was produced by the Release workflow of this repository on `main`, the second that your files match it, the third that GitHub built the file from this repository. Releases before the signing work have no Sigstore bundle; only the checksum check applies to them. `server-image.txt` names the server image by digest and is covered by `SHA256SUMS`; `cosign verify ghcr.io/pelmenipower/shellherd-server@<digest>` with the same identity and issuer checks the image signature.
 
 On Windows (PowerShell), check the checksum and, where the release is signed, the Authenticode signature:
 
@@ -383,6 +383,7 @@ explicit approval. Build and initialize it with the commands in the server guide
 `node server/smoke.mjs` demonstrates two synthetic peers; after building the image,
 `node scripts/check-server-container.mjs` checks container restart, backup/restore
 and account rotation using disposable volumes (requires Docker access).
+From 0.34.0 on, one command sets it up on a Linux host with Docker: `curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/install-server.sh | bash -s -- --local` (or `--origin https://your.host`); it pulls the signed image `ghcr.io/pelmenipower/shellherd-server`.
 
 A first remote-access milestone (view only) runs in unpacked development builds
 with `SHELLHERD_REMOTE_LAB=1`: after a fingerprint comparison and consent on the

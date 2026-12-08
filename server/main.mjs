@@ -109,7 +109,9 @@ export async function setEnrollment(dataDirectory, mode) {
 }
 async function main() {
   process.umask(0o077);
-  const mode = process.argv[2] ?? 'serve'; check(process.argv.length <= (mode === 'list-devices' || mode === 'revoke-device' ? 4 : 3));
+  const mode = process.argv[2] ?? 'serve';
+  const generated = mode === 'init' && process.argv.length === 5 && process.argv[3] === '--generated';
+  check(generated || process.argv.length <= (mode === 'list-devices' || mode === 'revoke-device' ? 4 : 3), mode === 'init' ? 'Usage: init [--generated <username>]' : undefined);
   const dataDirectory = resolve(process.env.SHELLHERD_SERVER_DATA ?? './server-data');
   if (mode === 'init' || mode === 'rotate-password') {
     await privateDirectory(dataDirectory);
@@ -117,7 +119,7 @@ async function main() {
     if (mode === 'rotate-password') await readConfig(join(dataDirectory, 'server.json'));
     const target = join(dataDirectory, mode === 'init' ? 'server.json' : randomBytes(16).toString('hex') + '.password-setup');
     try {
-      const child = spawn(process.execPath, [script, target], { stdio: 'inherit' });
+      const child = spawn(process.execPath, [script, target, ...(generated ? ['--generated', process.argv[4]] : [])], { stdio: 'inherit' });
       process.exitCode = await new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', code => resolve(code ?? 1)); });
       if (mode === 'rotate-password' && process.exitCode === 0) {
         const setup = await readConfig(target);

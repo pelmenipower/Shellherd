@@ -31,6 +31,14 @@ sha256sum --check --ignore-missing SHA256SUMS
 gh attestation verify Shellherd-Setup-${v}.exe --repo pelmenipower/Shellherd
 \`\`\`
 
+**Server.** \`server-image.txt\` names the server image by digest and is listed in \`SHA256SUMS\`. / \`server-image.txt\` nennt das Server-Image per Digest und steht in \`SHA256SUMS\`.
+
+\`\`\`bash
+cosign verify "ghcr.io/pelmenipower/shellherd-server@$(cut -d@ -f2 server-image.txt)" \\
+  --certificate-identity ${IDENTITY} \\
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+\`\`\`
+
 ${(signed ? WINDOWS_SIGNED : WINDOWS_UNSIGNED).join('\n\n')}
 `;
 }
