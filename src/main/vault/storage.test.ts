@@ -100,7 +100,7 @@ describe('vault storage', () => {
     expect(calls).toEqual(['sync', 'rename']);
   });
 
-  it.runIf(process.platform === 'linux')('flushes the containing directory after rename for durable sync transactions', async () => {
+  it.runIf(process.platform !== 'win32')('flushes the containing directory after rename for durable sync transactions', async () => {
     const directory = await createTemporaryDirectory();
     const encrypted = await encryptVault(exampleVault, 'pw');
     const onCommitted = vi.fn();
@@ -110,6 +110,18 @@ describe('vault storage', () => {
     }, { durable: true, onCommitted: wire => { calls.push('committed'); onCommitted(wire); } });
     expect(calls).toEqual(['sync', 'guard', 'rename', 'committed', 'sync']);
     expect(JSON.parse(onCommitted.mock.calls[0][0])).toEqual(encrypted);
+  });
+
+  it('does not open the containing directory for durable writes on win32', async () => {
+    const directory = await createTemporaryDirectory();
+    const encrypted = await encryptVault(exampleVault, 'pw');
+    const spy = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
+    calls.length = 0;
+    try {
+      await writeEncryptedVaultFile(join(directory, 'durable-win.term'), encrypted, undefined, { durable: true, onCommitted: () => { calls.push('committed'); } });
+    } finally { spy.mockRestore(); }
+    // Only the temporary file is flushed; a directory open would add a second sync.
+    expect(calls).toEqual(['sync', 'rename', 'committed']);
   });
 
   it('does not store connection details as plaintext', async () => {
@@ -153,7 +165,7 @@ describe('vault storage', () => {
     ).rejects.toThrow(expect.objectContaining({ code: 'core.wrongPassword' }));
   });
 });
-it.runIf(process.platform === 'linux')('writes encrypted vault files with owner-only permissions', async () => {
+it.runIf(process.platform !== 'win32')('writes encrypted vault files with owner-only permissions', async () => {
   const { stat } = await import('node:fs/promises');
   const root = await mkdtemp(join(tmpdir(), 'shellherd-permissions-'));
   try {
