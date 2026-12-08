@@ -1,7 +1,6 @@
 {
-  "entry": "Selfhosted Sync einrichten (Entwicklung)",
-  "badge": "Entwicklung · Server-Anbindung",
-  "title": "Mit deinem Sync-Server verbinden",
+  "badge": "Beta · ohne unabhängigen Sicherheitsreview",
+  "title": "Vault mit deinem Server synchronisieren",
   "notice": "Alle deine Geräte verwenden denselben Sync-Server. Deine verschlüsselte Vault-Datei bleibt lokal und offline nutzbar.",
   "routeLabel": "Alle Geräte synchronisieren über den zentralen Server",
   "thisDevice": "Dieses Gerät",
@@ -23,7 +22,7 @@
     "certificate": "Das Zertifikat des Servers ist nicht öffentlich beglaubigt. Vergleiche den Fingerabdruck und bestätige ihn nur, wenn er mit der Ausgabe des Installers übereinstimmt.",
     "certificateChanged": "Das Zertifikat des Servers hat sich geändert. Es wurde nichts übertragen.",
     "syncInteractive": "Dieser Abgleich braucht eine Bestätigung im Sync-Dialog, zum Beispiel für einen neuen Wiederherstellungscode. Öffne den Dialog und synchronisiere dort.",
-    "unavailable": "Dieser Server unterstützt die Geräteanmeldung nicht oder der Entwicklungs-Prototyp ist nicht verfügbar.",
+    "unavailable": "Dieser Server unterstützt die Geräteanmeldung nicht, oder der Sync ist ausgeschaltet.",
     "invalid": "Die Eingabe ist ungültig. Verwende die Basis-URL deines Sync-Servers ohne Zugangsdaten, Suchparameter oder Pfad.",
     "stale": "Diese Einrichtung ist nicht mehr aktuell. Schließe den Dialog und öffne ihn erneut.",
     "connection": "Der Server konnte nicht bestätigt werden. Prüfe URL, HTTPS-Zertifikat und ob der Shellherd-Sync-Dienst erreichbar ist. Weiterleitungen werden nicht übernommen.",
@@ -135,5 +134,26 @@
   "newDevice": "Neues Gerät im Konto: {{name}} ({{how}}). Hast du es nicht selbst angemeldet, entferne es, wechsle das Serverpasswort und erneuere den Sync-Schlüssel.",
   "acknowledgeDevice": "Zur Kenntnis genommen",
   "deviceRevived": "{{name}} war entfernt und ist laut Server wieder aktiv. Dieses Gerät behandelt es weiter als entfernt, bis du das bestätigst.",
-  "ownInviteDevice": "Mit deinem Anmeldecode angemeldet: {{name}}. Wenn du das nicht selbst warst, entferne das Gerät, wechsle das Serverpasswort und erneuere den Sync-Schlüssel."
+  "ownInviteDevice": "Mit deinem Anmeldecode angemeldet: {{name}}. Wenn du das nicht selbst warst, entferne das Gerät, wechsle das Serverpasswort und erneuere den Sync-Schlüssel.",
+  "certificate": {
+    "intro": "Das Zertifikat von {{host}} ist nicht öffentlich beglaubigt. Vergleiche den Fingerabdruck mit der Ausgabe des Installers:",
+    "changed": "Achtung: Der Fingerabdruck hat sich geändert. Bestätige nur, wenn du den Server selbst erneuert hast.",
+    "previous": "Bisher bestätigt:",
+    "validTo": "Gültig bis {{date}}",
+    "confirm": "Der Fingerabdruck stimmt überein",
+    "trust": "Zertifikat vertrauen"
+  },
+  "chip": {
+    "idle": "Sync: ausstehend",
+    "syncing": "Sync läuft …",
+    "synced": "Sync: aktuell",
+    "syncedTitle": "Zuletzt {{time}}",
+    "incoming": "Sync: Änderungen bereit",
+    "incomingTitle": "Klicken, um die Änderungen vom Server zu übernehmen",
+    "offline": "Sync: offline – lokale Kopie",
+    "conflict": "Sync: Konflikt",
+    "attention": "Sync: Aktion nötig",
+    "reasonNotEnrolled": "Dieses Gerät ist am Server nicht angemeldet.",
+    "reasonReview": "Neue Geräte oder Hinweise im Sync-Dialog prüfen."
+  }
 }

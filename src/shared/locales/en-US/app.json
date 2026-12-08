@@ -279,6 +279,22 @@
     "hostKeys": {
       "manage": "Manage server keys",
       "hint": "View, search and remove confirmed and imported server keys; import an OpenSSH known_hosts."
+    },
+    "beta": {
+      "title": "Beta",
+      "serverSync": "Vault sync with your own server (beta)",
+      "hint": "No independent security review. A server vault always keeps a local copy; without the server you keep working offline. The default is \"local only\".",
+      "unavailable": "This system has no secure key storage; sync cannot be used here."
+    },
+    "vaultSync": {
+      "title": "Synchronization",
+      "local": "This vault is local only.",
+      "link": "Sync with server…",
+      "server": "Server: {{url}}",
+      "syncNow": "Sync now",
+      "unlink": "Use local only",
+      "unlinkTitle": "Use local only?",
+      "unlinkBody": "The vault stays a local file. The server copy and this device's enrollment remain; other devices keep syncing. You can connect the vault again at any time."
     }
   },
   "icons": {

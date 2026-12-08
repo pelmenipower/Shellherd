@@ -83,6 +83,8 @@ import { UpdateBadge } from './components/UpdateBadge';
 import { RecentVaults } from './components/RecentVaults';
 import { helloReady, isHelloCancel, useHelloStatus } from './hello';
 import { SyncLabDialog } from './components/SyncLabDialog';
+import { SyncBadge } from './components/SyncBadge';
+import type { SyncStatus } from '../../shared/sync-status';
 import { RemoteLabDialog } from './components/RemoteLabDialog';
 import { RemoteConsentDialog } from './components/RemoteConsentDialog';
 import { RemoteShareBar } from './components/RemoteShareBar';
@@ -146,6 +148,8 @@ export default function App() {
   useEffect(() => onDiagnosis(() => assistant.setOpen(true)), [assistant.setOpen]);
   const [appDialog, setAppDialog] = useState<AppDialog | null>(null);
   const [syncLabOpen, setSyncLabOpen] = useState(false);
+  const [syncLabAuto, setSyncLabAuto] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   const [remoteLabOpen, setRemoteLabOpen] = useState(false);
   // One controller per mount, created and disposed in the effect (dispose is final; StrictMode remounts).
   const [remote, setRemote] = useState<RemoteSessionController | null>(null);
@@ -214,6 +218,12 @@ export default function App() {
   const lockedRef = useRef<LockState | null>(null);
   const setLocked = (value: LockState | null): void => { lockedRef.current = value; setLockedState(value); };
   const lockReturnFocus = useRef<HTMLElement | null>(null);
+  // Vault sync (beta): the main process owns the state and pushes changes; with beta off the dialog closes.
+  const applySyncStatus = useCallback((status: SyncStatus): void => { setSyncStatus(status); if (!status.beta) setSyncLabOpen(false); }, []);
+  useEffect(() => window.desktopApi.onSyncStatus(applySyncStatus), [applySyncStatus]);
+  // At start and whenever a vault opens or unlocks.
+  const vaultUnlockedId = locked === null ? vault?.id : undefined;
+  useEffect(() => { void window.desktopApi.syncStatus().then(applySyncStatus).catch(() => {}); }, [applySyncStatus, screen, vaultUnlockedId]);
   // Windows Hello: for the locked vault and for the file selected on the open screen.
   const [lockHello, refreshLockHello] = useHelloStatus(locked ? vaultPath : null);
   const [openHello, refreshOpenHello] = useHelloStatus(screen === 'open' ? selectedVaultPath : null);
@@ -899,14 +909,16 @@ export default function App() {
     mremoteng: t('vault:import.mremoteng'),
   };
   const settingsVault = screen === 'vault' ? vault : null;
-  const syncLabDialog = syncLabOpen && <SyncLabDialog vaultName={screen === 'vault' && !locked ? vault?.name : undefined} onVaultChanged={result => { openFresh(result); setSyncLabOpen(false); notify.ok(t('syncLab:synced')); }} onClose={() => { setSyncLabOpen(false); setAppDialog({ kind: 'settings', instant: true, focus: 'close' }); }} />;
+  const syncLinkUrl = syncStatus?.vault?.mode === 'server' ? syncStatus.vault.serverUrl : undefined;
+  const openSyncLab = (autoSync: boolean): void => { setAppDialog(null); setSyncLabAuto(autoSync); setSyncLabOpen(true); };
+  const syncLabDialog = syncLabOpen && <SyncLabDialog initialServerUrl={syncLinkUrl} autoSync={syncLabAuto} vaultName={screen === 'vault' && !locked ? vault?.name : undefined} onVaultChanged={result => { openFresh(result); setSyncLabOpen(false); notify.ok(t('syncLab:synced')); }} onClose={() => { setSyncLabOpen(false); setAppDialog({ kind: 'settings', instant: true, focus: 'close' }); }} />;
   const remoteLabDialog = remote && remoteLabOpen && <RemoteLabDialog controller={remote} onClose={() => { setRemoteLabOpen(false); setAppDialog({ kind: 'settings', instant: true, focus: 'close' }); }} />;
   const remoteSession = remoteView?.state.session;
   const settingsDialog = appDialog?.kind === 'settings' && <SettingsDialog vault={settingsVault} vaultPath={settingsVault ? vaultPath : null} busy={busy}
     instant={appDialog.instant} initialFocus={appDialog.focus} onClose={closeDialogs}
     onManageAi={() => { if (settingsVault) setAppDialog({ kind: 'ai', backToSettings: true }); }}
     onManageHostKeys={() => { if (settingsVault) setAppDialog({ kind: 'hostKeys' }); }}
-    onSyncLab={window.desktopApi.syncLabEnabled ? () => { setAppDialog(null); setSyncLabOpen(true); } : undefined}
+    sync={{ status: syncStatus, onStatus: applySyncStatus, onOpen: openSyncLab }}
     onRemoteLab={remote ? () => { setAppDialog(null); setRemoteLabOpen(true); } : undefined}
     onSaveSettings={settings => settingsVault ? persistVault({ ...settingsVault, settings }) : Promise.resolve(false)} />;
 
@@ -932,6 +944,7 @@ export default function App() {
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
         </button>
         <div className="header-vault" title={vaultPath ?? undefined}><img className="brand-icon" src={mark} alt="" /><span className="brand-word">Shellherd</span><strong>{vault.name}</strong></div>
+        <SyncBadge status={syncStatus} onOpen={() => openSyncLab(true)} />
         <WorkspaceControls workspaces={vault.workspaces} busy={busy} hasTabs={terminals.tabs.some(tab => !isWelcomeTab(tab))}
           activeId={activeWorkspaceId} dirty={workspaceDirty} onSave={saveWorkspace}
           onOpen={id => navigateEditor(() => openWorkspace(id))} onRename={renameWorkspace} onDelete={deleteWorkspace}

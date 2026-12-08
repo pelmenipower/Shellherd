@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canRevoke, deferVaultChange, enrollReady, importReady, inviteReady, needsRecoveryCode, passwordTooShort, recoveryCodeValid } from './sync-lab-view';
+import { canRevoke, certificateReady, deferVaultChange, enrollReady, importReady, inviteReady, needsRecoveryCode, nextAutoStep, passwordTooShort, recoveryCodeValid, syncErrorKeys, type AutoStep } from './sync-lab-view';
 
 const CODE = '0123456789abcdef0123456789abcdef';
 describe('sync lab view rules', () => {
@@ -74,5 +74,48 @@ describe('vault change after a sync', () => {
     expect(deferVaultChange({ vaultChanged: {}, recoveryCode: 'code' })).toBe(true);
     expect(deferVaultChange({ vaultChanged: {} })).toBe(false);
     expect(deferVaultChange({ recoveryCode: 'code' })).toBe(false);
+  });
+});
+
+describe('certificateReady', () => {
+  it('enables the trust button only after the checkbox and while idle', () => {
+    expect(certificateReady(true, false)).toBe(true);
+    expect(certificateReady(false, false)).toBe(false);
+    expect(certificateReady(true, true)).toBe(false);
+  });
+});
+
+describe('nextAutoStep', () => {
+  const base = { autoSync: true, busy: false, failed: false, hasUrl: true, hasVault: true, connected: false, enrolled: false, signedIn: false, tried: [] as AutoStep[] };
+  it('does nothing without autoSync, while busy or after a failure', () => {
+    expect(nextAutoStep({ ...base, autoSync: false })).toBe('none');
+    expect(nextAutoStep({ ...base, busy: true })).toBe('none');
+    expect(nextAutoStep({ ...base, failed: true })).toBe('none');
+  });
+  it('connects first, and only with a URL', () => {
+    expect(nextAutoStep(base)).toBe('connect');
+    expect(nextAutoStep({ ...base, hasUrl: false })).toBe('none');
+    expect(nextAutoStep({ ...base, tried: ['connect'] })).toBe('none');
+  });
+  it('opens the session only for an enrolled device', () => {
+    expect(nextAutoStep({ ...base, connected: true, enrolled: true, tried: ['connect'] })).toBe('openSession');
+    expect(nextAutoStep({ ...base, connected: true, enrolled: false, tried: ['connect'] })).toBe('none');
+    expect(nextAutoStep({ ...base, connected: true, enrolled: true, tried: ['connect', 'openSession'] })).toBe('none');
+  });
+  it('synchronizes once after sign-in and only with an open vault', () => {
+    const signedIn = { ...base, connected: true, enrolled: true, signedIn: true, tried: ['connect', 'openSession'] as AutoStep[] };
+    expect(nextAutoStep(signedIn)).toBe('synchronize');
+    expect(nextAutoStep({ ...signedIn, hasVault: false })).toBe('none');
+    expect(nextAutoStep({ ...signedIn, tried: [...signedIn.tried, 'synchronize'] })).toBe('none');
+  });
+  it('lets a retry connect again after the certificate was trusted (tried is reset)', () => {
+    expect(nextAutoStep({ ...base, failed: false, tried: [] })).toBe('connect');
+  });
+});
+
+describe('syncErrorKeys', () => {
+  it('maps codes to literal catalog keys', () => {
+    expect(syncErrorKeys.certificate).toBe('syncLab:errors.certificate');
+    expect(syncErrorKeys.syncInteractive).toBe('syncLab:errors.syncInteractive');
   });
 });

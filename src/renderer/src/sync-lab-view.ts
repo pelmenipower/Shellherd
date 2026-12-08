@@ -1,3 +1,4 @@
+import type { SyncLabErrorCode } from '../../shared/sync-lab';
 import { isDeviceName, normalizeDeviceName } from '../../shared/device-name';
 import { normalizeRecoveryCode } from '../../shared/recovery-code';
 import { VAULT_PASSWORD_MIN_LENGTH } from '../../shared/vault-password';
@@ -27,3 +28,30 @@ export function enrollReady(username: string, password: string, deviceName: stri
 export function inviteReady(code: string, deviceName: string, elsewhereConfirmed = true): boolean {
   return recoveryCodeValid(code) && isDeviceName(normalizeDeviceName(deviceName)) && elsewhereConfirmed;
 }
+/** The trust button is enabled only after the user ticked the fingerprint comparison. */
+export function certificateReady(checked: boolean, busy: boolean): boolean { return checked && !busy; }
+
+export type AutoStep = 'connect' | 'openSession' | 'synchronize' | 'none';
+/** Which request an opened dialog sends next without a click (chip and "Jetzt synchronisieren"); each step runs once, any failure stops the chain. */
+export function nextAutoStep(input: { autoSync: boolean; busy: boolean; failed: boolean; hasUrl: boolean; hasVault: boolean; connected: boolean; enrolled: boolean; signedIn: boolean; tried: readonly AutoStep[] }): AutoStep {
+  if (!input.autoSync || input.busy || input.failed) return 'none';
+  const next = (step: AutoStep): AutoStep => input.tried.includes(step) ? 'none' : step;
+  if (!input.connected) return input.hasUrl ? next('connect') : 'none';
+  if (!input.signedIn) return input.enrolled ? next('openSession') : 'none';
+  return input.hasVault ? next('synchronize') : 'none';
+}
+
+/** Full literals for every error code, shared by the dialog and the header chip so the catalog check sees each key. */
+export const syncErrorKeys = {
+  invite: 'syncLab:errors.invite', enrollmentLocked: 'syncLab:errors.enrollmentLocked', syncRotated: 'syncLab:errors.syncRotated', syncRotateBlocked: 'syncLab:errors.syncRotateBlocked',
+  syncRotateRaced: 'syncLab:errors.syncRotateRaced', syncRoster: 'syncLab:errors.syncRoster', syncInviteKey: 'syncLab:errors.syncInviteKey',
+  unavailable: 'syncLab:errors.unavailable', invalid: 'syncLab:errors.invalid', stale: 'syncLab:errors.stale',
+  enrolledElsewhere: 'syncLab:errors.enrolledElsewhere', syncForeignKey: 'syncLab:errors.syncForeignKey', syncOtherServer: 'syncLab:errors.syncOtherServer', syncPlatform: 'syncLab:errors.syncPlatform',
+  certificate: 'syncLab:errors.certificate', certificateChanged: 'syncLab:errors.certificateChanged', syncInteractive: 'syncLab:errors.syncInteractive',
+  connection: 'syncLab:errors.connection', authentication: 'syncLab:errors.authentication',
+  identity: 'syncLab:errors.identity', limit: 'syncLab:errors.limit',
+  syncLocked: 'syncLab:errors.syncLocked', syncChanged: 'syncLab:errors.syncChanged', syncHistory: 'syncLab:errors.syncHistory',
+  syncWrongVault: 'syncLab:errors.syncWrongVault', syncRecovery: 'syncLab:errors.syncRecovery', syncLimit: 'syncLab:errors.syncLimit',
+  syncKey: 'syncLab:errors.syncKey', syncRecoveryCode: 'syncLab:errors.syncRecoveryCode', syncMigrate: 'syncLab:errors.syncMigrate',
+  samePasswordImport: 'syncLab:errors.samePasswordImport', syncConflict: 'syncLab:errors.syncConflict', syncBindings: 'syncLab:errors.syncBindings', samePassword: 'syncLab:errors.samePassword',
+} as const satisfies Record<SyncLabErrorCode, string>;

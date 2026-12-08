@@ -1,7 +1,6 @@
 {
-  "entry": "Set up self-hosted sync (development)",
-  "badge": "Development · Server connection",
-  "title": "Connect to your sync server",
+  "badge": "Beta · no independent security review",
+  "title": "Sync your vault with your server",
   "notice": "All your devices use the same sync server. Your encrypted vault file remains available locally and offline.",
   "routeLabel": "All devices synchronize through the central server",
   "thisDevice": "This device",
@@ -23,7 +22,7 @@
     "certificate": "The server certificate is not publicly trusted. Compare the fingerprint and confirm it only if it matches the installer output.",
     "certificateChanged": "The server certificate has changed. Nothing was transferred.",
     "syncInteractive": "This sync needs a confirmation in the sync dialog, for example for a new recovery code. Open the dialog and sync there.",
-    "unavailable": "This server does not support device enrollment or the development prototype is unavailable.",
+    "unavailable": "This server does not support device enrollment, or sync is turned off.",
     "invalid": "The input is invalid. Use your sync server's base URL without credentials, query parameters or a path.",
     "stale": "This setup is no longer current. Close and reopen the dialog.",
     "connection": "The server could not be confirmed. Check the URL, HTTPS certificate and availability of the Shellherd sync service. Redirects are rejected.",
@@ -135,5 +134,26 @@
   "newDevice": "New device in the account: {{name}} ({{how}}). If you did not enroll it yourself, remove it, change the server password and renew the sync key.",
   "acknowledgeDevice": "Acknowledged",
   "deviceRevived": "{{name}} was removed and is active again according to the server. This device keeps treating it as removed until you confirm.",
-  "ownInviteDevice": "Signed in with your enrollment code: {{name}}. If that was not you, remove the device, change the server password and renew the sync key."
+  "ownInviteDevice": "Signed in with your enrollment code: {{name}}. If that was not you, remove the device, change the server password and renew the sync key.",
+  "certificate": {
+    "intro": "The certificate of {{host}} is not publicly trusted. Compare the fingerprint with the installer output:",
+    "changed": "Warning: the fingerprint has changed. Confirm only if you renewed the server yourself.",
+    "previous": "Previously confirmed:",
+    "validTo": "Valid until {{date}}",
+    "confirm": "The fingerprint matches",
+    "trust": "Trust certificate"
+  },
+  "chip": {
+    "idle": "Sync: pending",
+    "syncing": "Syncing…",
+    "synced": "Sync: up to date",
+    "syncedTitle": "Last synced {{time}}",
+    "incoming": "Sync: changes ready",
+    "incomingTitle": "Click to apply the changes from the server",
+    "offline": "Sync: offline – local copy",
+    "conflict": "Sync: conflict",
+    "attention": "Sync: action needed",
+    "reasonNotEnrolled": "This device is not enrolled on the server.",
+    "reasonReview": "Review new devices or notices in the sync dialog."
+  }
 }
