@@ -1,11 +1,14 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import type { KeyboardEvent } from 'react';
 import type { TerminalCursorStyle, Vault, VaultSettings } from '../../../shared/vault/types';
 import { AUTO_LOCK_LIMITS, TIMEOUT_LIMITS, effectiveTimeouts } from '../../../shared/vault/timeouts';
 import { TERMINAL_LIMITS, effectiveTerminalSettings } from '../../../shared/vault/terminal-settings';
 import { formatNumber } from '../../../shared/format';
+import { VIEW_KINDS, type ViewKind } from '../../../shared/view-kind';
+import { VIEW_COLORS, effectiveViewColors, type ViewColor } from '../../../shared/vault/view-colors';
 import { useNativeSurfaceBlock } from '../native-surface';
 import { t, useT } from '../i18n';
-import { aiProviderSummary, parseFontFamily, parseGroupedNumber, settingsSections, withAutoLockMinutes, withConfirmBeforeClosing, withTerminal, withTimeouts, type SettingsSection } from '../settings-sections';
+import { aiProviderSummary, initialSettingsSection, parseFontFamily, parseGroupedNumber, rememberSettingsSection, settingsSections, withAutoLockMinutes, withConfirmBeforeClosing, withTerminal, withTimeouts, withViewColors, type SettingsSection } from '../settings-sections';
 import { LanguageSetting } from './LanguageSetting';
 import { ThemeSetting } from './ThemeSetting';
 import { FileTypeSetting } from './FileTypeSetting';
@@ -37,8 +40,27 @@ const sectionTitle = (section: SettingsSection): string => ({
   vault: t('app:settings.sections.vault'),
   connections: t('app:settings.sections.connections'),
   terminal: t('app:settings.sections.terminal'),
+  views: t('app:settings.sections.views'),
   assistant: t('app:settings.sections.assistant'),
 })[section];
+
+const kindLabel = (kind: ViewKind): string => ({
+  terminal: t('app:settings.views.kind.terminal'),
+  files: t('app:settings.views.kind.files'),
+  containers: t('app:settings.views.kind.containers'),
+  kubernetes: t('app:settings.views.kind.kubernetes'),
+  rdp: t('app:settings.views.kind.rdp'),
+} as const satisfies Record<ViewKind, string>)[kind];
+
+const colorLabel = (color: ViewColor): string => ({
+  none: t('app:settings.views.color.none'),
+  red: t('app:settings.views.color.red'),
+  orange: t('app:settings.views.color.orange'),
+  yellow: t('app:settings.views.color.yellow'),
+  green: t('app:settings.views.color.green'),
+  blue: t('app:settings.views.color.blue'),
+  violet: t('app:settings.views.color.violet'),
+} as const satisfies Record<ViewColor, string>)[color];
 
 interface NumberSettingProps {
   id: string;
@@ -121,6 +143,22 @@ export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus =
   const manageRef = useRef<HTMLButtonElement>(null);
   const hostKeysRef = useRef<HTMLButtonElement>(null);
   const terminal = effectiveTerminalSettings(vault?.settings);
+  const [selected, setSelected] = useState<SettingsSection>(() => initialSettingsSection(vault, initialFocus));
+  const sections = settingsSections(vault);
+  const active = sections.includes(selected) ? selected : 'general';
+  const viewColors = effectiveViewColors(vault?.settings);
+  function select(section: SettingsSection): void { setSelected(section); rememberSettingsSection(section); }
+  function onTabKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
+    if (!(event.target instanceof HTMLElement) || event.target.getAttribute('role') !== 'tab') return;
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    const current = buttons.indexOf(event.target as HTMLButtonElement);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+      : (current + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length;
+    select(sections[next]!);
+    buttons[next]!.focus();
+  }
   useNativeSurfaceBlock(true);
   useEffect(() => {
     dialogRef.current?.showModal();
@@ -133,8 +171,12 @@ export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus =
     <dialog ref={dialogRef} className="confirm-dialog settings-dialog" data-instant={instant ? '' : undefined}
       aria-labelledby={`${id}-title`} onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
       <h2 id={`${id}-title`}>{t('app:settings.title')}</h2>
-      {settingsSections(vault).map(section => <section key={section} className="settings-section" aria-labelledby={`${id}-${section}`}>
-        <h3 id={`${id}-${section}`}>{sectionTitle(section)}</h3>
+      {vault && <div role="tablist" className="settings-tabs" aria-label={t('app:settings.tabsLabel')} onKeyDown={onTabKeyDown}>
+        {sections.map(s => <button key={s} type="button" className="settings-tab" role="tab" id={`${id}-tab-${s}`} aria-selected={s === active}
+          aria-controls={`${id}-panel`} tabIndex={s === active ? 0 : -1} onClick={() => select(s)}>{sectionTitle(s)}</button>)}
+      </div>}
+      {[active].map(section => <section key={section} className="settings-section"
+        {...(vault ? { role: 'tabpanel', id: `${id}-panel`, 'aria-labelledby': `${id}-tab-${active}` } : {})}>
         {section === 'general' && <>
           <div className="settings-stack"><LanguageSetting /><ThemeSetting /><FileTypeSetting /></div>
           <UpdateSetting />
@@ -201,6 +243,20 @@ export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus =
               onChange={event => void onSaveSettings(withTerminal(vault.settings, { cursorBlink: event.target.checked }))} />
             {t('app:settings.terminal.blink')}</label>
           <p className="settings-hint" id={`${id}-terminal-hint`}>{t('app:settings.terminal.hint')}</p>
+        </>}
+        {section === 'views' && vault && <>
+          <div className="settings-views">
+            {VIEW_KINDS.map(kind => <Fragment key={kind}>
+              <span id={`${id}-view-${kind}`}>{kindLabel(kind)}</span>
+              <div role="group" className="view-swatches" aria-labelledby={`${id}-view-${kind}`}>
+                {VIEW_COLORS.map(c => <button key={c} type="button" className="view-swatch" data-view-color={c === 'none' ? undefined : c}
+                  data-none={c === 'none' || undefined} aria-pressed={viewColors[kind] === c} aria-disabled={busy || undefined}
+                  aria-label={t('app:settings.views.swatchAria', { kind: kindLabel(kind), color: colorLabel(c) })} title={colorLabel(c)}
+                  onClick={() => { if (!busy && viewColors[kind] !== c) void onSaveSettings(withViewColors(vault.settings, kind, c)); }} />)}
+              </div>
+            </Fragment>)}
+          </div>
+          <p className="settings-hint">{t('app:settings.views.hint')}</p>
         </>}
         {section === 'assistant' && vault && <>
           <p className="settings-summary">{aiProviderSummary(vault.ai)}</p>
