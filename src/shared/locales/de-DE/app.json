@@ -210,11 +210,13 @@
   },
   "settings": {
     "title": "Einstellungen",
+    "tabsLabel": "Einstellungsbereiche",
     "sections": {
       "general": "Allgemein",
       "vault": "Vault",
       "connections": "Verbindungen",
       "terminal": "Terminal",
+      "views": "Ansichten",
       "assistant": "KI-Assistent"
     },
     "locked": "Vault-Einstellungen und KI-Anbieter erscheinen nach dem Entsperren.",
@@ -279,6 +281,26 @@
     "hostKeys": {
       "manage": "Server-Schlüssel verwalten",
       "hint": "Bestätigte und importierte Server-Schlüssel ansehen, durchsuchen und entfernen; OpenSSH-known_hosts übernehmen."
+    },
+    "views": {
+      "hint": "Farbige Kante an Tab und Baumeintrag je Ansichtsart. Gilt für diesen Vault.",
+      "kind": {
+        "terminal": "Terminal",
+        "files": "SFTP",
+        "containers": "Container",
+        "kubernetes": "Kubernetes",
+        "rdp": "Remotedesktop"
+      },
+      "color": {
+        "none": "Keine",
+        "red": "Rot",
+        "orange": "Orange",
+        "yellow": "Gelb",
+        "green": "Grün",
+        "blue": "Blau",
+        "violet": "Violett"
+      },
+      "swatchAria": "{{kind}}: {{color}}"
     }
   },
   "icons": {
