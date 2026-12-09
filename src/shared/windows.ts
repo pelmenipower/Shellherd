@@ -1,4 +1,6 @@
 import type { ConnectionProtocol, TerminalSettings, VaultNode, WorkspaceLayout, WorkspaceView } from './vault/types';
+import type { ViewKind } from './view-kind';
+import type { ViewColor } from './vault/view-colors';
 import type { SshStatus } from './ssh';
 import type { ContainerRuntime, TerminalTarget } from './containers';
 import type { KubeTerminalTarget } from './kubernetes';
@@ -70,7 +72,7 @@ export interface IncomingTab {
 export type ExternalDragHover = { x: number; y: number; label: string; kind?: 'tab' | 'view' } | null;
 
 /** What detached windows know about the vault: connection metadata without secrets. */
-export interface ConnectionCatalog { toolbar?: import('./toolbar').ToolbarConfig; nodes: VaultNode[]; confirmBeforeClosingSession: boolean; terminal?: TerminalSettings }
+export interface ConnectionCatalog { toolbar?: import('./toolbar').ToolbarConfig; nodes: VaultNode[]; confirmBeforeClosingSession: boolean; terminal?: TerminalSettings; viewColors?: Record<ViewKind, ViewColor> }
 
 export interface WindowBounds { x: number; y: number; width: number; height: number }
 export interface WorkspaceWindowState { bounds: WindowBounds; layout: WorkspaceLayout; views?: WorkspaceView[] }
