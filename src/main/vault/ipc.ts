@@ -60,7 +60,7 @@ export interface VaultIpcOptions {
 
 export interface VaultIpcHandles { saveCurrent: (vault: Vault) => Promise<VaultSessionResult> }
 
-export function registerVaultIpcHandlers({ onSessionChange = () => {}, onUnlock = () => {}, onLock = () => {}, onVaultChange = () => {}, guard = () => {} }: VaultIpcOptions = {}): VaultIpcHandles {
+export function registerVaultIpcHandlers({ onSessionChange = () => {}, onUnlock = () => {}, onLock = () => {}, onVaultChange = () => {}, onSaved = () => {}, guard = () => {} }: VaultIpcOptions = {}): VaultIpcHandles {
   const handle = (channel: string, listener: (event: IpcMainInvokeEvent, ...args: never[]) => unknown): void => {
     ipcMain.handle(channel, async (event, ...args) => {
       try {
@@ -276,6 +276,7 @@ export function registerVaultIpcHandlers({ onSessionChange = () => {}, onUnlock 
     // save may have renamed the file (extension added), so the stored path must follow.
     await recent.touch(result.filePath);
     onVaultChange();
+    onSaved();
     return result;
   };
   handle(

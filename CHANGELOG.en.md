@@ -4,6 +4,12 @@ All notable changes to Shellherd (called Terminus up to 0.9.0). Version numbers 
 MAJOR for incompatible changes (e.g. to the vault format), MINOR for new features, PATCH for bug fixes.
 Every version needs a section `## [x.y.z] – YYYY-MM-DD` here; the build fails otherwise.
 
+## [0.36.0] – 2026-12-09
+
+- New (beta): Vault sync with your own server as a beta in the release app: switch it on in the settings, keep each vault local or sync it with a server, see the state in the header; no independent security review.
+- New: Server installer with HTTPS through Caddy (Let's Encrypt or an internal certificate with fingerprint) and a firewall guide.
+- New: Sync now also runs on Windows.
+
 ## [0.35.0] – 2026-12-08
 
 - New: The mRemoteNG import now also reads encrypted files (whole-file encryption, AES-GCM and older versions). Shellherd tries the default password first and otherwise asks for the master password. User name, password, domain, port and protocol are taken over from the folders, and the description becomes the comment. Serpent, Twofish, the modes CCM, EAX and OCB, and a key derivation above 50,000 iterations are not supported and reported with a note.

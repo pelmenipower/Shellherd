@@ -384,7 +384,7 @@ explicit approval. Build and initialize it with the commands in the server guide
 `node server/smoke.mjs` demonstrates two synthetic peers; after building the image,
 `node scripts/check-server-container.mjs` checks container restart, backup/restore
 and account rotation using disposable volumes (requires Docker access).
-One command sets it up on a Linux host with Docker: `curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/install-server.sh | bash -s -- --https your.host` (HTTPS through Caddy, from 0.35.0; `--local` and `--origin https://your.host` remain); it pulls the signed image `ghcr.io/pelmenipower/shellherd-server`. Vault sync with this server is a beta in the release app (Settings → General → Beta, off by default, no independent security review); see the [manual](docs/manual.md).
+One command sets it up on a Linux host with Docker: `curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/install-server.sh | bash -s -- --https your.host` (HTTPS through Caddy, from 0.36.0; `--local` and `--origin https://your.host` remain); it pulls the signed image `ghcr.io/pelmenipower/shellherd-server`. Vault sync with this server is a beta in the release app (Settings → General → Beta, off by default, no independent security review); see the [manual](docs/manual.md).
 
 A first remote-access milestone (view only) runs in unpacked development builds
 with `SHELLHERD_REMOTE_LAB=1`: after a fingerprint comparison and consent on the

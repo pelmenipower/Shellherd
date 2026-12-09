@@ -476,15 +476,16 @@ app.whenReady().then(async () => {
     void recent.touch(snapshot.filePath).catch(() => {});
   };
   const vaultIpc = registerVaultIpcHandlers({
-    onSessionChange: () => { importSession.clear(); closeAllSessions(); closeSecondaryWindows(); protectWindows(false); },
-    onLock: () => { importSession.clear(); protectWindows(true); syncLabHost?.reset(); remoteLabHost?.reset('locked'); sshSessionManager?.stopToolbars(); authPrompts?.cancelAll(); announce(IPC_CHANNELS.vaultLocked, {} satisfies VaultLockedInfo); },
-    onUnlock: () => { protectWindows(false); autoLock?.touch(); announce(IPC_CHANNELS.vaultUnlocked); },
+    onSessionChange: () => { importSession.clear(); closeAllSessions(); closeSecondaryWindows(); protectWindows(false); syncCoordinator?.vaultSwitched(); },
+    onLock: () => { importSession.clear(); protectWindows(true); syncLabHost?.reset(); syncCoordinator?.locked(); remoteLabHost?.reset('locked'); sshSessionManager?.stopToolbars(); authPrompts?.cancelAll(); announce(IPC_CHANNELS.vaultLocked, {} satisfies VaultLockedInfo); },
+    onUnlock: () => { protectWindows(false); autoLock?.touch(); announce(IPC_CHANNELS.vaultUnlocked); syncCoordinator?.unlocked(); },
+    onSaved: () => syncCoordinator?.saved(),
     onVaultChange: () => { broadcastCatalog(); ai.broadcast(); rdpSessionManager.prewarm(); kubeSessions?.refreshStatus(); },
     guard: event => windowRegistry.requireMain(event),
   });
   autoLock = new AutoLock({
     minutes: () => vaultSessionManager.isUnlocked() ? vaultSessionManager.getSnapshot().vault.settings.autoLockMinutes : 0,
-    lock: minutes => { try { vaultSessionManager.lock(); } finally { importSession.clear(); protectWindows(true); syncLabHost?.reset(); remoteLabHost?.reset('locked'); sshSessionManager?.stopToolbars(); authPrompts?.cancelAll(); announce(IPC_CHANNELS.vaultLocked, { minutes } satisfies VaultLockedInfo); } },
+    lock: minutes => { try { vaultSessionManager.lock(); } finally { importSession.clear(); protectWindows(true); syncLabHost?.reset(); syncCoordinator?.locked(); remoteLabHost?.reset('locked'); sshSessionManager?.stopToolbars(); authPrompts?.cancelAll(); announce(IPC_CHANNELS.vaultLocked, { minutes } satisfies VaultLockedInfo); } },
     systemIdleSeconds: () => powerMonitor.getSystemIdleTime(),
     rdpConnected: () => rdpSessionManager.hasConnected(),
   });
