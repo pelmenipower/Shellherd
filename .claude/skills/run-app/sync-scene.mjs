@@ -91,6 +91,8 @@ async function settle(side) {
 async function openDialog(side) {
   await side.waitFor('Einstellungen-Zugang', `${has('.settings-button')} || ${has('footer button.link-button')}`);
   await side.call('eval', `(document.querySelector('.settings-button') ?? document.querySelector('footer button.link-button')).click()`);
+  // The settings dialog has tabs and remembers the last one; the sync entry sits in Allgemein (no tabs without a vault).
+  if (await side.evaluate(has('dialog.settings-dialog [role="tab"]'))) await side.click('dialog.settings-dialog [role="tab"]:has-text("Allgemein")');
   await side.waitFor('Selfhosted-Sync-Eintrag', `[...document.querySelectorAll('dialog.settings-dialog button')].some(b => b.textContent.includes(${JSON.stringify(TEXT.entry)}))`);
   await side.call('eval', `[...document.querySelectorAll('dialog.settings-dialog button')].find(b => b.textContent.includes(${JSON.stringify(TEXT.entry)})).click()`);
   await side.waitFor('Sync-Dialog', has(`${DIALOG}[open]`));

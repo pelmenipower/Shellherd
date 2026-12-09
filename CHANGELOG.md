@@ -4,6 +4,13 @@ Alle nennenswerten Änderungen an Shellherd (bis 0.9.0 unter dem Namen Terminus)
 MAJOR für inkompatible Änderungen (z. B. am Vault-Format), MINOR für neue Funktionen, PATCH für Fehlerbehebungen.
 Jede Version braucht hier einen Abschnitt `## [x.y.z] – JJJJ-MM-TT`; der Build bricht sonst ab.
 
+## [0.36.0] – 2026-12-09
+
+- Neu: SFTP öffnet im aktuellen Ordner des Terminals, wenn ein verbundenes SSH-Terminal derselben Verbindung aktiv ist (nur Linux-Server). Bei mehreren Bereichen zählt das Terminal des Bereichs, dessen Knopf du drückst. Ohne Terminal startet SFTP wie bisher im Home-Ordner.
+- Neu: Die Einstellungen sind in Tabs gegliedert (Allgemein, Vault, Verbindungen, Terminal, Ansichten, KI-Assistent); der zuletzt gewählte Tab bleibt beim nächsten Öffnen erhalten.
+- Neu: Im Tab „Ansichten“ lässt sich je Ansichtsart (Terminal, SFTP, Container, Kubernetes, Remotedesktop) eine Farbe wählen. Sie erscheint als Kante an Tab und Baum-Untereintrag; Vorgabe: SFTP rot, Container blau, Kubernetes gelb. Die Wahl gilt für den ganzen Vault.
+- Geändert: Der Baum ist kompakter. Die Untereinträge heißen „SFTP“, „Docker“ und „Podman“, „KI-CLI“ heißt jetzt „KI-Agent“, und der Leer-Hinweis bei Containern erscheint nur noch für Proxmox.
+
 ## [0.35.0] – 2026-12-08
 
 - Neu: Der mRemoteNG-Import liest jetzt auch verschlüsselte Dateien (Ganzdatei-Verschlüsselung, AES-GCM und ältere Versionen). Shellherd probiert zuerst das Standardpasswort und fragt sonst nach dem Master-Passwort. Benutzer, Passwort, Domäne, Port und Protokoll werden aus den Ordnern übernommen, die Beschreibung wird zum Kommentar. Serpent, Twofish, die Modi CCM, EAX und OCB sowie eine Schlüsselableitung über 50 000 Durchläufe werden nicht unterstützt und mit Hinweis gemeldet.

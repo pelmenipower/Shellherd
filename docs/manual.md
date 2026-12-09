@@ -129,6 +129,8 @@ In the pane header menu, `Send input to all panes` turns it on; the entry appear
 
 The gear on the right of the header opens the settings, as does `Ctrl+,`. Before unlocking, the `Settings` link at the bottom of the start card leads there. Every value applies immediately; there is no “Save”. Detached windows have no settings of their own; language, appearance and vault settings still apply there. While an RDP session has the focus, shortcuts go to the remote computer, `Ctrl+,` included.
 
+With a vault open, the settings are split into six tabs: `General`, `Vault`, `Connections`, `Terminal`, `Views` and `AI assistant`. Use the mouse or `←`/`→` (and `Home`/`End`) on the tab bar; the selection follows the focus. The dialog reopens on the tab you used last. Without an open vault there is a single section and no tabs.
+
 ### Language
 
 Shellherd follows the system language by default: German on a German Windows, English otherwise. The `Language` setting under Settings → General offers `System`, `Deutsch` and `English`. A change takes effect immediately in all windows, without a restart. The choice is stored in `settings.json` in the user data folder (`%APPDATA%\Shellherd\settings.json`), not in the vault.
@@ -191,6 +193,10 @@ Under Settings → Terminal (after unlocking) there are font, font size, scrollb
 
 - **Font:** A name, not a list of installed fonts. Empty or not installed on this computer, Shellherd uses Consolas, then Cascadia Mono and a standard monospace font.
 - **Scrollback:** Every line takes memory; 10,000 lines need about 15 MB per terminal, up to 240 MB with 16 open terminals. A smaller value trims the scrollback of open terminals.
+
+### Views
+
+Settings → Views (after unlocking) sets a color per view type: `Terminal`, `SFTP`, `Containers`, `Kubernetes` and `Remote desktop`. The choices are `None`, `Red`, `Orange`, `Yellow`, `Green`, `Blue` and `Violet`. The color shows as a narrow edge on the left of the tab and of the sub-entry in the sidebar. It is a category only, never a state. Defaults: SFTP red, containers blue, Kubernetes yellow, terminal and remote desktop without a color. The choice applies to the whole vault (also in detached windows and on other devices that open it).
 
 ### AI providers
 
@@ -435,10 +441,10 @@ Imported are host, port, user name, key path, port forwards and, for WinSCP and 
 ## Containers and VMs
 
 When you expand an SSH connection, Shellherd detects whether Docker and Podman
-are installed and shows one entry per runtime, `Docker view` or
-`Podman view`; a click opens the container view or switches to an
+are installed and shows one entry per runtime, `Docker` or
+`Podman`; a click opens the container view or switches to an
 already open tab. Another tab can be opened from the entry's context menu
-(`Open Docker view`). Proxmox LXC containers and VMs still appear as a
+(`Open Docker`). Proxmox LXC containers and VMs still appear as a
 list. Every expansion reloads. Nothing is installed on the server.
 Double-clicking or pressing Enter opens a shell only in running LXC containers. VMs
 offer `Serial console` in the context menu; this only works with a
@@ -446,7 +452,9 @@ serial port.
 The context menu of Proxmox guests contains `Open shell`, `Start`,
 `Shut down` and `Stop`. A hard stop of a VM asks first.
 
-`This computer` shows `Docker view` and `Podman view` if the respective
+At the top of every expanded SSH connection sits the entry `SFTP`, right away and regardless of whether detection is still running, fails or finds no runtime. A click or `Enter` switches to an open file view of that connection or opens one; `Open SFTP` in the entry's context menu always opens another. If you open SFTP while a connected SSH terminal of the same connection is active, the file view starts in that terminal's current folder (Linux servers only), otherwise in the home folder. With several panes, the terminal of the pane whose button you press, or of the focused pane, counts.
+
+`This computer` shows `Docker` and `Podman` if the respective
 CLI is installed. This is checked after the vault is unlocked and can be repeated
 via the context menu of the free area in the connection tree (`Find local runtimes`).
 

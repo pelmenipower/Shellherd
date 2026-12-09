@@ -23,7 +23,7 @@ Shellherd keeps all your servers, desktops and clusters in one window. Connectio
 
 ## New in 0.33.0
 
-**Log search and file view entry:** container and pod logs get a search bar with match count, regex and highlighted matches, plus an auto-scroll switch. Every SSH host in the sidebar now has a **File view (SFTP)** entry, and the container shell opens as a tab straight from the dock.
+**Log search and SFTP entry:** container and pod logs get a search bar with match count, regex and highlighted matches, plus an auto-scroll switch. Every SSH host in the sidebar now has a **SFTP** entry, and the container shell opens as a tab straight from the dock.
 
 All windows now run under a Content Security Policy with deny-by-default permissions. For developers, the sync and remote-access lab gained device keys, key rotation, a Noise channel and an isolated screen-sharing window. See the [full changelog](CHANGELOG.en.md#0330--2026-11-16).
 
@@ -34,7 +34,7 @@ All windows now run under a Content Security Policy with deny-by-default permiss
 - **Root shell and start commands** – per SSH connection, become root with `sudo -i` after login and type start commands, one line each.
 - **Split views and workspaces** – drag tabs into up to four panes, rename tabs and views, and save the layout as a named workspace.
 - **Remote Desktop (RDP, Windows)** – embedded in a tab, no extra install, including shortcuts like Ctrl+Alt+Del.
-- **SFTP file browser** – two-pane, WinSCP style (go to path, filter, hide dotfiles), with a transfer queue, edit-and-upload for remote files and Auto-Upload that mirrors a local folder to the server while the view is open. Every SSH host in the sidebar has a **File view (SFTP)** entry that opens it without a terminal session. Transfers keep many requests in flight, resume where they stopped and can be verified by SHA-256 checksum. Edit remote files in a local text editor; remote scripts are opened as text.
+- **SFTP file browser** – two-pane, WinSCP style (go to path, filter, hide dotfiles), with a transfer queue, edit-and-upload for remote files and Auto-Upload that mirrors a local folder to the server while the view is open. Every SSH host in the sidebar has a **SFTP** entry that opens it without a terminal session. Transfers keep many requests in flight, resume where they stopped and can be verified by SHA-256 checksum. Edit remote files in a local text editor; remote scripts are opened as text.
 - **Docker and Podman** – a container view per SSH host or for the local machine: containers, images, volumes and networks with filters, logs, shell and inspect; logs and shell also open as tabs of their own.
 - **Proxmox** – LXC containers and VMs under their host, with shell, serial console and power actions.
 - **Kubernetes** – live nodes, workloads, pods and events through an existing SSH connection or directly from a pasted or local kubeconfig. Inspect YAML, describe resources, open shells, stream merged workload logs and forward pod or service ports to 127.0.0.1. RBAC pre-checks disable forbidden actions; production changes require typing the resource name.

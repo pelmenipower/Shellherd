@@ -4,6 +4,13 @@ All notable changes to Shellherd (called Terminus up to 0.9.0). Version numbers 
 MAJOR for incompatible changes (e.g. to the vault format), MINOR for new features, PATCH for bug fixes.
 Every version needs a section `## [x.y.z] – YYYY-MM-DD` here; the build fails otherwise.
 
+## [0.36.0] – 2026-12-09
+
+- New: SFTP opens in the terminal's current folder when a connected SSH terminal of the same connection is active (Linux servers only). With several panes, the terminal of the pane whose button you press counts. Without a terminal, SFTP starts in the home folder as before.
+- New: The settings are organised in tabs (General, Vault, Connections, Terminal, Views, AI assistant); the last tab you used stays selected the next time you open them.
+- New: The Views tab lets you pick a color per view type (terminal, SFTP, containers, Kubernetes, remote desktop). It shows as an edge on the tab and on the tree sub-entry; defaults: SFTP red, containers blue, Kubernetes yellow. The choice applies to the whole vault.
+- Changed: The tree is more compact. The sub-entries are named "SFTP", "Docker" and "Podman", "AI CLI" is now "AI agent", and the empty hint for containers only appears for Proxmox.
+
 ## [0.35.0] – 2026-12-08
 
 - New: The mRemoteNG import now also reads encrypted files (whole-file encryption, AES-GCM and older versions). Shellherd tries the default password first and otherwise asks for the master password. User name, password, domain, port and protocol are taken over from the folders, and the description becomes the comment. Serpent, Twofish, the modes CCM, EAX and OCB, and a key derivation above 50,000 iterations are not supported and reported with a note.
