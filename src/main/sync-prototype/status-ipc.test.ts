@@ -14,7 +14,7 @@ import type { SyncCoordinator } from './coordinator';
 import { registerSyncStatusIpc } from './status-ipc';
 
 const STATUS: SyncStatus = { beta: true, available: true };
-const coordinator = { status: vi.fn(() => STATUS), setBeta: vi.fn((on: boolean) => ({ ...STATUS, beta: on })), unlink: vi.fn(() => STATUS) };
+const coordinator = { status: vi.fn(() => STATUS), setBeta: vi.fn((on: boolean) => ({ ...STATUS, beta: on })), unlink: vi.fn(() => STATUS), setPollInterval: vi.fn((minutes: number) => ({ ...STATUS, intervalMinutes: minutes })) };
 const requireMain = vi.fn();
 const onBetaChanged = vi.fn();
 // Async like Electron's invoke: a synchronous throw in a handler becomes a rejection.
@@ -27,17 +27,18 @@ describe('sync status IPC', () => {
     registerSyncStatusIpc({ coordinator: coordinator as unknown as SyncCoordinator, requireMain, onBetaChanged });
   });
 
-  it('registers the three invoke channels', () => {
-    expect([...mocks.handlers.keys()].sort()).toEqual([IPC_CHANNELS.syncStatus, IPC_CHANNELS.syncSetBeta, IPC_CHANNELS.syncUnlink].sort());
+  it('registers the four invoke channels', () => {
+    expect([...mocks.handlers.keys()].sort()).toEqual([IPC_CHANNELS.syncStatus, IPC_CHANNELS.syncSetBeta, IPC_CHANNELS.syncSetInterval, IPC_CHANNELS.syncUnlink].sort());
   });
 
   it('checks the main window on every channel', async () => {
     await invoke(IPC_CHANNELS.syncStatus);
     await invoke(IPC_CHANNELS.syncSetBeta, true);
+    await invoke(IPC_CHANNELS.syncSetInterval, 5);
     await invoke(IPC_CHANNELS.syncUnlink);
-    expect(requireMain).toHaveBeenCalledTimes(3);
+    expect(requireMain).toHaveBeenCalledTimes(4);
     requireMain.mockImplementation(() => { throw new AppError('core.invalidRequest'); });
-    for (const channel of [IPC_CHANNELS.syncStatus, IPC_CHANNELS.syncSetBeta, IPC_CHANNELS.syncUnlink]) await expect(invoke(channel, true)).rejects.toBeInstanceOf(AppError);
+    for (const channel of [IPC_CHANNELS.syncStatus, IPC_CHANNELS.syncSetBeta, IPC_CHANNELS.syncSetInterval, IPC_CHANNELS.syncUnlink]) await expect(invoke(channel, true)).rejects.toBeInstanceOf(AppError);
     requireMain.mockReset();
   });
 
@@ -52,6 +53,14 @@ describe('sync status IPC', () => {
     expect(coordinator.setBeta).not.toHaveBeenCalled();
     expect(await invoke(IPC_CHANNELS.syncSetBeta, true)).toEqual({ ...STATUS, beta: true });
     expect(onBetaChanged).toHaveBeenCalledWith(true);
+  });
+
+  it('accepts only 0/1/5/15/60 for set-interval', async () => {
+    for (const bad of [2, 7, -1, '5', null, undefined, 5.5, 120]) {
+      await expect(invoke(IPC_CHANNELS.syncSetInterval, bad)).rejects.toMatchObject({ code: 'core.invalidRequest' });
+    }
+    expect(coordinator.setPollInterval).not.toHaveBeenCalled();
+    for (const value of [0, 1, 5, 15, 60]) expect(await invoke(IPC_CHANNELS.syncSetInterval, value)).toEqual({ ...STATUS, intervalMinutes: value });
   });
 
   it('notifies onBetaChanged(false) after the coordinator switched off', async () => {
