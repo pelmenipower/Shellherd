@@ -854,19 +854,34 @@ In the cloud (Hetzner, AWS, Azure, GCP) open the same ports in the security grou
 
 After a successful manual sync the vault is linked: Settings → Vault shows “Server: <address>” with the buttons “Sync now” and “Use local only”.
 
-**5. Status chip and offline behavior.** For a linked vault the header shows a chip next to the vault name. Clicking it opens the dialog and syncs. If sessions are open, the dialog waits for “Sync now”, because applying changes closes all sessions and secondary windows. The phases:
+**5. Status chip and offline behavior.** For a linked vault the header shows a chip next to the vault name. Clicking it opens the dialog and syncs. Open sessions, tabs and secondary windows stay in place. The phases:
 
 | Chip | Meaning |
 | --- | --- |
 | “Sync: pending” | No run yet since unlocking or the last change |
 | “Syncing…” | A run is active |
 | “Sync: up to date” | Last synced (time in the tooltip) |
-| “Sync: changes ready” | The server has newer changes; a click applies them |
 | “Sync: offline – local copy” | The server is unreachable; you keep working on the local copy |
 | “Sync: conflict” | Two versions cannot be merged automatically; resolve in the dialog |
 | “Sync: action needed” | The tooltip names the reason, such as a changed certificate or a device that is not enrolled |
 
-The automatic mode runs on unlock and about 20 seconds after saving. It uploads local changes and checks the server, but **never writes the local vault file, never creates a recovery code and never closes sessions**. You apply incoming changes yourself by clicking the chip or “Sync now”. Applying closes open sessions and secondary windows. A certificate problem always shows “action needed” (never “offline”) because a changed fingerprint can be an attack; the automatic mode never trusts anything itself, only the dialog after your confirmation. A server vault stays usable when the server is down: everything keeps running on the local copy and the next run reconciles.
+The automatic mode runs on unlock, about 5 seconds after saving (upload) and at the fetch interval. It uploads local changes, fetches new versions from the server and applies them to the local vault file. It **never creates a recovery code, never replaces the sync key, never resolves conflicts, never imports and never trusts a certificate**; those only happen in the dialog after your confirmation. A certificate problem always shows “action needed” (never “offline”) because a changed fingerprint can be an attack; fetching pauses on a certificate problem too. A server vault stays usable when the server is down: everything keeps running on the local copy and the next run reconciles.
+
+**Fetch interval:** Settings → Vault → “Fetch changes from the server”: every minute, every 5 (default), 15 or 60 minutes, or “Only on unlock and after saving”. The value applies to all linked vaults on this device. Shellherd uploads saved changes about 5 seconds after saving.
+
+**The sync keeps sessions open.** Incoming changes are applied without touching tabs, sessions, secondary windows, the view (layout, workspace) or open dialogs. A running session keeps the values it started with. Affected connections are marked:
+
+- A dot in the tab shows that the connection changed. Everything except name, comment, tags, color, icon, timeouts, Argo CD/Harbor address and folder position counts as a change. A connection that goes through a changed jump host counts too.
+- The terminal shows the bar “Connection was changed – reconnect”. It never takes focus from the terminal; “Reconnect” starts the session with the new values and clears the marker.
+- If the connection was deleted on another device, the tab says “Connection deleted” and the session keeps running until you close it.
+- An open connection editor keeps your draft (saving overwrites the new values). If the connection was deleted, the editor closes with a notice.
+- After applying, a notice tells how many connections changed. Toolbar commands that belonged to a deleted connection are removed and reported as well.
+
+**Local parts and release.** The toolbar, workspace windows and the device-local connection data (startup commands, forwards, auto upload, key paths) belong to this device only and survive every sync. If another device changes the **target** of a connection (protocol, host, port, user, jump host, domain, authentication method, tool/command, kubeconfig, context, namespace, access hosts), Shellherd sets it to “disabled” so nobody can attach your local startup commands or forwards to a planted target. The tab shows “Connection changed, release needed”; the bar names the release and has no button. **Release required:** disabled connections open no terminal, SFTP, remote desktop or container session (message “Connection disabled”), not even through “Reconnect”. Check the connection in the editor and release it with right-click → “Enable”; then “Reconnect” appears. Sessions that are already running are not ended.
+
+**Saving on an outdated state.** If a sync lands while you are editing, Shellherd rejects the save with “The vault was just updated by the sync …” instead of overwriting the new changes. Repeat your change.
+
+**Restoring local parts from a backup.** Before applying incoming changes, every sync leaves a backup next to the vault file: `<vault>.sync-backup-<timestamp>.term`. Shellherd does **not** clean them up; delete old backups yourself. If toolbar commands, windows or device-local connection data are missing after a sync (for example from a version before 0.38.0), Settings → Vault → “Restore local parts from a backup …” brings them back. You choose a backup from the vault folder. Only gaps are filled: existing values stay, connections whose target has changed in the meantime are skipped, and new connections, target data or a release never come back. The backup must belong to the same vault and be encrypted with the same password.
 
 **6. Lock enrollment, more devices with an enrollment code.** After the first device, lock password enrollment. The installer prints the command:
 

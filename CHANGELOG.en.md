@@ -4,6 +4,14 @@ All notable changes to Shellherd (called Terminus up to 0.9.0). Version numbers 
 MAJOR for incompatible changes (e.g. to the vault format), MINOR for new features, PATCH for bug fixes.
 Every version needs a section `## [x.y.z] – YYYY-MM-DD` here; the build fails otherwise.
 
+## [0.38.0] – 2026-12-09
+
+- Fixed: A sync with the server closed open sessions and secondary windows, reset the view and layout, and dropped toolbar commands, workspace windows, startup commands, forwards and auto upload. The sync now leaves everything open and keeps these local parts.
+- New: Incoming changes are applied without a restart. Tabs of affected connections carry a marker; the terminal shows the bar "Connection was changed – reconnect". For deleted connections the tab says so and the session keeps running.
+- New: If another device changes the target of a connection (host, port, user, jump host, authentication), it stays disabled until you release it with right-click "Enable". Disabled connections no longer open a session in the main process.
+- New: The upload starts about 5 seconds after saving, and fetching follows an interval (Settings → Vault, default 5 minutes). Saving on an outdated state is rejected instead of overwriting changes.
+- New: "Restore local parts from a backup …" brings toolbar, windows and device-local connection data back from a backup "<vault>.sync-backup-….term" next to the vault file.
+
 ## [0.37.0] – 2026-12-09
 
 - New: SFTP opens in the terminal's current folder when a connected SSH terminal of the same connection is active (Linux servers only). With several panes, the terminal of the pane whose button you press counts. Without a terminal, SFTP starts in the home folder as before.

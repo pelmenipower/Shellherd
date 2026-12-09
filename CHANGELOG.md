@@ -4,6 +4,14 @@ Alle nennenswerten Änderungen an Shellherd (bis 0.9.0 unter dem Namen Terminus)
 MAJOR für inkompatible Änderungen (z. B. am Vault-Format), MINOR für neue Funktionen, PATCH für Fehlerbehebungen.
 Jede Version braucht hier einen Abschnitt `## [x.y.z] – JJJJ-MM-TT`; der Build bricht sonst ab.
 
+## [0.38.0] – 2026-12-09
+
+- Behoben: Ein Abgleich mit dem Server schloss offene Sitzungen und Nebenfenster, setzte Ansicht und Layout zurück und verwarf Toolbar-Befehle, Workspace-Fenster, Startbefehle, Weiterleitungen und Auto-Upload. Der Abgleich lässt jetzt alles offen und behält diese lokalen Teile.
+- Neu: Eingehende Änderungen werden ohne Neustart übernommen. Tabs betroffener Verbindungen tragen einen Marker; im Terminal erscheint die Leiste „Verbindung wurde geändert – neu verbinden“. Bei gelöschten Verbindungen markiert der Tab das, die Sitzung läuft weiter.
+- Neu: Ändert ein anderes Gerät das Ziel einer Verbindung (Host, Port, Benutzer, Sprunghost, Anmeldeart), bleibt sie deaktiviert, bis du sie per Rechtsklick „Aktivieren“ freigibst. Deaktivierte Verbindungen öffnen im Hauptprozess keine Sitzung mehr.
+- Neu: Der Upload startet etwa 5 Sekunden nach dem Speichern, das Abholen folgt einem Intervall (Einstellungen → Vault, Standard 5 Minuten). Speichern auf einem veralteten Stand wird abgelehnt, statt Änderungen zu überschreiben.
+- Neu: „Lokale Teile aus Sicherung wiederherstellen …“ holt Toolbar, Fenster und gerätelokale Verbindungsdaten aus einer Sicherung „<vault>.sync-backup-….term“ neben der Vault-Datei zurück.
+
 ## [0.37.0] – 2026-12-09
 
 - Neu: SFTP öffnet im aktuellen Ordner des Terminals, wenn ein verbundenes SSH-Terminal derselben Verbindung aktiv ist (nur Linux-Server). Bei mehreren Bereichen zählt das Terminal des Bereichs, dessen Knopf du drückst. Ohne Terminal startet SFTP wie bisher im Home-Ordner.

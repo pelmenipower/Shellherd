@@ -5,6 +5,8 @@ Geprüft gegen: `docs/superpowers/specs/2026-12-08-server-sync-beta-design.md` (
 
 **Urteil: ready after corrections** · 8 Blocker (alle mit Fix) · 35 Korrekturen (27 Important, 8 Minor) · 12 Entscheidungen · 3 Umsetzungswellen (Welle 0 bis 2) mit 8 Tasks und 1 Prüfschritt
 
+> **Vermerk (2026-12-09, Branch `claude/fix/sync-keep-sessions`):** R-SB-11 (Automatik übernimmt nichts) und R-SB-14 sind durch R-KS-1 bis R-KS-8 in `2026-12-09-sync-keep-sessions-design.md` und `…-validation.md` ersetzt. Seit 0.38.0 übernehmen automatische Läufe eingehende Änderungen, ohne Sitzungen zu schließen. B2 und R-SB-13 gelten weiter.
+
 **Dieser Anhang ist bindend und geht Spec und Plan vor.** Wo Spec und Anhang sich widersprechen, gilt der Anhang. Neue Ruling: **R-SB-11** (E1). R-SB-4, R-SB-5 und R-SB-7 werden durch E1, E5 und E3 präzisiert.
 
 Lokale Grenzen: Windows, kein Docker, `gh` ist vorhanden (die Zeile „kein `gh`“ in Spec Z. 25 ist falsch, K22). `npm run typecheck` ist auf `45ee959` grün (lokal geprüft). Lokal **nicht** lauffähig: `scripts/server-installer.test.mjs` (Linux-only, `describe.runIf`), `sync-scene.mjs` und `ci-sync-scene.mjs` (der Prototyp-Server verlangt ein 0700-Verzeichnis), jeder Container- und Caddy-Lauf. Diese Zusagen gelten erst mit grünem Linux-CI (R-SB-10). Lokal belegbar sind Typecheck, Vitest (ab T1 auch die Sync-Tests unter Windows) und die neue Windows-fähige Szene `sync-beta-scene.mjs` (T6) für alle vier Screenshots.
