@@ -47,7 +47,7 @@ All windows now run under a Content Security Policy with deny-by-default permiss
 - **Log viewer** – search container and pod logs with match count, case, whole-word and regex options, and turn auto-scroll off per log with a checkbox.
 - **Vault sync with your own server (beta)** – switch it on in the settings, then keep each vault local or sync it with a server you run with one installer command (HTTPS through Caddy). A server vault keeps a local copy and works offline; no independent security review. See the [manual](docs/manual.md).
 - **Local shells** – PowerShell and CMD on Windows; automatically detected Bash, Zsh and Fish on Linux.
-- **Import** – connections from OpenSSH (`~/.ssh/config`), PuTTY, WinSCP and mRemoteNG, shown as a preview with checkboxes before anything is saved. Passwords are never imported; key files stay where they are and only their path is stored.
+- **Import** – connections from OpenSSH (`~/.ssh/config`), PuTTY, WinSCP and mRemoteNG, shown as a preview with checkboxes before anything is saved. mRemoteNG files can be encrypted (master password prompt, folder inheritance), and passwords are imported only on an explicit opt-in, stored encrypted in the vault; for the other sources they are never imported. Key files stay where they are and only their path is stored.
 - **AI assistant** (optional) – reads the terminal, explains output and suggests the next command. Nothing reaches the terminal until you click **Type in**, and nothing runs until you press Enter. Works with OpenAI-compatible endpoints (including Ollama and LM Studio), Azure AI Foundry, Anthropic and Google Gemini.
 
 ## Screenshots

@@ -6,9 +6,8 @@ Every version needs a section `## [x.y.z] – YYYY-MM-DD` here; the build fails 
 
 ## [0.35.0] – 2026-12-08
 
-- New (beta): Vault sync with your own server as a beta in the release app: switch it on in the settings, keep each vault local or sync it with a server, see the state in the header; no independent security review.
-- New: Server installer with HTTPS through Caddy (Let's Encrypt or an internal certificate with fingerprint) and a firewall guide.
-- New: Sync now also runs on Windows.
+- New: The mRemoteNG import now also reads encrypted files (whole-file encryption, AES-GCM and older versions). Shellherd tries the default password first and otherwise asks for the master password. User name, password, domain, port and protocol are taken over from the folders, and the description becomes the comment. Serpent, Twofish, the modes CCM, EAX and OCB, and a key derivation above 50,000 iterations are not supported and reported with a note.
+- New: The checkbox "Import passwords too" (off by default) takes over the mRemoteNG passwords, encrypted, into the vault. Passwords from OpenSSH, PuTTY and WinSCP are still never imported.
 
 ## [0.34.0] – 2026-12-08
 

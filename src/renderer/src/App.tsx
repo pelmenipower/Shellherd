@@ -78,7 +78,7 @@ import { effectiveTerminalSettings } from '../../shared/vault/terminal-settings'
 import mark from '../../../resources/mark-64.png';
 import './import-ui.css';
 import type { ImportSource } from '../../shared/import';
-import { ImportDialog } from './components/ImportDialog';
+import { ImportDialog, type ImportSaveOutcome } from './components/ImportDialog';
 import { UpdateBadge } from './components/UpdateBadge';
 import { RecentVaults } from './components/RecentVaults';
 import { helloReady, isHelloCancel, useHelloStatus } from './hello';
@@ -1051,10 +1051,20 @@ export default function App() {
       {appDialog?.kind === 'hostKeys' && <KnownHostsDialog busy={busy}
         onClose={() => setAppDialog({ kind: 'settings', instant: true, focus: 'manageHostKeys' })} />}
       {appDialog?.kind === 'import' && <ImportDialog source={appDialog.source} nodes={vault.nodes} busy={busy} onClose={closeDialogs}
-        onImport={(list, parentId) => {
+        onImport={async (list, parentId, passwords) => {
           let next = vault.nodes;
           for (const node of list) next = addNode(next, node, parentId);
-          return persistVault({ ...vault, nodes: next });
+          const updated = { ...vault, nodes: next };
+          if (!passwords || Object.keys(passwords).length === 0) {
+            return (await persistVault(updated)) ? { passwordsImported: 0, passwordsFailed: 0 } : null;
+          }
+          let outcome: ImportSaveOutcome = { passwordsImported: 0, passwordsFailed: 0 };
+          const saved = await persistVault(updated, undefined, async target => {
+            const result = await window.desktopApi.importCommit({ vault: target, passwords });
+            outcome = { passwordsImported: result.passwordsImported, passwordsFailed: result.passwordsFailed };
+            return { filePath: result.filePath, vault: result.vault };
+          });
+          return saved ? outcome : null;
         }} />}
       {settingsDialog}
       {syncLabDialog}

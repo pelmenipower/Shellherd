@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createDecipheriv, createHash, pbkdf2Sync } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -595,14 +595,44 @@ describe('import sources and the release route', { timeout: 20_000 }, () => {
     expect(winscp).toContain('"FSProtocol"=dword:00000005');
     expect(winscp).toContain('"Tunnel"=dword:00000001');
 
-    const conf = readFileSync(files.confCons, 'utf8');
-    expect(conf).toContain('FullFileEncryption="false"');
-    expect(conf).toContain('Type="Container"');
-    expect(conf).toContain('Protocol="SSH2"');
-    expect(conf).toContain('Protocol="RDP"');
-    expect(conf).toContain('Domain="KUNDE"');
-    expect(conf).toContain('Protocol="VNC"');
-    expect(conf).toContain('Password="not-imported"');
+    // mRemoteNG AES-GCM blob: salt[16] | nonce[16] | ciphertext | tag[16], key = PBKDF2-SHA1, AAD = salt
+    const decryptBlob = (b64, password) => {
+      const raw = Buffer.from(b64, 'base64');
+      const salt = raw.subarray(0, 16);
+      const key = pbkdf2Sync(password, salt, 1000, 32, 'sha1');
+      const d = createDecipheriv('aes-256-gcm', key, raw.subarray(16, 32), { authTagLength: 16 });
+      d.setAAD(salt);
+      d.setAuthTag(raw.subarray(raw.length - 16));
+      return Buffer.concat([d.update(raw.subarray(32, raw.length - 16)), d.final()]).toString('utf8');
+    };
+    const open = (file, password, protectedText) => {
+      const conf = readFileSync(file, 'utf8');
+      expect(conf).toContain('<mrng:Connections xmlns:mrng="http://mremoteng.org"');
+      expect(conf).toContain('EncryptionEngine="AES"');
+      expect(conf).toContain('BlockCipherMode="GCM"');
+      expect(conf).toContain('KdfIterations="1000"');
+      expect(conf).toContain('FullFileEncryption="true"');
+      expect(conf).toContain('ConfVersion="2.6"');
+      for (const plain of ['demo.', 'kunde', 'Type="Container"']) expect(conf).not.toContain(plain);
+      expect(decryptBlob(/ Protected="([^"]*)"/.exec(conf)[1], password)).toBe(protectedText);
+      expect(() => decryptBlob(/ Protected="([^"]*)"/.exec(conf)[1], 'wrong')).toThrow();
+      const body = conf.replace(/^[\s\S]*?ConfVersion="[^"]*">/, '').replace(/<\/mrng:Connections>\s*$/, '').trim();
+      return decryptBlob(body, password);
+    };
+
+    const inner = open(files.confCons, 'mR3m', 'ThisIsNotProtected');
+    expect(inner).toContain('Type="Container"');
+    expect(inner).toContain('Protocol="SSH2"');
+    expect(inner).toContain('Protocol="RDP"');
+    expect(inner).toContain('Domain="KUNDE"');
+    expect(inner).toContain('Protocol="VNC"');
+    expect(inner).not.toContain('not-imported');
+    const blobs = [...inner.matchAll(/ Password="([^"]+)"/g)].map(m => decryptBlob(m[1], 'mR3m'));
+    expect(blobs).toEqual(['demo-ssh-pw', 'demo-rdp-pw']);
+    expect(files.confConsMaster).toBe(join(dir, 'import', 'confCons-master.xml'));
+    const masterInner = open(files.confConsMaster, 'demo-master', 'ThisIsProtected');
+    expect(masterInner).toContain('Hostname="ssh.kunde.demo"');
+    expect(() => open(files.confConsMaster, 'mR3m', 'x')).toThrow();
   });
 
   it('offers the current version without the flag and the next minor version with it', async () => {

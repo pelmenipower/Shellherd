@@ -1,5 +1,5 @@
 import { RdpConnectionNodeSchema, SftpConnectionNodeSchema, SshConnectionNodeSchema } from './vault/schema';
-import type { Authentication, FolderNode, PortForward, RemoteConnectionNode, VaultNode } from './vault/types';
+import type { Authentication, FolderNode, PortForward, RemoteConnectionNode, Vault, VaultNode } from './vault/types';
 
 export type ImportSource = 'openssh' | 'putty' | 'winscp' | 'mremoteng';
 export type ImportProtocol = 'ssh' | 'sftp' | 'rdp';
@@ -8,6 +8,20 @@ export type ImportProtocol = 'ssh' | 'sftp' | 'rdp';
 export const MAX_IMPORT_CANDIDATES = 500;
 /** Largest source file main reads (ssh config, .reg export, WinSCP.ini, confCons.xml). */
 export const MAX_IMPORT_BYTES = 4 * 1024 * 1024;
+/** Upper bound of mRemoteNG's own options page; bounds all PBKDF2 work. */
+export const MAX_KDF_ITERATIONS = 50_000;
+/** mRemoteNG's built-in master password (RootNodeInfo.DefaultPassword). */
+export const MREMOTENG_DEFAULT_PASSWORD = 'mR3m';
+
+/** legacy: AES-128-CBC with MD5 key (ConfVersion < 2.6); engine/mode/iterations are ignored then. Otherwise AEAD from the root attributes. */
+export interface MRemoteNgCipherParams { legacy: boolean; engine: string; mode: string; iterations: number }
+/** decrypt('') === ''. Throws on a wrong password or a damaged blob. */
+export interface MRemoteNgCipher { decrypt(blob: string): string }
+/** Throws AppError core.importCipherUnsupported / core.importKdfTooHigh for unusable params, before any decrypt. */
+export type MRemoteNgCipherFactory = (params: MRemoteNgCipherParams, password: string) => MRemoteNgCipher;
+
+/** Encrypted password blobs of one preview, by candidate key. Main only; never sent to the renderer. */
+export interface ImportSecrets { params: MRemoteNgCipherParams; blobs: Map<string, string> }
 
 /** A forward without id and auto; buildImportNodes adds both. */
 export type ImportForward =
@@ -38,6 +52,10 @@ export interface ImportCandidate {
   forwards: ImportForward[];
   /** Each code at most once, in the order found. */
   notes: ImportNoteCode[];
+  /** mRemoteNG: the resolved Password blob is not empty. Never the password or the blob. */
+  hasPassword?: true;
+  /** mRemoteNG Descr, clipped to 1024 code units. */
+  comment?: string;
 }
 
 export interface ImportPreview {
@@ -49,7 +67,15 @@ export interface ImportPreview {
   skipped: { code: ImportSkipCode; count: number }[];
 }
 
-export type ImportReadResult = { canceled: true } | { canceled: false; preview: ImportPreview };
+export type ImportReadResult =
+  | { canceled: true }
+  | { canceled: false; preview: ImportPreview }
+  | { canceled: false; passwordRequired: true; file: string };
+
+/** passwords: nodeId (uuid of a new connection in vault) → candidate key of the current preview. */
+export interface ImportCommitRequest { vault: Vault; passwords: Record<string, string> }
+/** Structurally VaultSessionResult plus counts; no import from ./ipc (avoids a type cycle). */
+export interface ImportCommitResult { filePath: string; vault: Vault; passwordsImported: number; passwordsFailed: number }
 
 /** Shared host check of all parsers: 1–253 chars, no whitespace or control characters. */
 export function validImportHost(host: string): boolean {
@@ -94,6 +120,7 @@ function remoteNode(candidate: ImportCandidate, newId: () => string): RemoteConn
     host: candidate.host,
     port: candidate.port,
     ...(candidate.username ? { username: candidate.username } : {}),
+    ...(candidate.comment ? { comment: candidate.comment } : {}),
   };
   if (candidate.protocol === 'rdp') {
     return { ...common, protocol: 'rdp', rdp: { clipboard: true, ...(candidate.domain ? { domain: candidate.domain } : {}) } };
@@ -118,7 +145,7 @@ function usable(candidate: ImportCandidate, node: RemoteConnectionNode): boolean
 
 /** Nodes for the selected candidates, folders built from `folder`, in preview order. See import-update design 3.4 and validation V1. */
 export function buildImportNodes(candidates: ImportCandidate[], selected: ReadonlySet<string>,
-  newId: () => string = newUuid): { nodes: VaultNode[]; invalid: number; jumpsDropped: number } {
+  newId: () => string = newUuid): { nodes: VaultNode[]; invalid: number; jumpsDropped: number; keys: Map<string, string> } {
   const chosen = candidates.filter(candidate => selected.has(candidate.key));
   const byKey = new Map(chosen.map(candidate => [candidate.key, candidate]));
 
@@ -160,7 +187,18 @@ export function buildImportNodes(candidates: ImportCandidate[], selected: Readon
     }
     siblings.push(node);
   }
-  return { nodes: roots, invalid, jumpsDropped };
+  // Node id → candidate key for every built connection (ids survive the jump pass).
+  const keys = new Map<string, string>();
+  for (const [key, node] of remote) keys.set(node.id, key);
+  return { nodes: roots, invalid, jumpsDropped, keys };
+}
+
+/** nodeId → candidate key for every built connection whose candidate has hasPassword. */
+export function importPasswordMap(keys: ReadonlyMap<string, string>, candidates: readonly ImportCandidate[]): Record<string, string> {
+  const withPassword = new Set(candidates.filter(candidate => candidate.hasPassword).map(candidate => candidate.key));
+  const map: Record<string, string> = {};
+  for (const [id, key] of keys) if (withPassword.has(key)) map[id] = key;
+  return map;
 }
 
 /** Folder with the given children; name is trimmed. */

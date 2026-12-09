@@ -11,7 +11,7 @@ import type { LocalOpenRequest, SftpChmodRequest, SftpEditFileRequest, SftpEditR
 import type { DirectoryListing, LocalDeleteRequest, LocalPathRequest, LocalPlaces, LocalRenameRequest, SftpConflictAnswer, SftpDeleteRequest, SftpEvent, SftpJobRequest,
   SftpOpenRequest, SftpPathRequest, SftpRenameRequest, SftpSessionRequest, SftpSessionState, SftpTransferRequest } from './sftp';
 import type { RdpActionRequest, RdpBoundsRequest, RdpEvent, RdpOpenRequest, RdpSessionRequest, RdpVisibleRequest } from './rdp';
-import type { ImportReadResult, ImportSource } from './import';
+import type { ImportCommitRequest, ImportCommitResult, ImportReadResult, ImportSource } from './import';
 import type { KubeActionRequest, KubeAccessRequest, KubeArgoRequest, KubeArgoState, KubeDiagnoseRequest, KubeDiagnosis, KubeOpenLinkRequest, KubeDetail, KubeDetailRequest, KubeEvent, KubeForwardStartRequest, KubeForwardStatus, KubeForwardStopRequest, KubeLogsStartRequest, KubeLogsStopRequest, KubeOpenRequest, KubeOpenResult, KubeProbeRequest, KubeProbeResult, KubeSubscribeRequest, KubeViewRequest } from './kubernetes';
 import type { KubeDenied } from './kube-access';
 import type { ThemeSetting } from './theme';
@@ -143,6 +143,9 @@ export const IPC_CHANNELS = {
   appLocaleChanged: 'app:locale-changed',
   openExternal: 'app:open-external',
   importRead: 'import:read',
+  importUnlock: 'import:unlock',
+  importCommit: 'import:commit',
+  importDiscard: 'import:discard',
   updateStatus: 'app:update-status',
   updateSetEnabled: 'app:update-set-enabled',
   updateSkip: 'app:update-skip',
@@ -240,6 +243,12 @@ export interface DesktopApi {
   openExternal: (url: string) => Promise<void>;
   /** Opens the source after a click: file dialog (OpenSSH) or registry export (PuTTY). Main window, unlocked vault. */
   importRead: (source: ImportSource) => Promise<ImportReadResult>;
+  /** Retries the waiting mRemoteNG file with this master password; no new file dialog. */
+  importUnlock: (password: string) => Promise<ImportReadResult>;
+  /** Saves the vault and injects the passwords of the given new connections in main. */
+  importCommit: (request: ImportCommitRequest) => Promise<ImportCommitResult>;
+  /** Drops everything main holds for the current import. Never fails. */
+  importDiscard: () => Promise<void>;
   /** Runs the check when enabled and due (at most every 24 h), else returns the stored state. */
   updateStatus: () => Promise<UpdateStatus>;
   updateSetEnabled: (enabled: boolean) => Promise<UpdateStatus>;
