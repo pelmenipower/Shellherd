@@ -205,7 +205,22 @@
       "winscp": "WinSCP import",
       "mremoteng": "mRemoteNG import"
     },
-    "hint": "Passwords are never imported. Key files stay where they are; Shellherd only stores the path. Forwards start only on click.",
+    "hint": "Key files stay where they are; Shellherd only stores the path. Forwards start only on click.",
+    "hintNoPasswords": "Passwords are never imported.",
+    "passwords": {
+      "toggle": "Import passwords too",
+      "hint": "Off by default. Passwords go only into this vault and are stored encrypted like all others; the preview never shows them.",
+      "badge": "with password"
+    },
+    "master": {
+      "intro": "The file is protected with a custom master password.",
+      "label": "Master password",
+      "submit": "Unlock"
+    },
+    "resultPasswords_one": "{{count}} password imported.",
+    "resultPasswords_other": "{{count}} passwords imported.",
+    "resultPasswordsFailed_one": "{{count}} password could not be decrypted.",
+    "resultPasswordsFailed_other": "{{count}} passwords could not be decrypted.",
     "submit_one": "Import {{count}} connection",
     "submit_other": "Import {{count}} connections",
     "done_one": "{{count}} connection imported",

@@ -2,16 +2,20 @@ import { parentPort } from 'node:worker_threads';
 
 import { AppError } from '../shared/errors';
 import type { CodedError } from '../shared/errors';
-import type { ImportPreview, ImportSource } from '../shared/import';
+import type { ImportPreview, ImportSecrets, ImportSource } from '../shared/import';
 import { parseImport } from './import-parse';
 
-export interface ImportRequest { source: ImportSource; text: string; home: string }
-export type ImportReply = { ok: true; preview: Omit<ImportPreview, 'source' | 'file'> } | { ok: false; error: CodedError };
+export interface ImportRequest { source: ImportSource; text: string; home: string; masterPassword?: string }
+export type ImportReply =
+  | { ok: true; preview: Omit<ImportPreview, 'source' | 'file'>; secrets?: ImportSecrets }
+  | { ok: false; error: CodedError };
 
 /** Parses one request; anything that is not an AppError is reported as unreadable. */
-export function answer({ source, text, home }: ImportRequest): ImportReply {
+export function answer({ source, text, home, masterPassword }: ImportRequest): ImportReply {
   try {
-    return { ok: true, preview: parseImport(source, text, home) };
+    const { candidates, skipped, secrets } = parseImport(source, text, home, masterPassword);
+    // The preview is built explicitly, so secrets can never ride along in it.
+    return { ok: true, preview: { candidates, skipped }, ...(secrets ? { secrets } : {}) };
   } catch (error) {
     return { ok: false, error: error instanceof AppError ? error.toCoded() : { code: 'core.importUnreadable' } };
   }

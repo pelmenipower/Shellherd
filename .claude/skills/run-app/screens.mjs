@@ -1251,12 +1251,31 @@ const blocks = {
       await cancelImport();
       await setOpenDialog(path.join(IMPORT_DIR, 'confCons.xml'));
       await openImport('Aus mRemoteNG', 'mRemoteNG');
+      // The opt-in for passwords must be visible and off by default.
+      await waitFor('Häkchen Passwörter', `!!document.querySelector('dialog.import-dialog[open] .import-secrets input')`);
+      if (await evaluate(`document.querySelector('dialog.import-dialog[open] .import-secrets input').checked`)) throw new Error('import: Häkchen „Passwörter mit importieren“ ist vorab an');
       await shot('import-mremoteng');
+      await cancelImport();
+      // Master password flow: a wrong password shows an inline error, the right one opens the preview with password badges.
+      await setOpenDialog(path.join(IMPORT_DIR, 'confCons-master.xml'));
+      await click('button:text-is("Neu")');
+      await menuItem('Aus mRemoteNG');
+      await waitFor('Master-Passwort-Formular', `!!document.querySelector('dialog.import-dialog[open] .import-master input')`);
+      await fill('dialog.import-dialog[open] .import-master input', 'falsch-geraten');
+      await click('dialog.import-dialog[open] form .primary-button');
+      await waitFor('Inline-Fehler Master-Passwort', `!!document.querySelector('dialog.import-dialog[open] .field-error[role=alert]')`);
+      await pause(300);
+      await shot('import-mremoteng-password');
+      await fill('dialog.import-dialog[open] .import-master input', 'demo-master');
+      await click('dialog.import-dialog[open] form .primary-button');
+      await waitFor('Vorschau nach Master-Passwort', `!!document.querySelector('dialog.import-dialog[open] .import-list')`);
+      if (!await evaluate(`[...document.querySelectorAll('dialog.import-dialog[open] .import-badge')].some(e => e.textContent === 'mit Passwort')`)) throw new Error('import: keine Passwort-Markierung in der Vorschau');
       await cancelImport();
     } finally {
       if (await evaluate(`!!document.querySelector('dialog.import-dialog[open]')`)) { await key('Escape'); await pause(300); }
       await setOpenDialog(VAULT_FILE);
       await removeImportFolder('OpenSSH-Import');
+      await removeImportFolder('mRemoteNG-Import');
     }
   },
   // Update hint: the fake release route offers the next minor version while RUN_DIR/update-available exists. The check runs at most once a day,
