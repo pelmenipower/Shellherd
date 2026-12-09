@@ -15,6 +15,7 @@ export function locateCommand(command: string): Promise<string | null> {
   if (!/^[\w.-]+$/.test(command)) return Promise.resolve(null);
   if (process.platform !== 'win32') return Promise.resolve(executableOnPath(command));
   const where = win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'where.exe');
-  return new Promise(resolve => execFile(where, [command], { windowsHide: true, timeout: 5_000 },
+  // A cold where.exe on a busy machine (virus scanner, CI runner) can exceed 5 s; timing out reports the tool as missing.
+  return new Promise(resolve => execFile(where, [command], { windowsHide: true, timeout: 15_000 },
     (error, stdout) => resolve(error ? null : pickRunnable(stdout))));
 }
