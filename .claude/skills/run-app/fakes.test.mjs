@@ -13,6 +13,7 @@ import { parseContainerRows } from '../../../src/main/containers/inventory-parse
 import { createSudoMarker } from '../../../src/main/containers/sudo';
 import { SudoRejections } from '../../../src/main/containers/sudo-rejections';
 import { SshSessionManager } from '../../../src/main/ssh/session';
+import { SHELL_CWD_SCRIPT, shellCwd } from '../../../src/main/ssh/shell-cwd';
 import { readKubeconfig } from '../../../src/main/kubernetes/access';
 import { execCommandLine, parseKubeconfig } from '../../../src/main/kubernetes/kubeconfig';
 import { openDirect } from '../../../src/main/kubernetes/direct';
@@ -28,7 +29,7 @@ import { DIAGNOSE_MAX_CHARS } from '../../../src/shared/kubernetes';
 import { deniedAccess } from '../../../src/shared/kube-access';
 import { streamChat } from '../../../src/main/ai/providers';
 import { SecretMasker } from '../../../src/main/ai/secret-mask';
-import { DOCKER_LOG_HEAD, dockerLogLine, dockerExecRef, dockerLogsRef, startSshd } from './sshd.mjs';
+import { DOCKER_LOG_HEAD, dockerLogLine, dockerExecRef, dockerLogsRef, isShellCwdCommand, resolveCd, startSshd } from './sshd.mjs';
 import { DEMO_TOTP, seedSftp } from './fixtures.mjs';
 import { findOpenssl, KUBE_REQUEST_LOG, KUBE_TOKEN, startKubeFake } from './kube-fake.mjs';
 import { HARBOR_DIGEST, HARBOR_HOST, KUBE_SECRETS } from './kube-fixtures.mjs';
@@ -54,6 +55,23 @@ describe('docker logs fake', () => {
     expect(lines.filter(line => line.startsWith('GET /api/orders 200 '))).toHaveLength(DOCKER_LOG_HEAD - DOCKER_LOG_HEAD / 10);
     expect(new Set(lines).size).toBe(DOCKER_LOG_HEAD);
     expect(lines.every(line => !/[\r\n]/.test(line))).toBe(true);
+  });
+});
+
+describe('cwd fake', () => {
+  it('recognises the real cwd lookup command and nothing else', () => {
+    expect(isShellCwdCommand(SHELL_CWD_SCRIPT)).toBe(true);
+    expect(isShellCwdCommand('uptime')).toBe(false);
+    expect(isShellCwdCommand("sh -c 'c=$SSH_CONNECTION; rm -rf /'")).toBe(false);
+  });
+
+  it('resolves cd targets as plain strings', () => {
+    expect(resolveCd('/etc', '')).toBe('/home/demo');
+    expect(resolveCd('/etc', '~')).toBe('/home/demo');
+    expect(resolveCd('/etc', '~/x')).toBe('/home/demo/x');
+    expect(resolveCd('/etc', '/var//log/../log')).toBe('/var/log');
+    expect(resolveCd('/etc', 'nginx')).toBe('/etc/nginx');
+    expect(resolveCd('/etc/nginx', '..')).toBe('/etc');
   });
 });
 
@@ -543,6 +561,23 @@ describe.runIf(process.platform === 'win32')('run-app fakes, driven by the real 
     // OSC 8 link whose visible text names another host than its target.
     stream.write('cat ~/LINKS\r');
     await until('\x1b]8;;https://status.intranet.demo/\x1b\\https://intranet.demo/login\x1b]8;;\x1b\\');
+  });
+
+  it('answers the cwd lookup with the cd target of each connection', async () => {
+    const { port } = await start('cwd');
+    const first = await sshClient(port);
+    const shell = await new Promise((resolve, reject) => first.shell((error, stream) => (error ? reject(error) : resolve(stream))));
+    let text = '';
+    shell.on('data', data => { text += data.toString(); });
+    const until = async (read, needle) => { for (const end = Date.now() + 5000; !read().includes(needle) && Date.now() < end; await new Promise(resolve => setTimeout(resolve, 20))); };
+    await until(() => text, 'demo@web-01:~$ ');
+    expect(await shellCwd(first, () => true, () => () => {})).toBe('/home/demo');
+    shell.write('cd /etc/nginx\r');
+    await until(() => text, 'cd /etc/nginx\r\n');
+    await until(() => text.slice(text.lastIndexOf('cd /etc/nginx')), 'demo@web-01:~$ ');
+    expect(await shellCwd(first, () => true, () => () => {})).toBe('/etc/nginx');
+    const second = await sshClient(port);
+    expect(await shellCwd(second, () => true, () => () => {})).toBe('/home/demo');
   });
 
   // Demo user logged in with the password, for the tcpip and forward tests.

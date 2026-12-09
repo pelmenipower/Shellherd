@@ -106,6 +106,9 @@ function hasNonLoopbackInterface() {
 async function signIn(side, name) {
   await side.waitFor('Einstellungen-Knopf', has('.settings-button'));
   await side.click('.settings-button');
+  // The settings dialog has tabs and remembers the last one; the entry sits in Allgemein.
+  await side.waitFor('Einstellungs-Tabs', has('dialog.settings-dialog [role="tab"]'));
+  await side.click('dialog.settings-dialog [role="tab"]:has-text("Allgemein")');
   await side.waitFor('Fernzugriff-Eintrag', `[...document.querySelectorAll('dialog.settings-dialog button')].some(b => b.textContent.includes('Fernzugriff einrichten'))`);
   await side.call('eval', `[...document.querySelectorAll('dialog.settings-dialog button')].find(b => b.textContent.includes('Fernzugriff einrichten')).click()`);
   await side.waitFor('Fernzugriff-Dialog', has(`${LAB}[open]`));
@@ -360,6 +363,7 @@ async function cleanup() {
         if (await side.evaluate(has('.remote-share-bar'))) await side.click('.remote-share-bar button');
         if (await side.evaluate(has('dialog.remote-consent-dialog[open]'))) await side.click('dialog.remote-consent-dialog .secondary-button');
         if (!await side.evaluate(has('dialog.settings-dialog[open]'))) await side.click('.settings-button');
+        await side.click('dialog.settings-dialog [role="tab"]:has-text("Allgemein")');
         await side.call('eval', `[...document.querySelectorAll('dialog.settings-dialog button')].find(b => b.textContent.includes('Fernzugriff einrichten'))?.click()`);
         await side.waitFor('Fernzugriff-Dialog (Aufräumen)', has(`${LAB}[open]`), 5000);
       }

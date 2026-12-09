@@ -265,3 +265,18 @@ describe('welcome tab', () => {
     expect(reduce(state, { type: 'open', id: 'w', connection: welcomeConnection() })).toBe(state);
   });
 });
+
+describe('cwdFrom', () => {
+  it('is set on the tab by open, never on its connection', () => {
+    const state = reduce(emptyTerminalTabs, { type: 'open', id: 'files', connection, cwdFrom: 'session-1' });
+    expect(state.tabs[0].cwdFrom).toBe('session-1');
+    expect('cwdFrom' in state.tabs[0].connection).toBe(false);
+    expect('cwdFrom' in reduce(emptyTerminalTabs, { type: 'open', id: 'x', connection }).tabs[0]).toBe(false);
+  });
+  it('is not taken over by adopt or restore', () => {
+    const adopted = reduce(emptyTerminalTabs, { type: 'adopt', id: 'a', connection, status: 'connected', adopt: {} });
+    expect('cwdFrom' in adopted.tabs[0]).toBe(false);
+    const restored = reduce(emptyTerminalTabs, { type: 'restore', tabs: adopted.tabs, activeTabId: 'a' });
+    expect('cwdFrom' in restored.tabs[0]).toBe(false);
+  });
+});

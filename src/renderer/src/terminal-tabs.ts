@@ -92,11 +92,13 @@ export interface TerminalTab {
   adopt?: AdoptedSession;
   /** Cluster tab view to save with a workspace; set from the live view or restored from one. */
   kubeView?: KubeViewSnapshot;
+  /** Session of the terminal a file tab was opened from; used once at the first connect. Never saved, never transferred. */
+  cwdFrom?: string;
 }
 export interface TerminalTabsState { tabs: TerminalTab[]; activeTabId: string | null }
 export const emptyTerminalTabs: TerminalTabsState = { tabs: [], activeTabId: null };
 export type TerminalTabsAction =
-  | { type: 'open'; id: string; connection: TerminalConnection }
+  | { type: 'open'; id: string; connection: TerminalConnection; cwdFrom?: string }
   | { type: 'adopt'; id: string; connection: TerminalConnection; status: SshStatus; adopt: AdoptedSession }
   | { type: 'select'; id: string | null }
   | { type: 'status'; id: string; status: SshStatus }
@@ -117,7 +119,7 @@ export function terminalTabsReducer(state: TerminalTabsState, action: TerminalTa
       if (state.tabs.length >= MAX_SSH_SESSIONS || state.tabs.some(tab => tab.id === action.id)) return state;
       const { id, name, protocol, address, view, runtime, target, kube } = action.connection;
       const ordinal = Math.max(0, ...state.tabs.filter(tab => sameTarget(tab.connection, action.connection)).map(tab => tab.ordinal)) + 1;
-      return { tabs: [...state.tabs, { id: action.id, connection: { id, name, protocol, address, ...(view ? { view } : {}), ...(runtime ? { runtime } : {}), ...(target ? { target } : {}), ...(kube ? { kube } : {}) }, ordinal, status: view === 'welcome' ? 'closed' : 'connecting' }], activeTabId: action.id };
+      return { tabs: [...state.tabs, { id: action.id, connection: { id, name, protocol, address, ...(view ? { view } : {}), ...(runtime ? { runtime } : {}), ...(target ? { target } : {}), ...(kube ? { kube } : {}) }, ordinal, status: view === 'welcome' ? 'closed' : 'connecting', ...(action.cwdFrom ? { cwdFrom: action.cwdFrom } : {}) }], activeTabId: action.id };
     }
     case 'adopt': {
       if (state.tabs.some(tab => tab.id === action.id)) return state;

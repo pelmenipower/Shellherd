@@ -5,6 +5,7 @@ import { protocolAvailable } from './platform';
 import {
   useCallback,
   useEffect,
+  useMemo,
   useState,
   useRef,
 } from 'react';
@@ -75,6 +76,10 @@ import { AuthPromptDialog } from './components/AuthPromptDialog';
 import { settingsShortcutAction } from './shortcut-match';
 import { terminalPrefs } from './terminal-prefs';
 import { effectiveTerminalSettings } from '../../shared/vault/terminal-settings';
+import { effectiveViewColors } from '../../shared/vault/view-colors';
+import { cwdSourceFor } from './files-start';
+import { liveSessions } from './session-registry';
+import { panes } from './terminal-layout';
 import mark from '../../../resources/mark-64.png';
 import './import-ui.css';
 import type { ImportSource } from '../../shared/import';
@@ -200,6 +205,8 @@ export default function App() {
   const [clusterDraft, setClusterDraft] = useState<KubernetesConnectionNode | null>(null);
   const [draggedTabId, setDraggedTabId] = useState<string | null>(null);
   const terminalLayout = useTerminalLayout(terminals.tabs, terminals.activeTabId);
+  const viewColors = useMemo(() => effectiveViewColors(vault?.settings), [vault?.settings]);
+  const liveSessionOf = (tabId: string): string | undefined => { const session = liveSessions.get(tabId); return session?.kind === 'terminal' ? session.sessionId : undefined; };
   const transfer = useTabTransfer(terminals, terminalLayout);
   const viewControls = useViewControls(terminalLayout, terminals.select, transfer.transferView);
   // Announce readiness after the transfer listeners above are registered.
@@ -782,14 +789,15 @@ export default function App() {
     });
   }
 
-  function connectNode(id: string, paneId?: string, asFiles = false): void {
+  function connectNode(id: string, paneId?: string, asFiles = false, sourceTabId?: string | null): void {
     const node = vault && findNode(vault.nodes, id);
     if (!node || node.type !== 'connection') return;
     if (node.disabled) { notifyDisabled(node); return; }
     navigateEditor(() => {
       if (terminals.tabs.length >= MAX_SSH_SESSIONS) { notifySessionLimit(); return; }
       if (paneId) terminalLayout.setFocused(paneId);
-      terminals.open(toTerminalConnection(node, asFiles)); setEditorOpen(false); setEditorDirty(false);
+      const cwdFrom = asFiles ? cwdSourceFor(terminals.tabs, sourceTabId, id, liveSessionOf) : undefined;
+      terminals.open(toTerminalConnection(node, asFiles), { cwdFrom }); setEditorOpen(false); setEditorDirty(false);
     });
   }
 
@@ -803,7 +811,9 @@ export default function App() {
       const plan = planContainerView(terminals.tabs, terminals.activeTabId, connection, reuse);
       if (plan.kind === 'focus') { terminals.select(plan.tabId); setEditorOpen(false); setEditorDirty(false); return; }
       if (plan.kind === 'limit') { notifySessionLimit(); return; }
-      terminals.open(connection); setEditorOpen(false); setEditorDirty(false);
+      // The terminal in the focused area is the source of the start folder.
+      const sourceTabId = panes(terminalLayout.layout).find(pane => pane.id === terminalLayout.focused)?.activeTabId ?? null;
+      terminals.open(connection, { cwdFrom: cwdSourceFor(terminals.tabs, sourceTabId, id, liveSessionOf) }); setEditorOpen(false); setEditorDirty(false);
     });
   }
 
@@ -991,15 +1001,15 @@ export default function App() {
             <div className="sidebar-form-actions"><button type="button" onClick={() => setShowFolderForm(false)} disabled={busy}>{t('common:actions.cancel')}</button>
               <button type="submit" disabled={busy || !canCreateFolder || !folderName.trim()}>{t('app:sidebar.create')}</button></div>
           </form>}
-          <LocalContainers containers={containerTree} disabled={busy} onOpenView={id => openContainerView(id)} />
-          <VaultTree nodes={vault.nodes} selectedNodeId={selectedNodeId} disabled={busy} containers={containerTree}
+          <LocalContainers containers={containerTree} viewColors={viewColors} disabled={busy} onOpenView={id => openContainerView(id)} />
+          <VaultTree nodes={vault.nodes} selectedNodeId={selectedNodeId} disabled={busy} containers={containerTree} viewColors={viewColors}
             onSelect={id => navigateEditor(() => { setSelectedNodeId(id); setShowConnectionForm(false); setEditorDirty(false); })}
             onConnect={connectNode} onOpenFiles={(id: string, reuse?: boolean) => openFiles(id, reuse)} onConnectAll={connectFolder} onToggleDisabled={id => void toggleDisabled(id)} onMove={(id, target) => void moveTreeNode(id, target)} onEdit={editNode} onRename={renameNode} onNewConnection={newConnection} onNewFolder={newFolder} onSetupCluster={id => void setupCluster(id)} onOpenContainerView={id => openContainerView(id)} />
           {!vault.nodes.length && <div className="empty-state"><p>{t('app:sidebar.emptyText')}</p><button type="button" className="secondary-button" onClick={() => newConnection()}>{t('app:sidebar.emptyAction')}</button></div>}
         </ResizableSidebar>
         <section className={`workspace${editorOpen ? ' with-editor' : ''}`}>
           <div className="terminal-area">
-            <SplitTerminalArea nodes={vault.nodes} onConnect={connectNode} tabs={terminals.tabs} selected={terminals.activeTabId} layout={terminalLayout.layout}
+            <SplitTerminalArea nodes={vault.nodes} onConnect={connectNode} viewColors={viewColors} tabs={terminals.tabs} selected={terminals.activeTabId} layout={terminalLayout.layout}
               draggedTabId={draggedTabId} onDrag={setDraggedTabId}
               focused={terminalLayout.focused} busy={busy} onLayout={terminalLayout.setLayout} onFocus={terminalLayout.setFocused}
               onSelect={terminals.select} onStatus={terminals.updateStatus} onClose={requestCloseTab} onRename={terminals.rename}

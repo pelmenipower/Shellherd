@@ -1,6 +1,8 @@
 import type { ConnectionIconName } from './appearance';
 import type { ContainerRuntime, ContainerTarget, TerminalTargetMode } from '../containers';
 import type { KubeViewSnapshot } from '../kubernetes';
+import type { ViewKind } from '../view-kind';
+import type { ViewColor } from './view-colors';
 
 export type Authentication =
   | {
@@ -297,4 +299,6 @@ export interface VaultSettings {
   timeouts?: ConnectionTimeouts;
   /** Absent in older vaults: DEFAULT_TERMINAL_SETTINGS apply. */
   terminal?: TerminalSettings;
+  /** Absent in older vaults: DEFAULT_VIEW_COLORS apply. */
+  viewColors?: Partial<Record<ViewKind, ViewColor>>;
 }

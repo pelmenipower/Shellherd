@@ -21,8 +21,8 @@
       "short": "cmd"
     },
     "aicli": {
-      "label": "KI-CLI (Claude Code, Codex, Gemini)",
-      "short": "KI-CLI"
+      "label": "KI-Agent",
+      "short": "KI-Agent"
     },
     "kubernetes": {
       "label": "Kubernetes-Cluster",
@@ -69,11 +69,11 @@
     "openLocalView": "Lokale Container-Ansicht öffnen",
     "connectAll": "Alle verbinden",
     "connectAllHint": "öffnet jede Verbindung als Tab",
-    "openFiles": "Dateien öffnen (SFTP)",
-    "filesEntry": "Dateiansicht (SFTP)",
+    "openFiles": "SFTP öffnen",
+    "filesEntry": "SFTP",
     "filesEntryTitle": "Dateien von {{host}} per SFTP, ohne Terminal",
-    "filesMenuLabel": "Aktionen für Dateiansicht",
-    "filesOpenNew": "Dateiansicht öffnen",
+    "filesMenuLabel": "Aktionen für SFTP",
+    "filesOpenNew": "SFTP öffnen",
     "openAccessHost": "Zugangs-Host per SSH öffnen",
     "noAccessHost": "Kein aktiver Zugangs-Host.",
     "setupCluster": "Als Kubernetes-Cluster einrichten…",
@@ -84,8 +84,8 @@
     "disableHint": "ausgrauen, nicht mehr öffnen",
     "expand": "{{name}} aufklappen",
     "collapse": "{{name}} zuklappen",
-    "runtimesCollapse": "Dateiansicht und Laufzeiten von {{name}} zuklappen",
-    "runtimesShow": "Dateiansicht und Laufzeiten von {{name}} anzeigen",
+    "runtimesCollapse": "Ansichten von {{name}} zuklappen",
+    "runtimesShow": "Ansichten von {{name}} anzeigen",
     "renameFolder": "Ordner umbenennen",
     "renameConnection": "Verbindung umbenennen",
     "ok": "OK",

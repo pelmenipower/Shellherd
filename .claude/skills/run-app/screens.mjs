@@ -1,5 +1,5 @@
 // Scenario script: takes the component screenshots (SFTP, containers, Kubernetes, settings, AI assistant, lock screen, secondary-window lock, login commands, welcome tab, import sources, update hint) through the running driver.
-// Usage: node .claude/skills/run-app/screens.mjs [sftp|containers|kubernetes|kube-forward|kube-logs|container-logs|kube-ai|kube-links|kube-direct|settings|assistant|masking|lock|lock-secondary|login-commands|welcome|auth-prompt|jump-form|forwards|file-drop|files-entry|container-shell-tab|terminal-search|terminal-link|terminal-link-osc8|settings-terminal|tab-activity|broadcast|import|update|recent|theme-light|vault-path|host-keys|hello …] [--readme]   (no argument = all)
+// Usage: node .claude/skills/run-app/screens.mjs [sftp|containers|kubernetes|kube-forward|kube-logs|container-logs|kube-ai|kube-links|kube-direct|settings|assistant|masking|lock|lock-secondary|login-commands|welcome|auth-prompt|jump-form|forwards|file-drop|files-entry|container-shell-tab|terminal-search|terminal-link|terminal-link-osc8|settings-terminal|files-cwd|views|tab-activity|broadcast|import|update|recent|theme-light|vault-path|host-keys|hello …] [--readme]   (no argument = all)
 // --readme copies sftp, containers, kubernetes, settings and assistant to docs/images/screenshot-<name>.png
 // Needs the driver, the test server (`npm run drive:sshd`) and the unlocked demo vault (`demo-setup.mjs`).
 import fs from 'node:fs';
@@ -41,6 +41,11 @@ async function waitFor(step, expression, { timeout = 20000, every = 250 } = {}) 
     if (await call('eval', `return !!(${expression})`)) return;
     if (Date.now() >= end) throw new Error(`${step} (Timeout nach ${timeout / 1000} s)`);
   }
+}
+// The settings dialog has tabs and remembers the last one: every scene picks its own tab right after the dialog opens.
+async function settingsTab(label) {
+  await click(`dialog.settings-dialog [role="tab"]:has-text(${JSON.stringify(label)})`);
+  await waitFor(`Einstellungs-Tab ${label}`, `[...document.querySelectorAll('dialog.settings-dialog [role="tab"]')].some(t => t.textContent.trim() === ${JSON.stringify(label)} && t.getAttribute('aria-selected') === 'true')`);
 }
 const count = selector => `document.querySelectorAll(${JSON.stringify(selector)}).length`;
 // The path comes from the driver; README images never show the real local container tree.
@@ -211,7 +216,7 @@ async function expandHost(name, opened) {
     await evaluate(`${hostChevron(name)}.click()`);
     opened.push(name);
   }
-  await waitFor(`Dateiansicht-Eintrag unter ${name}`, `${filesEntryText(name)} === 'Dateiansicht (SFTP)'`);
+  await waitFor(`Dateiansicht-Eintrag unter ${name}`, `${filesEntryText(name)} === 'SFTP'`);
 }
 const collapseHosts = async opened => {
   for (const name of opened) {
@@ -831,9 +836,11 @@ const blocks = {
   async settings() {
     await click('.settings-button');
     await waitFor('Einstellungsdialog', `document.querySelector('dialog.settings-dialog[open]')`);
+    await settingsTab('Allgemein');
     await evaluate(`document.querySelector('dialog.settings-dialog').scrollTop = 0`);
     await pause(300);
     await shot('settings');
+    await settingsTab('KI-Assistent');
     await click('dialog.settings-dialog button:has-text("Anbieter verwalten")');
     await waitFor('Anbieterliste', `${count('.ai-provider-list li')} >= 1`);
     await pause(300);
@@ -875,6 +882,7 @@ const blocks = {
     const setMasking = async (on, shotName) => {
       await click('.settings-button');
       await waitFor('Einstellungsdialog', `document.querySelector('dialog.settings-dialog[open]')`);
+      await settingsTab('KI-Assistent');
       await click('dialog.settings-dialog button:has-text("Anbieter verwalten")');
       await waitFor('Anbieterliste', `${count('.ai-provider-list li')} >= 1`);
       await click('.ai-provider-list li:has-text("Demo-KI") button:has-text("Bearbeiten")');
@@ -1173,8 +1181,7 @@ const blocks = {
   async 'settings-terminal'() {
     await click('.settings-button');
     await waitFor('Einstellungsdialog', `document.querySelector('dialog.settings-dialog[open]')`);
-    await call('eval', `const section = [...document.querySelectorAll('dialog.settings-dialog .settings-section')].find(s => s.querySelector('h3')?.textContent.trim() === 'Terminal');
-  if (!section) throw new Error('Abschnitt „Terminal“ fehlt'); section.scrollIntoView({ block: 'start' });`);
+    await settingsTab('Terminal');
     await pause(300);
     await shot('settings-terminal');
     await key('Escape');
@@ -1417,6 +1424,7 @@ const blocks = {
       } else console.log('Kubernetes übersprungen: prod-k8s fehlt im Baum.');
       await click('.settings-button');
       await waitFor('Einstellungsdialog', `document.querySelector('dialog.settings-dialog[open]')`);
+      await settingsTab('Allgemein');
       await call('eval', `document.querySelector('dialog.settings-dialog select[aria-label="Farbschema der Oberfläche"]')?.scrollIntoView({ block: 'center' });`);
       await pause(300);
       await shot('light-settings');
@@ -1455,6 +1463,7 @@ const blocks = {
     }
     await click('.settings-button');
     await waitFor('Einstellungsdialog', `document.querySelector('dialog.settings-dialog[open]')`);
+    await settingsTab('Verbindungen');
     await click('dialog.settings-dialog button:has-text("Server-Schlüssel verwalten")');
     await waitFor('Server-Schlüssel-Dialog', `document.querySelector('dialog.known-hosts-dialog[open]') && ${count('.known-hosts-list li')} >= 1`);
     await pause(300);
@@ -1515,17 +1524,19 @@ const blocks = {
       // 1. Without Windows Hello: hint only.
       await fake('unavailable');
       await click('.settings-button');
+      await waitFor('Einstellungsdialog', `document.querySelector('dialog.settings-dialog[open]')`);
+      await settingsTab('Vault');
       await waitFor('Hinweis ohne Windows Hello', `document.querySelector('dialog.settings-dialog[open]')?.textContent.includes('Windows Hello ist auf diesem Gerät nicht eingerichtet')`);
       await key('Escape');
       await waitFor('Einstellungen geschlossen', `!document.querySelector('dialog.settings-dialog[open]')`);
       // 2. Enable in the settings.
       await fake('ok');
       await click('.settings-button');
+      await waitFor('Einstellungsdialog', `document.querySelector('dialog.settings-dialog[open]')`);
+      await settingsTab('Vault');
       await click('dialog.settings-dialog label:has-text("Mit Windows Hello entsperren") input');
       await waitFor('Eingeschaltet', `document.querySelector('dialog.settings-dialog [role=status]')?.textContent.includes('Windows Hello ist für diesen Vault eingeschaltet')`);
-      // Scroll to the section heading, so the shot shows "Vault" and the settings above the checkbox.
-      await call('eval', `const heading = [...document.querySelectorAll('dialog.settings-dialog .settings-section')].find(s => s.querySelector('h3')?.textContent.trim() === 'Vault')?.querySelector('h3');
-  if (!heading) throw new Error('Abschnitt „Vault“ fehlt'); heading.scrollIntoView({ block: 'start' });`);
+      // The Vault tab is selected, so the shot shows the setting without scrolling.
       await pause(300);
       await shot('hello-setting');
       await key('Escape');
@@ -1601,20 +1612,73 @@ const blocks = {
       if (await evaluate(`${tabNamed(filesTab(1))}.length !== 1 || ${tabNamed(filesTab(2))}.length !== 0`)) throw new Error('Enter hat einen neuen Dateien-Tab geöffnet statt den offenen zu fokussieren');
       // Context menu: always a further tab.
       await rclick('.vault-tree li:has(> .vault-tree-row .tree-toggle[aria-label*="von web-01"]) .container-row >> nth=0');
-      await menuItem('Dateiansicht öffnen');
+      await menuItem('SFTP öffnen');
       await waitFor('Zweiter Dateien-Tab verbunden', `${tabConnected(filesTab(2))} && ${rowsIn(filesTab(2))}`);
       await pause(300);
       await shot('files-entry');
       // Error path: the entry stays first and opens a file tab that shows the error card.
       await expandHost('legacy-app', opened);
       await waitFor('Erkennungsfehler unter legacy-app', `!!${hostItem('legacy-app')}?.querySelector('.tree-error')`);
-      if (await evaluate(`${filesEntryText('legacy-app')} !== 'Dateiansicht (SFTP)'`)) throw new Error('Der Eintrag ist bei Erkennungsfehler nicht mehr das erste li');
+      if (await evaluate(`${filesEntryText('legacy-app')} !== 'SFTP'`)) throw new Error('Der Eintrag ist bei Erkennungsfehler nicht mehr das erste li');
       await evaluate(`${filesEntryOf('legacy-app')}.querySelector('button').click()`);
       await waitFor('Fehlerkarte im Dateien-Tab', `!!${panelOf('legacy-app · Dateien')}?.querySelector('.connect-error')`);
       // Jump host: app-intern is reached over web-01.
       await expandHost('app-intern', opened);
       await evaluate(`${filesEntryOf('app-intern')}.querySelector('button').click()`);
       await waitFor('Dateien-Tab über Sprunghost', `${tabConnected('app-intern · Dateien')} && ${rowsIn('app-intern · Dateien')}`, { timeout: 30000 });
+    } finally {
+      await collapseHosts(opened);
+    }
+  },
+  // SFTP opened from a terminal starts in the terminal's folder (cd /etc/nginx; sshd.mjs remembers the cd per connection); from the tree menu with a file tab active it starts in home.
+  async 'files-cwd'() {
+    const opened = [];
+    const filesTab = n => n === 1 ? 'web-01 · Dateien' : `web-01 · Dateien (${n})`;
+    const panelOf = name => `document.getElementById(${tabNamed(name)}[0]?.getAttribute('aria-controls') ?? '')`;
+    const pathOf = name => `(${panelOf(name)}?.querySelector('.file-pane-remote nav[aria-label="Pfad"]')?.textContent ?? '')`;
+    try {
+      await click('text=web-01 >> nth=0');
+      await key('Enter');
+      await waitFor('Terminal', `document.querySelector('.xterm')`);
+      await waitFor('verbundener web-01-Tab', tabConnected('web-01'));
+      await pause(1500);
+      await click('.xterm-helper-textarea >> nth=0');
+      await call('type', 'cd /etc/nginx');
+      await key('Enter');
+      await pause(800);
+      await click('button[aria-label="Dateien dieser SSH-Verbindung in Bereich 1 öffnen"]');
+      await waitFor('Dateien-Tab im Terminal-Ordner', `${tabConnected(filesTab(1))} && ${pathOf(filesTab(1))}.includes('nginx') && !${pathOf(filesTab(1))}.includes('demo')`, { timeout: 30000 });
+      await pause(300);
+      await shot('files-cwd');
+      // The active tab is now the file tab, so the tree entry has no terminal to ask and starts in home.
+      await expandHost('web-01', opened);
+      await rclick('.vault-tree li:has(> .vault-tree-row .tree-toggle[aria-label*="von web-01"]) .container-row >> nth=0');
+      await menuItem('SFTP öffnen');
+      await waitFor('Zweiter Dateien-Tab im Home-Ordner', `${tabConnected(filesTab(2))} && ${pathOf(filesTab(2))}.includes('demo')`, { timeout: 30000 });
+    } finally {
+      await collapseHosts(opened);
+      await closeTabs();
+    }
+  },
+  // View colours: settings tab Ansichten, then the red SFTP edge on the tree sub-entry and the file tab (defaults: files red, containers blue, Kubernetes yellow).
+  async views() {
+    const opened = [];
+    await click('.settings-button');
+    await waitFor('Einstellungsdialog', `document.querySelector('dialog.settings-dialog[open]')`);
+    await settingsTab('Ansichten');
+    await waitFor('Farbfelder', `${count('dialog.settings-dialog .view-swatch')} === 35`);
+    await pause(300);
+    await shot('settings-views');
+    await key('Escape');
+    await waitFor('Einstellungen schließen', `!document.querySelector('dialog.settings-dialog[open]')`);
+    try {
+      await expandHost('web-01', opened);
+      await evaluate(`${filesEntryOf('web-01')}.querySelector('button').click()`);
+      await waitFor('Dateien-Tab verbunden', `${tabConnected('web-01 · Dateien')}`);
+      if (!await evaluate(`${filesEntryOf('web-01')}.querySelector('.container-row')?.getAttribute('data-view-color') === 'red'`)) throw new Error('Die SFTP-Zeile hat keine rote Kante');
+      if (!await evaluate(`${tabNamed('web-01 · Dateien')}[0]?.closest('.terminal-tab-item')?.getAttribute('data-view-color') === 'red'`)) throw new Error('Der Dateien-Tab hat keine rote Kante');
+      await pause(300);
+      await shot('views-edge');
     } finally {
       await collapseHosts(opened);
     }

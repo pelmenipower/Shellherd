@@ -43,6 +43,8 @@ interface FilesPanelProps {
   bindings?: AutoUploadBinding[];
   /** Persists the list; omitted in secondary windows. Resolves false when the vault was not saved. */
   onSaveAutoUpload?: (bindings: AutoUploadBinding[]) => Promise<boolean>;
+  /** Session of the terminal this tab was opened from; its working folder is the start folder, once per mount. */
+  cwdFrom?: string;
 }
 const NO_BINDINGS: AutoUploadBinding[] = [];
 
@@ -71,7 +73,7 @@ function readSnapshot(adopt?: AdoptedSession): FilesSnapshot {
 }
 
 /** WinSCP-style commander: this computer on the left, the server on the right, transfers below. */
-export function FilesPanel({ connection, tabId, visible, focused = true, style, onFocus, onStatusChange, adopt, initialStatus, bindings = NO_BINDINGS, onSaveAutoUpload }: FilesPanelProps) {
+export function FilesPanel({ connection, tabId, visible, focused = true, style, onFocus, onStatusChange, adopt, initialStatus, bindings = NO_BINDINGS, onSaveAutoUpload, cwdFrom }: FilesPanelProps) {
   const { t } = useT();
   // load() must keep a stable identity or the connection effect would reconnect on a language change.
   const tRef = useRef(t);
@@ -99,6 +101,7 @@ export function FilesPanel({ connection, tabId, visible, focused = true, style, 
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const adoptRef = useRef(adopt);
+  const cwdFromRef = useRef(cwdFrom);
   const paths = useRef<FilesSnapshot>(readSnapshot(adopt));
   const requests = useRef<Record<FileSide, number>>({ local: 0, remote: 0 });
   const sessionRef = useRef<string | null>(null);
@@ -154,11 +157,33 @@ export function FilesPanel({ connection, tabId, visible, focused = true, style, 
     };
     const connected = (): void => {
       report('connected');
-      void window.desktopApi.sftpHome({ sessionId: id! }).then(home => {
+      // The terminal's folder is looked up once per mount; reconnecting or an adopted tab starts at home.
+      const source = cwdFromRef.current;
+      cwdFromRef.current = undefined;
+      const known = paths.current.remote;
+      const request = requests.current.remote;
+      setListings(current => ({ ...current, remote: { ...current.remote, loading: true } }));
+      void Promise.allSettled([
+        window.desktopApi.sftpHome({ sessionId: id! }),
+        source && !known ? window.desktopApi.sshCwd({ sessionId: source }) : Promise.resolve(null),
+      ]).then(async ([homeResult, cwdResult]) => {
         if (disposed) return;
+        if (homeResult.status === 'rejected') {
+          setListings(current => ({ ...current, remote: { ...current.remote, loading: false, error: fail(homeResult.reason) } }));
+          return;
+        }
+        const home = homeResult.value;
         setHomes(current => ({ ...current, remote: home }));
-        void load('remote', paths.current.remote ?? home);
-      }).catch(error => { if (!disposed) setListings(current => ({ ...current, remote: { ...current.remote, error: fail(error) } })); });
+        if (requests.current.remote !== request) return;
+        if (known) { void load('remote', known); return; }
+        const cwd = cwdResult.status === 'fulfilled' ? cwdResult.value : null;
+        if (typeof cwd === 'string' && cwd !== home) {
+          const result = await load('remote', cwd, true);
+          if (typeof result === 'object' && !disposed) void load('remote', home);
+          return;
+        }
+        void load('remote', home);
+      });
     };
     const unsubscribe = window.desktopApi.onSftpEvent(event => {
       if (event.sessionId !== id || disposed) return;

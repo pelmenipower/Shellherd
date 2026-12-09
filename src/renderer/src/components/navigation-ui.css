@@ -6,6 +6,16 @@
 .vault-tree-row.is-selected { background: var(--color-bg-selected); }
 /* Production clusters get a red left edge; inset shadow keeps the row layout unchanged. */
 .vault-tree-row.vault-node-production { box-shadow: inset 3px 0 0 var(--color-danger); }
+/* Sub-entries (SFTP, runtimes) are compact; the selector must outrank .vault-tree-row. */
+.vault-tree-row.container-row { min-height: var(--control-sm); }
+.container-row .tree-node-button { padding: var(--space-2) 0; font-size: var(--fs-sm); }
+/* View colours: 3px edge by view kind (role in docs/design-system.md); never on top-level nodes. */
+.vault-tree-row.container-row[data-view-color='red'] { box-shadow: inset 3px 0 0 var(--color-view-red); }
+.vault-tree-row.container-row[data-view-color='orange'] { box-shadow: inset 3px 0 0 var(--color-view-orange); }
+.vault-tree-row.container-row[data-view-color='yellow'] { box-shadow: inset 3px 0 0 var(--color-view-yellow); }
+.vault-tree-row.container-row[data-view-color='green'] { box-shadow: inset 3px 0 0 var(--color-view-green); }
+.vault-tree-row.container-row[data-view-color='blue'] { box-shadow: inset 3px 0 0 var(--color-view-blue); }
+.vault-tree-row.container-row[data-view-color='violet'] { box-shadow: inset 3px 0 0 var(--color-view-violet); }
 .tree-toggle, .tree-row-actions button { display: grid; place-items: center; width: 26px; min-width: 26px; min-height: var(--control-sm); padding: 0; background: transparent; border: 0; }
 .tree-toggle-spacer { width: 26px; flex: 0 0 26px; }
 .tree-toggle.is-expanded svg { transform: rotate(90deg); }
