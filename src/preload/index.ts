@@ -21,6 +21,10 @@ const localeArg = process.argv.find(arg => arg.startsWith(LOCALE_ARG))?.slice(LO
 const desktopApi: DesktopApi = {
   syncLabEnabled: process.argv.includes('--shellherd-sync-lab=1'),
   syncLabAction: request => ipcRenderer.invoke(IPC_CHANNELS.syncLabAction, request),
+  syncStatus: () => ipcRenderer.invoke(IPC_CHANNELS.syncStatus),
+  syncSetBeta: enabled => ipcRenderer.invoke(IPC_CHANNELS.syncSetBeta, enabled),
+  syncUnlink: () => ipcRenderer.invoke(IPC_CHANNELS.syncUnlink),
+  onSyncStatus: listener => subscribe(IPC_CHANNELS.syncStatusChanged, listener),
   remoteLabEnabled: process.argv.includes('--shellherd-remote-lab=1'),
   remoteLabAction: request => ipcRenderer.invoke('remote-lab:action', request),
   onRemoteLabEvent: listener => subscribe('remote-lab:event', listener),

@@ -45,6 +45,7 @@ All windows now run under a Content Security Policy with deny-by-default permiss
 - **SSH terminal toolbar** – customizable command buttons and JSON-driven dynamic displays, scoped to one connection or all SSH connections. Choose insert/execute mode, optional confirmation, icons, colors and exact value mappings. [CPU/RAM examples](#cpu-and-ram-toolbar-examples).
 - **Terminal comfort** – search in the terminal with `Ctrl+Shift+F`, links opened with Ctrl+click (http and https only), tab shortcuts, a mark on background tabs with new output, input to all panes, and font, scrollback and cursor settings.
 - **Log viewer** – search container and pod logs with match count, case, whole-word and regex options, and turn auto-scroll off per log with a checkbox.
+- **Vault sync with your own server (beta)** – switch it on in the settings, then keep each vault local or sync it with a server you run with one installer command (HTTPS through Caddy). A server vault keeps a local copy and works offline; no independent security review. See the [manual](docs/manual.md).
 - **Local shells** – PowerShell and CMD on Windows; automatically detected Bash, Zsh and Fish on Linux.
 - **Import** – connections from OpenSSH (`~/.ssh/config`), PuTTY, WinSCP and mRemoteNG, shown as a preview with checkboxes before anything is saved. mRemoteNG files can be encrypted (master password prompt, folder inheritance), and passwords are imported only on an explicit opt-in, stored encrypted in the vault; for the other sources they are never imported. Key files stay where they are and only their path is stored.
 - **AI assistant** (optional) – reads the terminal, explains output and suggests the next command. Nothing reaches the terminal until you click **Type in**, and nothing runs until you press Enter. Works with OpenAI-compatible endpoints (including Ollama and LM Studio), Azure AI Foundry, Anthropic and Google Gemini.
@@ -374,7 +375,7 @@ The skill file lists every driver command and the known pitfalls. Claude Code lo
 
 Built with Electron, TypeScript, React, xterm.js, ssh2 and the Kubernetes JavaScript client. UI rules are documented in [`docs/design-system.md`](docs/design-system.md).
 
-### Selfhosted server (development)
+### Selfhosted server (beta)
 
 The optional [storage and rendezvous server](server/README.md) has a separate
 Docker Compose setup. It stores a password hash and encrypted vault versions,
@@ -383,14 +384,14 @@ explicit approval. Build and initialize it with the commands in the server guide
 `node server/smoke.mjs` demonstrates two synthetic peers; after building the image,
 `node scripts/check-server-container.mjs` checks container restart, backup/restore
 and account rotation using disposable volumes (requires Docker access).
-From 0.34.0 on, one command sets it up on a Linux host with Docker: `curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/install-server.sh | bash -s -- --local` (or `--origin https://your.host`); it pulls the signed image `ghcr.io/pelmenipower/shellherd-server`.
+One command sets it up on a Linux host with Docker: `curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/install-server.sh | bash -s -- --https your.host` (HTTPS through Caddy, from 0.36.0; `--local` and `--origin https://your.host` remain); it pulls the signed image `ghcr.io/pelmenipower/shellherd-server`. Vault sync with this server is a beta in the release app (Settings → General → Beta, off by default, no independent security review); see the [manual](docs/manual.md).
 
 A first remote-access milestone (view only) runs in unpacked development builds
 with `SHELLHERD_REMOTE_LAB=1`: after a fingerprint comparison and consent on the
 target, the screen is streamed directly over WebRTC between devices on the same
 network; the server only relays signaling. Remote input, a TURN relay, a system
 service and an independent review of the session protocol remain open. Packaged
-Shellherd releases enable neither the sync nor the remote-access development UI.
+Shellherd releases do not enable the remote-access development UI.
 
 ### Branches
 

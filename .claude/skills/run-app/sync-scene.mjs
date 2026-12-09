@@ -1,16 +1,22 @@
-// Sync-lab scene: drives two running app instances (A = first device with the demo vault, B = second device without a vault)
+// Server-sync scene: drives two running app instances (A = first device with the demo vault, B = second device without a vault)
 // against a sync server that this script starts itself (temp directory, port 0, synthetic account) and stops at the end.
 // Flow (H4, K17): A enrolls with the server password and syncs (recovery code noted); A invites, B enrolls with the enrollment
 // code and loads the vault without a code field; a third synthetic device (written with AccountStore) raises the "new device"
 // notice at A, which A acknowledges; A renews the sync key (new code); B reports "rotated" and adopts the key with the new
 // code; A removes B and B's next session is refused. No code may stay in the DOM or in either console.
+// The sync is part of every build (beta, off by default): each instance first switches it on with the checkbox in
+// Settings → General, then opens the dialog from Settings → Vault ("Mit Server synchronisieren …"; after the first
+// successful manual sync "Jetzt synchronisieren", which connects and syncs by itself).
+// This is the K13 (a) proof: the whole flow runs over HTTP loopback through the real session (ses.fetch).
 // Usage: node .claude/skills/run-app/sync-scene.mjs
-// Needs (see SKILL.md, "Sync-Szene"): two drivers started with SHELLHERD_SYNC_LAB=1 (A on 9333, B on 9336 with its own
-// SHELLHERD_RUN_DIR, no demo vault there: the import writes <B run dir>/profile/demo.term and never overwrites), and the
-// demo vault unlocked in A (`demo-setup.mjs`). No `drive:sshd` and no non-loopback interface are needed.
+// Needs (see SKILL.md, "Sync-Szene"): two drivers (A on 9333, B on 9336 with its own SHELLHERD_RUN_DIR, no demo vault
+// there: the import writes <B run dir>/profile/demo.term and never overwrites), and the demo vault unlocked in A
+// (`demo-setup.mjs`). No `drive:sshd` and no non-loopback interface are needed.
 // Env: A_RUN_DIR/A_PORT (default <tmp>/shellherd-run, 9333), B_RUN_DIR/B_PORT (default <tmp>/shellherd-run-b, 9336).
 // Synthetic data only; no real vault or profile is touched. Linux only (the server insists on a 0700 data directory).
-// Exit codes: 0 ok, 1 step failed, 2 driver unreachable, sync lab not enabled or out/ built without lab code (release build), 4 B already has a vault file.
+// Linux drivers run with --password-store=basic, where the app (rightly) reports the sync as unavailable (no secure key store).
+// The scene then replaces electron.safeStorage in the main process with a synthetic stand-in (run directory only, synthetic data).
+// Exit codes: 0 ok, 1 step failed, 2 driver unreachable or the sync not wired (syncLabEnabled false), 4 B already has a vault file.
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -31,9 +37,11 @@ const NAME_C = `Gerät C ${RUN}`;
 const REPO = path.resolve(import.meta.dirname, '../../..');
 // Expected UI texts come from the German catalog, so the scene follows text changes instead of duplicating literals.
 const de = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../../../src/shared/locales/de-DE/syncLab.json'), 'utf8'));
+const deApp = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../../../src/shared/locales/de-DE/app.json'), 'utf8'));
 const TEXT = {
-  entry: de.entry, syncNow: de.syncNow, noted: de.recoveryCodeNoted, synced: de.synced, revoke: de.revokeDevice, revoked: de.deviceRevoked, openSession: de.openSession,
-  authentication: de.errors.authentication, temporary: de.identityTemporary.split(':')[0], activeVault: de.activeVault.split(':')[0], close: 'Schließen',
+  betaLabel: deApp.settings.beta.serverSync, vaultLink: deApp.settings.vaultSync.link, loadVault: deApp.settings.beta.loadVault, vaultSyncNow: deApp.settings.vaultSync.syncNow,
+  syncNow: de.syncNow, noted: de.recoveryCodeNoted, synced: de.synced, revoke: de.revokeDevice, revoked: de.deviceRevoked, openSession: de.openSession,
+  authentication: de.errors.authentication, activeVault: de.activeVault.split(':')[0], close: 'Schließen',
   recoveryTitle: de.recoveryCodeTitle, inviteTitle: de.inviteCodeTitle, inviteDevice: de.inviteDevice, inviteDone: de.inviteCodeDone, withInvite: de.enrollWithInvite,
   importWithInvite: de.importWithInviteHint, rotateKey: de.rotateKey, rotateYes: de.rotateKeyYes, rotated: de.errors.syncRotated, acknowledge: de.acknowledgeDevice, advised: de.rotationAdvised,
 };
@@ -64,7 +72,7 @@ function instance(label, runDirKey, portKey, runDirDefault, portDefault) {
     clickButton: label_ => call('eval', `const button = [...document.querySelectorAll('${DIALOG} button')].find(b => b.textContent.trim().startsWith(${JSON.stringify(label_)}) && !b.disabled); if (!button) throw new Error('Knopf fehlt oder gesperrt: ' + ${JSON.stringify(label_)}); button.click();`),
     async waitFor(step, expression, timeout = 20000, failOnAlert = false) {
       for (const end = Date.now() + timeout; ; await pause(250)) {
-        if (await call('eval', `return !!(${expression})`)) return;
+        if (await call('eval', `return !!(await (${expression}))`)) return;
         // A dialog error ends the wait at once, with the app's own text instead of a bare timeout.
         if (failOnAlert) { const alert = await call('eval', `return document.querySelector('dialog.sync-lab-dialog .field-error[role=alert]')?.textContent?.trim() ?? ''`); if (alert) throw new Fail(`${label}: ${step}: Fehlermeldung im Dialog: ${alert}`); }
         if (Date.now() >= end) throw new Fail(`${label}: ${step} (Timeout nach ${timeout / 1000} s)`);
@@ -87,20 +95,71 @@ async function settle(side) {
   await pause(1000);
 }
 
-// Opens the sync dialog from the settings dialog (header button with a vault, footer link on the welcome screen).
-async function openDialog(side) {
+// Linux drivers run with --password-store=basic: without a secure key store the app reports the sync as unavailable.
+// A synthetic stand-in keeps the scene able to run there (main process only, run directory only).
+const KEYSTORE_STANDIN = `const s = electron.safeStorage;
+  if (!s.isEncryptionAvailable() || (process.platform === 'linux' && s.getSelectedStorageBackend() === 'basic_text')) {
+    s.isEncryptionAvailable = () => true; s.getSelectedStorageBackend = () => 'gnome_libsecret';
+    s.encryptString = value => Buffer.from('synthetic:' + value); s.decryptString = bytes => bytes.toString().slice('synthetic:'.length);
+  }
+  return true;`;
+
+async function openSettings(side) {
   await side.waitFor('Einstellungen-Zugang', `${has('.settings-button')} || ${has('footer button.link-button')}`);
   await side.call('eval', `(document.querySelector('.settings-button') ?? document.querySelector('footer button.link-button')).click()`);
-  await side.waitFor('Selfhosted-Sync-Eintrag', `[...document.querySelectorAll('dialog.settings-dialog button')].some(b => b.textContent.includes(${JSON.stringify(TEXT.entry)}))`);
-  await side.call('eval', `[...document.querySelectorAll('dialog.settings-dialog button')].find(b => b.textContent.includes(${JSON.stringify(TEXT.entry)})).click()`);
-  await side.waitFor('Sync-Dialog', has(`${DIALOG}[open]`));
+  await side.waitFor('Einstellungen', has('dialog.settings-dialog[open]'));
 }
 
-async function connect(side, url) {
+// Switches the beta on through the checkbox in Settings → General (the user path) and waits until the main process agrees.
+async function enableBeta(side) {
+  await side.call('main', KEYSTORE_STANDIN);
+  await openSettings(side);
+  const box = 'dialog.settings-dialog section.settings-beta-sync input[type=checkbox]';
+  await side.waitFor(`Beta-Checkbox „${TEXT.betaLabel}“`, has(box));
+  // Settings reloads the sync status on open, so the stand-in shows up a moment later.
+  await side.waitFor('Beta-Checkbox freigegeben (sonst Schlüsselspeicher nicht verfügbar)', `!document.querySelector(${JSON.stringify(box)}).disabled`);
+  if (!await side.evaluate(`document.querySelector(${JSON.stringify(box)}).checked`)) await side.click(box);
+  await side.waitFor('Beta im Main-Prozess an', 'window.desktopApi.syncStatus().then(s => s.beta && s.available)');
+  await side.call('key', undefined, '?k=Escape');
+  await side.waitFor('Einstellungen zu', `!${has('dialog.settings-dialog[open]')}`);
+  log(`${side.label}: Beta über die Checkbox eingeschaltet`);
+}
+
+// Opens the sync dialog from Settings → Vault. Not linked yet: "Mit Server synchronisieren …" (the URL form follows).
+// Linked: "Jetzt synchronisieren", which connects, opens the session and syncs without another click.
+// Returns 'link', 'load' or 'auto'. A side without a vault has no Vault section; its entry is "Vault vom Server laden …" in the Beta block (R-SB-12).
+async function openDialog(side) {
+  await openSettings(side);
+  const buttons = `[...document.querySelectorAll('dialog.settings-dialog button')]`;
+  const wanted = `${buttons}.find(b => [${JSON.stringify(TEXT.vaultLink)}, ${JSON.stringify(TEXT.vaultSyncNow)}, ${JSON.stringify(TEXT.loadVault)}].some(label => b.textContent.trim().startsWith(label)))`;
+  await side.waitFor('Sync-Knopf in den Einstellungen', `!!(${wanted})`);
+  const mode = await side.evaluate(`${wanted}.textContent.trim().startsWith(${JSON.stringify(TEXT.vaultSyncNow)}) ? 'auto' : ${wanted}.textContent.trim().startsWith(${JSON.stringify(TEXT.loadVault)}) ? 'load' : 'link'`);
+  await side.call('eval', `${wanted}.click()`);
+  await side.waitFor('Sync-Dialog', has(`${DIALOG}[open]`));
+  return mode;
+}
+
+// Connects with the URL form (mode 'link' or 'load'); after 'auto' the dialog connects itself and only the ready state is awaited.
+async function connect(side, url, mode = 'link') {
+  if (mode === 'auto') {
+    await side.waitFor('Dialog verbunden (automatischer Abgleich)', `${has(`${DIALOG} .sync-server-ready`)} || ${has(`${DIALOG} input[type=password]`)} || ${has(`${DIALOG} .field-error[role=alert]`)}`, 30000);
+    return;
+  }
   await side.fill(`${DIALOG} input[type=url]`, url);
   await side.click(`${DIALOG} form button[type=submit]`);
   // The URL form disappears once the server is probed; then either the enrollment form or "Sitzung öffnen" shows.
   await side.waitFor('Server verbunden (Einschreibeformular oder „Sitzung öffnen“)', `!${has(`${DIALOG} input[type=url]`)} && (${has(`${DIALOG} input[type=password]`)} || ${has(`${DIALOG} section.sync-server-form button.primary-button`)})`);
+}
+
+// Opens the dialog and gets to the vault-aware state; in mode 'link' the remembered enrollment's "Sitzung öffnen" is clicked.
+async function openSession(side, url) {
+  const mode = await openDialog(side);
+  await connect(side, url, mode);
+  if (mode !== 'auto') {
+    await side.waitFor('„Sitzung öffnen“ (Einschreibung gemerkt)', `[...document.querySelectorAll('${DIALOG} button')].some(b => b.textContent.trim() === ${JSON.stringify(TEXT.openSession)})`);
+    await side.clickButton(TEXT.openSession);
+  }
+  return mode;
 }
 
 // Fills the enrollment form (password once, per device) and waits for the signed-in view.
@@ -109,7 +168,6 @@ async function enroll(side, name, { shot } = {}) {
   await side.fill(`${DIALOG} input[autocomplete=username]`, USER);
   await side.fill(`${DIALOG} input[type=password]`, PASSWORD);
   await side.fill(`${DIALOG} input[id$="-device-name"]`, name);
-  if (!(await side.evaluate(dialogText)).includes(TEXT.temporary)) throw new Fail(`${side.label}: der Hinweis „${TEXT.temporary}“ fehlt vor der Einschreibung`);
   if (shot) shots.push(await side.shot(shot));
   await side.click(`${DIALOG} form button[type=submit]`);
   await side.waitFor('angemeldet (Bereich „Am Sync-Server angemeldet“)', has(`${DIALOG} .sync-server-ready`));
@@ -118,13 +176,6 @@ async function enroll(side, name, { shot } = {}) {
 }
 
 const hexOnly = value => value.replace(/[^0-9a-f]/gi, '').toLowerCase();
-
-// out/ from `npm run dist*` (SHELLHERD_RELEASE=1) has no lab chunk; the scene would only time out (K18).
-function requireLabBuild() {
-  const dir = path.join(REPO, 'out/main');
-  const files = fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }).filter(file => String(file).endsWith('.js')) : [];
-  if (!files.some(file => fs.readFileSync(path.join(dir, String(file)), 'utf8').includes('SyncLabHost'))) throw new Fail('out/ ohne Lab-Code (Release-Build). Neu bauen: npx electron-vite build', 2);
-}
 
 // A one-time code shown in a notice section (found by its title) is read as typed text, 32 hex digits in groups of four.
 async function readCode(side, title) {
@@ -142,15 +193,15 @@ async function requireNoCode(side, shown, what) {
 }
 
 async function run(url) {
-  requireLabBuild();
-  if (!await A.evaluate('window.desktopApi.syncLabEnabled')) throw new Fail('A: SHELLHERD_SYNC_LAB=1 fehlt im Treiber (syncLabEnabled ist false)', 2);
-  if (!await B.evaluate('window.desktopApi.syncLabEnabled')) throw new Fail('B: SHELLHERD_SYNC_LAB=1 fehlt im Treiber (syncLabEnabled ist false)', 2);
+  for (const side of [A, B]) if (!await side.evaluate('window.desktopApi.syncLabEnabled')) throw new Fail(`${side.label}: der Sync ist nicht verdrahtet (syncLabEnabled ist false). Neu bauen: npx electron-vite build`, 2);
   if (fs.existsSync(path.join(B.runDir, 'profile', 'demo.term'))) throw new Fail(`B: ${path.join(B.runDir, 'profile', 'demo.term')} existiert schon. Der Import überschreibt nichts; B mit leerem SHELLHERD_RUN_DIR neu starten.`, 4);
 
   // The sync state of a previous run belongs to that run's server (other serverId); the demo vault itself stays.
   for (const name of ['demo.term.sync-state', 'demo.term.sync-state.lock']) fs.rmSync(path.join(A.runDir, 'profile', name), { force: true });
 
-  // 1. A: enroll with the server password; the first sync of an empty account creates the recovery code.
+  // 0. Beta on at both devices (checkbox). 1. A: enroll with the server password; the first sync of an empty account creates the recovery code.
+  await enableBeta(A);
+  await enableBeta(B);
   await openDialog(A);
   await connect(A, url);
   await enroll(A, NAME_A, { shot: 'sync-enroll' });
@@ -167,10 +218,7 @@ async function run(url) {
   // dialog closes. Reopen it and continue with the remembered enrollment.
   await A.waitFor('Synchronisiert-Meldung oder geschlossener Dialog bei A', `${dialogText}.includes(${JSON.stringify(TEXT.synced)}) || !${has(`${DIALOG}[open]`)}`, 20000, true);
   if (!await A.evaluate(has(`${DIALOG}[open]`))) {
-    await openDialog(A);
-    await connect(A, url);
-    await A.waitFor('„Sitzung öffnen“ bei A (Einschreibung gemerkt)', `[...document.querySelectorAll('${DIALOG} button')].some(b => b.textContent.trim() === ${JSON.stringify(TEXT.openSession)})`);
-    await A.clickButton(TEXT.openSession);
+    await openSession(A, url);
     await A.waitFor('Vault-Name bei A (offener Vault)', `${dialogText}.includes(${JSON.stringify(TEXT.activeVault)})`, 20000, true);
     log('A: Vault nach dem ersten Abgleich neu geladen, Dialog nach „notiert“ geschlossen und wieder geöffnet');
   }
@@ -187,7 +235,7 @@ async function run(url) {
   log('A: Anmeldecode erzeugt und gelesen, nach „übertragen“ nirgends mehr im DOM');
 
   // 3. B: enroll with the code, no server password; the vault loads with a new local password and without a code field.
-  await openDialog(B);
+  if (await openDialog(B) !== 'load') throw new Fail('B: ohne Vault muss der Dialog über „Vault vom Server laden …“ öffnen');
   await connect(B, url);
   await B.clickButton(TEXT.withInvite);
   await B.waitFor('Anmeldecode-Feld bei B', has(`${DIALOG} input[id$="-enroll-code"]`));
@@ -204,7 +252,8 @@ async function run(url) {
   await B.click(`${DIALOG} form button[type=submit]`);
   await B.waitFor('Vault bei B offen (Dialog zu, Verbindungsliste)', `!${has(`${DIALOG}[open]`)} && ${has('.settings-button')} && [...document.querySelectorAll('.vault-tree-row')].some(row => row.textContent.includes('web-01'))`, 60000, true);
   if (!fs.existsSync(path.join(B.runDir, 'profile', 'demo.term'))) throw new Fail('B: die Vault-Datei wurde nicht im Profil von B angelegt');
-  log('B: mit Anmeldecode angemeldet, Vault ohne Code-Feld geladen, Verbindungsliste sichtbar');
+  if (await B.evaluate("window.desktopApi.syncStatus().then(s => s.vault?.mode === 'server')") !== true) throw new Fail('B: der geladene Vault ist nicht mit dem Server verknüpft (R-SB-12)');
+  log('B: mit Anmeldecode angemeldet, Vault ohne Code-Feld geladen, Verbindungsliste sichtbar, mit dem Server verknüpft');
 
   // 4. A: a third device enrolls with the server password behind A's back; A's next sync shows the "new device" notice.
   const info = await probeSyncServer(url, { allowLoopbackHttp: true });
@@ -239,14 +288,17 @@ async function run(url) {
   log('A: Sync-Schlüssel erneuert, neuer Wiederherstellungscode gelesen und bestätigt');
 
   // 6. B: the next sync reports the new epoch; the new code opens it (the old code would not).
-  await openDialog(B);
-  await connect(B, url);
-  await B.waitFor('„Sitzung öffnen“ bei B (Einschreibung gemerkt)', `[...document.querySelectorAll('${DIALOG} button')].some(b => b.textContent.trim() === ${JSON.stringify(TEXT.openSession)})`);
-  await B.clickButton(TEXT.openSession);
+  await openSession(B, url);
   await B.waitFor('Vault-Name bei B (offener Vault)', `${dialogText}.includes(${JSON.stringify(TEXT.activeVault)})`, 20000, true);
-  await settle(B);
-  await B.clickButton(TEXT.syncNow);
-  await B.waitFor('Meldung „Sync-Schlüssel erneuert“ bei B', `document.querySelector('${DIALOG} .field-error[role=alert]')?.textContent.includes(${JSON.stringify(TEXT.rotated)})`);
+  // B is linked since the import (R-SB-12), so the dialog may already have synced on its own and show the epoch notice.
+  const rotatedShown = `!!document.querySelector('${DIALOG} .field-error[role=alert]')?.textContent.includes(${JSON.stringify(TEXT.rotated)})`;
+  const syncReady = `[...document.querySelectorAll('${DIALOG} button')].some(b => b.textContent.trim().startsWith(${JSON.stringify(TEXT.syncNow)}) && !b.disabled)`;
+  await B.waitFor('Abgleich bereit oder Meldung „Sync-Schlüssel erneuert“ bei B', `${rotatedShown} || ${syncReady}`, 30000);
+  if (!await B.evaluate(rotatedShown)) {
+    await pause(1000);
+    await B.clickButton(TEXT.syncNow);
+  }
+  await B.waitFor('Meldung „Sync-Schlüssel erneuert“ bei B', rotatedShown);
   await B.waitFor('Code-Feld bei B', has(`${DIALOG} input[id$="-code"]`));
   await B.fill(`${DIALOG} input[id$="-code"]`, recovery2);
   await B.clickButton(TEXT.syncNow);
@@ -267,10 +319,8 @@ async function run(url) {
   log('A: B entfernt, Erneuern des Schlüssels empfohlen');
   await B.clickButton(TEXT.close);
   await B.waitFor('Dialog bei B geschlossen', `!${has(`${DIALOG}[open]`)}`);
-  await openDialog(B);
-  await connect(B, url);
-  await B.waitFor('„Sitzung öffnen“ bei B (Einschreibung gemerkt)', `[...document.querySelectorAll('${DIALOG} button')].some(b => b.textContent.trim() === ${JSON.stringify(TEXT.openSession)})`);
-  await B.clickButton(TEXT.openSession);
+  // B synced manually at step 6 and is linked now, so the dialog opens with the automatic run, which ends in the refusal by itself.
+  await openSession(B, url);
   await B.waitFor('Fehler „authentication“ bei B', `document.querySelector('${DIALOG} .field-error[role=alert]')?.textContent.includes(${JSON.stringify(TEXT.authentication)})`);
   log('B: nächste Sitzung abgelehnt (authentication)');
 

@@ -279,6 +279,24 @@
     "hostKeys": {
       "manage": "Server-Schlüssel verwalten",
       "hint": "Bestätigte und importierte Server-Schlüssel ansehen, durchsuchen und entfernen; OpenSSH-known_hosts übernehmen."
+    },
+    "beta": {
+      "title": "Beta",
+      "serverSync": "Vault-Sync mit eigenem Server (Beta)",
+      "hint": "Ohne unabhängigen Sicherheitsreview. Ein Server-Vault behält immer eine lokale Kopie; ohne Server arbeitest du offline weiter. Standard ist „nur lokal“.",
+      "unavailable": "Auf diesem System fehlt ein sicherer Schlüsselspeicher; der Sync kann hier nicht genutzt werden.",
+      "loadVault": "Vault vom Server laden …",
+      "loadVaultHint": "Für ein weiteres Gerät: Gerät am Server anmelden und den Vault als neue lokale Datei laden."
+    },
+    "vaultSync": {
+      "title": "Synchronisierung",
+      "local": "Dieser Vault ist nur lokal.",
+      "link": "Mit Server synchronisieren …",
+      "server": "Server: {{url}}",
+      "syncNow": "Jetzt synchronisieren",
+      "unlink": "Nur lokal verwenden",
+      "unlinkTitle": "Nur lokal verwenden?",
+      "unlinkBody": "Der Vault bleibt als lokale Datei erhalten. Die Serverkopie und die Anmeldung dieses Geräts bleiben bestehen; andere Geräte synchronisieren weiter. Du kannst den Vault jederzeit wieder verbinden."
     }
   },
   "icons": {

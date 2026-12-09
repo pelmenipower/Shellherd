@@ -6,11 +6,13 @@ import type { RemoteIdentity, RemoteIdentityStore } from '../remote/identity';
 import { isDeviceName } from '../../shared/device-name';
 import { normalizeRecoveryCode } from '../../shared/recovery-code';
 import { VAULT_PASSWORD_MIN_LENGTH } from '../../shared/vault-password';
+import { FINGERPRINT_RE } from '../../shared/sync-lab';
 import type { SyncLabReply, SyncLabState } from '../../shared/sync-lab';
 import { normalizeSyncServerUrl } from '../../shared/sync-server-url.mjs';
 import { inviteEnrollSecret } from './vault-sync-crypto';
 import type { SyncDevice } from './vault-sync-crypto';
 import { acknowledgePin, mergeRoster } from './roster-pins';
+import type { HostTrust } from './transport-trust';
 import type { EffectiveDevice, Hints, MergeResult } from './roster-pins';
 
 const token = z.string().uuid();
@@ -27,6 +29,8 @@ export function weakEd25519(raw32: Buffer): boolean {
   return SMALL_ORDER_Y.includes(y.toString('hex'));
 }
 const RENEW_MARGIN_MS = 60_000;
+/** A certificate rejection can be confirmed for this long (K10). */
+const CERTIFICATE_PENDING_MS = 10 * 60_000;
 const statusSchema = z.object({ kind: z.enum(['status', 'close']), clientId: token }).strict();
 export interface DeviceEntry { id: string; name: string; signingKey: string; enrolledAt: number; enrolledBy: string | null; revokedAt: number | null; ephemeral: boolean }
 export interface AccountDriver {
@@ -37,7 +41,7 @@ export interface AccountDriver {
   devices(): Promise<DeviceEntry[]>; revoke(identity: RemoteIdentity, id: string): Promise<unknown>;
   list(): Promise<unknown>; get?(id: string): Promise<string>; put?(wire: string): Promise<string>; remove?(id: string): Promise<boolean>; close(): void;
 }
-export type SyncVaultRequest = { kind: 'synchronize'; recoveryCode?: string; inviteCode?: string } | { kind: 'keepLocal'; reviewed: true; revision: string }
+export type SyncVaultRequest = { kind: 'synchronize'; recoveryCode?: string; inviteCode?: string; automatic?: true } | { kind: 'keepLocal'; reviewed: true; revision: string }
   | { kind: 'importVault'; password: string; recoveryCode: string } | { kind: 'importVault'; password: string; inviteCode: string }
   | { kind: 'removeForeign'; ids: string[]; versions?: true } | { kind: 'rotateKey' } | { kind: 'createInvite'; origin: string };
 export type SyncVaultOutcome = VaultSyncResult | { removedForeign: number } | { recoveryCode: string } | { code: string; enrollSecret: string; keyboxId: string };
@@ -51,7 +55,7 @@ const isFailure = (error: unknown): error is Failure & { host: true } => !!error
 const statusOf = (error: unknown): number | undefined => error && typeof error === 'object' && 'status' in error && typeof error.status === 'number' ? error.status : undefined;
 const syncCodes = { locked: 'syncLocked', changed: 'syncChanged', history: 'syncHistory', wrongVault: 'syncWrongVault', recovery: 'syncRecovery', limit: 'syncLimit', conflict: 'syncConflict', bindings: 'syncBindings', syncKey: 'syncKey', recoveryCode: 'syncRecoveryCode', migrate: 'syncMigrate',
   rotated: 'syncRotated', rotateBlocked: 'syncRotateBlocked', rotateRaced: 'syncRotateRaced', inviteKey: 'syncInviteKey',
-  foreignKey: 'syncForeignKey', otherServer: 'syncOtherServer', platform: 'syncPlatform' } as const;
+  foreignKey: 'syncForeignKey', otherServer: 'syncOtherServer', platform: 'syncPlatform', interactive: 'syncInteractive' } as const;
 interface Connection {
   owner: number; clientId: string; controller: AbortController; info?: ServerInfo; busy?: boolean;
   account?: AccountDriver; signedIn?: SyncLabState['account']; sync?: SyncLabState['sync']; foreign?: string[]; passwordDigest?: { key: Buffer; digest: Buffer };
@@ -59,14 +63,20 @@ interface Connection {
   inviteCode?: Buffer; invitesIssued: number; ownInvited?: ReadonlySet<string>; rotationAdvised?: boolean; hints?: Hints;
   store?: RemoteIdentityStore; loaded?: Loaded; enrolled?: SyncLabState['enrolled']; enrolledElsewhere?: string; expiresAt?: number; roster?: DeviceEntry[]; devices?: SyncLabState['devices'];
 }
+/** The one certificate rejection a dialog may confirm (K10). */
+interface PendingCertificate { owner: number; clientId: string; hostname: string; fingerprint: string; validTo: number; previous?: string; at: number }
 export class SyncLabHost {
   #connection?: Connection;
+  #pendingCertificate?: PendingCertificate;
   constructor(private readonly probe?: (serverUrl: string, allowPrivateHttp: boolean, signal: AbortSignal) => Promise<ServerInfo>,
     private readonly createAccount?: (info: ServerInfo, signal: AbortSignal) => AccountDriver,
     private readonly syncVault?: (account: AccountDriver, info: ServerInfo, signal: AbortSignal, request: SyncVaultRequest, device: SyncDevice | undefined) => Promise<SyncVaultOutcome | undefined>,
     private readonly matchesVaultPassword?: (password: string) => Promise<boolean | undefined>,
-    private readonly identity?: () => RemoteIdentityStore) {}
+    private readonly identity?: () => RemoteIdentityStore,
+    private readonly trust?: HostTrust) {}
   get enabled(): boolean { return Boolean(this.probe && this.createAccount && this.identity); }
+  /** True while a dialog or run holds the connection. */
+  get active(): boolean { return this.#connection !== undefined; }
   /** Renderer-visible state of a connection; never contains keys, tokens or the recovery code. */
   #state(c: Connection): SyncLabState {
     return {
@@ -156,8 +166,11 @@ export class SyncLabHost {
     if (this.#connection) return { ok: false, code: 'stale' };
     const privateNetwork = parsed.data.privateNetwork === true;
     const connection: Connection = { owner, clientId: parsed.data.clientId, controller: new AbortController(), invitesIssued: 0 };
+    let attemptSince: number | undefined;
     this.#connection = connection;
     try {
+      // Flushes the verifier cache and open connections so a repeated attempt sees the certificate again (B4).
+      if (this.trust) { attemptSince = await this.trust.beginAttempt(); this.#live(connection); }
       const info = await this.probe(url, privateNetwork, connection.controller.signal);
       this.#live(connection);
       if (info.authentication !== 'enrolled-device' || info.deviceSessions !== true || info.invites !== true || info.objectEpochs !== true) throw failure('unavailable');
@@ -172,8 +185,29 @@ export class SyncLabHost {
     } catch (error) {
       if (this.#connection !== connection) return { ok: false, code: 'stale' };
       this.#connection = undefined;
+      if (!isFailure(error) && attemptSince !== undefined) {
+        const hostname = new URL(url).hostname.toLowerCase();
+        const rejection = this.trust?.rejectionSince(hostname, attemptSince);
+        if (rejection) {
+          const previous = this.trust?.pinned(hostname);
+          const certificate = { hostname, fingerprint: rejection.fingerprint, validTo: rejection.validTo, ...(previous ? { previous } : {}) };
+          // A run of the coordinator (negative owner) is never confirmable by a dialog.
+          this.#pendingCertificate = owner >= 0 ? { owner, clientId: parsed.data.clientId, ...certificate, at: rejection.at } : undefined;
+          return { ok: false, code: previous ? 'certificateChanged' : 'certificate', certificate };
+        }
+      }
       return { ok: false, code: isFailure(error) && error.code !== 'stale' ? error.code : 'connection' };
     }
+  }
+  /** Pins the certificate of the last rejected attempt after an explicit confirmation of the same dialog (K10). */
+  async trustCertificate(owner: number, raw: unknown): Promise<SyncLabReply> {
+    if (!this.enabled || !this.trust) return { ok: false, code: 'unavailable' };
+    const parsed = z.object({ kind: z.literal('trustCertificate'), clientId: token, fingerprint: z.string().regex(FINGERPRINT_RE), confirmed: z.literal(true) }).strict().safeParse(raw);
+    const pending = this.#pendingCertificate;
+    if (!parsed.success || !pending || pending.owner !== owner || pending.clientId !== parsed.data.clientId || pending.fingerprint !== parsed.data.fingerprint || Date.now() - pending.at > CERTIFICATE_PENDING_MS) return { ok: false, code: 'invalid' };
+    try { await this.trust.pin(pending.hostname, pending.fingerprint); } catch { return { ok: false, code: 'unavailable' }; }
+    if (this.#pendingCertificate === pending) this.#pendingCertificate = undefined;
+    return { ok: true, state: { phase: 'idle' } };
   }
   async signIn(owner: number, raw: unknown): Promise<SyncLabReply> {
     if (!this.enabled || !this.createAccount) return { ok: false, code: 'unavailable' };
@@ -320,7 +354,7 @@ export class SyncLabHost {
     this.#project(c, c.roster, merged);
     return { ok: true, state: this.#state(c) };
   }
-  async performSync(owner: number, raw: unknown): Promise<SyncLabReply> {
+  async performSync(owner: number, raw: unknown, internal?: { automatic: true }): Promise<SyncLabReply> {
     if (!this.enabled || !this.syncVault) return { ok: false, code: 'unavailable' };
     const parsed = z.discriminatedUnion('kind', [
       z.object({ kind: z.literal('synchronize'), clientId: token, recoveryCode: z.string().max(64).optional() }).strict(),
@@ -332,6 +366,9 @@ export class SyncLabHost {
     ]).safeParse(raw);
     if (!parsed.success) return { ok: false, code: 'invalid' };
     const data = parsed.data;
+    // Only the coordinator passes `internal`; the renderer request schema has no such field.
+    const automatic = internal?.automatic === true;
+    if (internal !== undefined && (!automatic || data.kind !== 'synchronize')) return { ok: false, code: 'invalid' };
     let code: string | undefined;
     if ((data.kind === 'importVault' || data.kind === 'synchronize') && data.recoveryCode !== undefined) {
       code = normalizeRecoveryCode(data.recoveryCode) ?? undefined;
@@ -363,7 +400,7 @@ export class SyncLabHost {
       } catch (error) { return this.#failed(current, error); }
       const request: SyncVaultRequest = data.kind === 'removeForeign' ? { kind: 'removeForeign', ids: current.foreign!, ...(data.versions ? { versions: true as const } : {}) }
         : data.kind === 'importVault' ? (code !== undefined ? { kind: 'importVault', password: data.password, recoveryCode: code } : { kind: 'importVault', password: data.password, inviteCode: current.inviteCode!.toString('hex') })
-        : data.kind === 'synchronize' ? (code !== undefined ? { kind: 'synchronize', recoveryCode: code } : current.inviteCode ? { kind: 'synchronize', inviteCode: current.inviteCode.toString('hex') } : { kind: 'synchronize' })
+        : data.kind === 'synchronize' ? { kind: 'synchronize', ...(code !== undefined ? { recoveryCode: code } : current.inviteCode ? { inviteCode: current.inviteCode.toString('hex') } : {}), ...(automatic ? { automatic: true as const } : {}) }
         : data.kind === 'keepLocal' ? { kind: 'keepLocal', reviewed: true, revision: data.revision }
         : data.kind === 'invite' ? { kind: 'createInvite', origin: new URL(current.info.serverUrl).origin } : { kind: 'rotateKey' };
       const result = await this.syncVault(current.account, current.info, current.controller.signal, request, device);
@@ -385,6 +422,8 @@ export class SyncLabHost {
         return { ok: true, state: this.#state(current), inviteCode: issued.code };
       }
       let recoveryCode: string | undefined;
+      // An automatic run never yields a code or a vault to apply; if the core did anyway, nobody would see it (B2).
+      if (automatic && result && 'status' in result && (result.recoveryCode !== undefined || result.snapshot !== undefined)) return { ok: false, code: 'syncInteractive' };
       if (data.kind === 'importVault' && result && 'snapshot' in result && result.snapshot) this.#wipe(current);
       if (result && 'removedForeign' in result) {
         // Default mode keeps unreadable versions: only an opt-in removal clears them; otherwise the rest stays foreign (m5).
@@ -429,8 +468,12 @@ export class SyncLabHost {
     }
     return current?.info && current.owner === owner && current.clientId === request.clientId ? { ok: true, state: this.#state(current) } : { ok: false, code: 'stale' };
   }
-  closeOwner(owner: number): void { if (this.#connection?.owner === owner) this.reset(); }
+  closeOwner(owner: number): void {
+    if (this.#pendingCertificate?.owner === owner) this.#pendingCertificate = undefined;
+    if (this.#connection?.owner === owner) this.reset();
+  }
   reset(): void {
+    this.#pendingCertificate = undefined;
     this.#connection?.controller.abort(); this.#connection?.account?.close(); this.#wipe(this.#connection); this.#connection = undefined;
   }
 }

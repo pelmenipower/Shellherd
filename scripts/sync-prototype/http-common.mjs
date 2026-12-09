@@ -1,8 +1,8 @@
 import { normalizeSyncServerUrl } from '../../src/shared/sync-server-url.mjs';
 const check = ok => { if (!ok) throw Error('Sync transport rejected'); };
-export async function boundedJson(url, options = {}, maxBytes = 2 * 1024 * 1024, timeoutMs = 5000) {
+export async function boundedJson(url, options = {}, maxBytes = 2 * 1024 * 1024, timeoutMs = 5000, fetchImpl = globalThis.fetch) {
   const signal = options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
-  const response = await fetch(url, { ...options, redirect: 'error', signal, credentials: 'omit' });
+  const response = await fetchImpl(String(url), { ...options, redirect: 'error', signal, credentials: 'omit' });
   let reader;
   try {
     if (!response.ok) { const error = Error('Sync request rejected'); error.status = response.status; throw error; }
@@ -13,9 +13,9 @@ export async function boundedJson(url, options = {}, maxBytes = 2 * 1024 * 1024,
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } finally { await (reader ? reader.cancel() : response.body?.cancel())?.catch(() => {}); }
 }
-export async function probeSyncServer(serverUrl, { allowLoopbackHttp = false, allowPrivateHttp = false, signal } = {}) {
+export async function probeSyncServer(serverUrl, { allowLoopbackHttp = false, allowPrivateHttp = false, signal, fetch: fetchImpl } = {}) {
   const url = normalizeSyncServerUrl(serverUrl, { loopback: allowLoopbackHttp, private: allowPrivateHttp }); check(url);
-  const info = await boundedJson(new URL('v1/info', url), { signal }, 4096);
+  const info = await boundedJson(new URL('v1/info', url), { signal }, 4096, undefined, fetchImpl);
   check(info.service === 'shellherd-sync-prototype' && info.protocol === 1 && /^[a-f0-9]{64}$/.test(info.serverId)
     && typeof info.namespace === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(info.namespace) && info.maxObjectBytes === 1048576);
   // A server that reports another origin than the one we reached is misconfigured (or someone else): its proofs would never verify.

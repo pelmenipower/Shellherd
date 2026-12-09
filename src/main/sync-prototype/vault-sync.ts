@@ -36,9 +36,11 @@ export interface VaultSyncResult {
   /** Versions held back because a revoked device wrote them after its revocation or the signature is invalid. */
   quarantined?: number;
   snapshot?: VaultSessionSnapshot;
+  /** Automatic run stopped before applying remote changes to the local vault. */
+  incoming?: true;
 }
 /** At most one of the two codes. */
-export interface SyncOptions { keepLocalRevision?: string; recoveryCode?: string; inviteCode?: string }
+export interface SyncOptions { keepLocalRevision?: string; recoveryCode?: string; inviteCode?: string; /** Automatic run: never bootstraps, never replaces a keybox, never commits the local vault (R-SB-11). */ automatic?: boolean }
 interface Author { device: string; at: number; signature: string }
 interface Version { kind: 'shellherd-sync-version-v2'; parents: string[]; portable: PortableVault; compacts?: string[]; author?: Author; /** Hash of the portable as stored (for the author signature). */ digest?: string }
 export const SYNC_RETAIN = 16; export const SYNC_COMPACT_AT = 32; export const SYNC_COMPACTS_MAX = 256;
@@ -252,8 +254,8 @@ function pull(listing: string[], wires: Map<string, string>, graph: Graph, acked
   return { received: listing.filter(id => graph.values.has(id)), skipped: foreign.length, foreign, stale: listing.filter(id => graph.compacted.has(id) && !graph.held.has(id)), quarantined: graph.held.size, unknownAuthors };
 }
 export async function synchronizeVault(sessions: VaultSessionManager, remote: VaultRemote, context: SyncContext, signal: AbortSignal, options: SyncOptions = {}): Promise<VaultSyncResult> {
-  const keepLocalRevision = options.keepLocalRevision;
-  ensure(process.platform === 'linux', 'platform');
+  const keepLocalRevision = options.keepLocalRevision; const automatic = options.automatic === true;
+  ensure(!automatic || (options.recoveryCode === undefined && options.inviteCode === undefined && options.keepLocalRevision === undefined), 'interactive');
   const secret = secretOf(options);
   const lease = await sessions.captureForSync(); let checkpoint: StateFile | undefined; let syncKey: Buffer | undefined; let graphIn: Graph | undefined;
   const check = (): void => { ensure(!signal.aborted, 'locked'); lease.assertCurrent(); };
@@ -302,6 +304,7 @@ export async function synchronizeVault(sessions: VaultSessionManager, remote: Va
         stateIn = { kind: 'shellherd-sync-state-v3', epoch, syncKey: syncKey.toString('base64'), adopts: opened.adopts, versions: [], acked: [], localHeads: [], working: local.portable, projection: local.portable };
         graphIn = new Graph(versionKey(syncKey, context, epoch), context, epoch, lease.snapshot.vault.id);
       } else {
+        ensure(!automatic, 'interactive'); // A bootstrap would create a recovery code nobody sees (B2).
         ensure(!idsOf(() => true).length, 'syncKey'); // Another device owns the account key, or versions exist without a keybox.
         syncKey = randomBytes(32); const code = generateRecoveryCode(); const keybox = sealKeybox(syncKey, code, 'recovery', 1, [], context); const id = hashWire(keybox);
         // Checkpoint first, so a crash after the upload leaves a recoverable (pending) keybox instead of an orphan.
@@ -346,6 +349,7 @@ export async function synchronizeVault(sessions: VaultSessionManager, remote: Va
     } else if (stateIn.keybox) {
       // Crash after a bootstrap or rotation upload, code never shown: replace the keybox with a fresh code.
       // The old keybox goes first and must be gone (removed or 404); a network error ends the run with the marker unchanged (R1).
+      ensure(!automatic, 'interactive'); // Before any write: the new code would be lost (B2).
       const old = stateIn.keybox; const allowed = new Set([...stateIn.acked, ...graphIn!.values.keys()]);
       if (!listing.includes(old)) { /* never uploaded or already removed */ }
       else if (remote.remove) { await remote.remove(old); check(); }
@@ -430,6 +434,8 @@ export async function synchronizeVault(sessions: VaultSessionManager, remote: Va
     if (!materialized.vault) { await settle(); return outcome('bindings', graph, materialized.needsBindings.length); }
     const next = materialized.vault; const projection = splitVaultForSync(next).portable;
     let snapshot = recoveredSnapshot;
+    // Automatic runs never write the local file (B1/R-SB-11): stop as a crash before the commit would; the next manual run applies it.
+    if (automatic && !samePortable(next, lease.snapshot.vault)) return { ...outcome('synced', graph, 0, false, materialized.needsApproval.length), incoming: true };
     if (!samePortable(next, lease.snapshot.vault)) {
       state.pending = { before: documentHash(lease.snapshot.vault), after: documentHash(next), localHeads: targetHeads, working: target, projection };
       await persist(); check(); snapshot = await lease.commit(next, check); check();
@@ -508,7 +514,6 @@ function newestVaultId(wires: Map<string, string>, syncKey: Buffer, context: Syn
 export async function importSyncedVault(sessions: VaultSessionManager, remote: VaultRemote, context: SyncContext, codeIn: { recoveryCode: string } | { inviteCode: string }, newPassword: string, signal: AbortSignal,
   selectPath: () => Promise<string | undefined>): Promise<VaultSyncResult | undefined> {
   const check = (): void => { ensure(!signal.aborted && !sessions.isUnlocked(), 'locked'); };
-  ensure(process.platform === 'linux', 'platform');
   const secret = secretOf(codeIn); ensure(secret !== undefined, 'recoveryCode');
   const code = normalizeRecoveryCode(secret.code); ensure(code !== null, codeFailure(secret.method));
   ensure(typeof newPassword === 'string' && newPassword.length >= VAULT_PASSWORD_MIN_LENGTH && newPassword.length <= 1024, 'wrongVault');
@@ -560,7 +565,7 @@ function checkpointKey(raw: unknown): { syncKey: Buffer; epoch: number } {
 
 /** Re-reads each candidate. Unreadable envelopes and older epochs always go; version envelopes of the current epoch that the account key cannot open only with `options.versions` (B8). Keyboxes, newer epochs and readable versions never go. Returns the number actually removed. */
 export async function removeForeignObjects(sessions: VaultSessionManager, remote: VaultRemote, context: SyncContext, candidates: string[], signal: AbortSignal, options: { versions?: boolean } = {}): Promise<number> {
-  ensure(process.platform === 'linux', 'platform'); ensure(remote.remove, 'limit');
+  ensure(remote.remove, 'limit');
   const lease = await sessions.captureForSync(); let checkpoint: StateFile | undefined; let syncKey: Buffer | undefined; let key: Buffer | undefined;
   const check = (): void => { ensure(!signal.aborted, 'locked'); lease.assertCurrent(); };
   try {
@@ -597,7 +602,7 @@ const sortedIds = (ids: Iterable<string>): string[] => [...new Set(ids)].sort();
  * a version of the old epoch this device never saw blocks the rotation or rolls it back (B1).
  */
 export async function rotateSyncKey(sessions: VaultSessionManager, remote: VaultRemote, context: SyncContext, signal: AbortSignal): Promise<{ recoveryCode: string }> {
-  ensure(process.platform === 'linux', 'platform'); ensure(remote.remove, 'limit');
+  ensure(remote.remove, 'limit');
   const lease = await sessions.captureForSync(); let checkpoint: StateFile | undefined; let syncKey: Buffer | undefined; let nextKey: Buffer | undefined; let oldGraph: Graph | undefined; let nextGraph: Graph | undefined;
   const check = (): void => { ensure(!signal.aborted, 'locked'); lease.assertCurrent(); };
   try {
@@ -665,7 +670,6 @@ export async function rotateSyncKey(sessions: VaultSessionManager, remote: Vault
 
 /** Seals an enrollment keybox (current epoch) under a fresh code. The checkpoint records it first so cleanup survives a crash (B7); returns the code once. */
 export async function createInvite(sessions: VaultSessionManager, remote: VaultRemote, context: SyncContext, origin: string, signal: AbortSignal): Promise<{ code: string; enrollSecret: string; keyboxId: string }> {
-  ensure(process.platform === 'linux', 'platform');
   const lease = await sessions.captureForSync(); let checkpoint: StateFile | undefined; let syncKey: Buffer | undefined; let graph: Graph | undefined;
   const check = (): void => { ensure(!signal.aborted, 'locked'); lease.assertCurrent(); };
   try {

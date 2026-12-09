@@ -3,6 +3,9 @@ import type { TerminalCursorStyle, Vault, VaultSettings } from '../../../shared/
 import { AUTO_LOCK_LIMITS, TIMEOUT_LIMITS, effectiveTimeouts } from '../../../shared/vault/timeouts';
 import { TERMINAL_LIMITS, effectiveTerminalSettings } from '../../../shared/vault/terminal-settings';
 import { formatNumber } from '../../../shared/format';
+import type { SyncStatus } from '../../../shared/sync-status';
+import { errorText } from '../error-text';
+import { syncBadgeView } from '../sync-badge';
 import { useNativeSurfaceBlock } from '../native-surface';
 import { t, useT } from '../i18n';
 import { aiProviderSummary, parseFontFamily, parseGroupedNumber, settingsSections, withAutoLockMinutes, withConfirmBeforeClosing, withTerminal, withTimeouts, type SettingsSection } from '../settings-sections';
@@ -11,6 +14,7 @@ import { ThemeSetting } from './ThemeSetting';
 import { FileTypeSetting } from './FileTypeSetting';
 import { UpdateSetting } from './UpdateSetting';
 import { HelloSetting } from './HelloSetting';
+import { ConfirmDialog } from './ConfirmDialog';
 import '../settings-ui.css';
 
 export interface SettingsDialogProps {
@@ -26,7 +30,8 @@ export interface SettingsDialogProps {
   onClose: () => void;
   onManageAi: () => void;
   onManageHostKeys: () => void;
-  onSyncLab?: () => void;
+  /** Vault sync (beta): the shared status, its updates and the entry into the sync dialog (autoSync = connect and sync at once). */
+  sync?: { status: SyncStatus | null; onStatus: (status: SyncStatus) => void; onOpen: (autoSync: boolean) => void };
   onRemoteLab?: () => void;
   onSaveSettings: (settings: VaultSettings) => Promise<boolean>;
 }
@@ -113,7 +118,7 @@ function FontSetting({ id, value, busy, hintId, onCommit }: FontSettingProps) {
 }
 
 /** Language, colour scheme, file association, vault, terminal and AI provider entry points; every value applies immediately. */
-export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus = 'close', onClose, onManageAi, onManageHostKeys, onSaveSettings, onSyncLab, onRemoteLab }: SettingsDialogProps) {
+export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus = 'close', onClose, onManageAi, onManageHostKeys, onSaveSettings, sync, onRemoteLab }: SettingsDialogProps) {
   const { t } = useT();
   const id = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -121,6 +126,10 @@ export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus =
   const manageRef = useRef<HTMLButtonElement>(null);
   const hostKeysRef = useRef<HTMLButtonElement>(null);
   const terminal = effectiveTerminalSettings(vault?.settings);
+  const [syncFailure, setSyncFailure] = useState<string | null>(null);
+  const [confirmUnlink, setConfirmUnlink] = useState(false);
+  const syncStatus = sync?.status ?? null;
+  const syncView = syncStatus?.vault ? syncBadgeView(syncStatus.vault) : undefined;
   useNativeSurfaceBlock(true);
   useEffect(() => {
     dialogRef.current?.showModal();
@@ -138,7 +147,20 @@ export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus =
         {section === 'general' && <>
           <div className="settings-stack"><LanguageSetting /><ThemeSetting /><FileTypeSetting /></div>
           <UpdateSetting />
-          {onSyncLab && <button type="button" className="secondary-button" onClick={onSyncLab} disabled={busy}>{t('syncLab:entry')}</button>}
+          {sync && syncStatus && <section className="settings-beta-sync" aria-labelledby={`${id}-beta`}>
+            <h4 id={`${id}-beta`}>{t('app:settings.beta.title')}</h4>
+            <label className="settings-check">
+              <input type="checkbox" checked={syncStatus.beta} disabled={busy || !syncStatus.available} aria-describedby={`${id}-beta-hint`}
+                onChange={event => { setSyncFailure(null); window.desktopApi.syncSetBeta(event.target.checked).then(sync.onStatus).catch((error: unknown) => setSyncFailure(errorText(error))); }} />
+              {t('app:settings.beta.serverSync')}</label>
+            <p className="settings-hint" id={`${id}-beta-hint`}>{t('app:settings.beta.hint')}</p>
+            {!syncStatus.available && <p className="settings-hint">{t('app:settings.beta.unavailable')}</p>}
+            {syncStatus.beta && syncStatus.available && syncStatus.vault === undefined && <>
+              <p className="settings-hint">{t('app:settings.beta.loadVaultHint')}</p>
+              <button type="button" className="secondary-button" disabled={busy} onClick={() => sync.onOpen(false)}>{t('app:settings.beta.loadVault')}</button>
+            </>}
+            {syncFailure && <p className="field-error" role="alert">{syncFailure}</p>}
+          </section>}
           {onRemoteLab && <button type="button" className="secondary-button" onClick={onRemoteLab} disabled={busy}>{t('remoteLab:entry')}</button>}
           {!vault && <p className="settings-hint">{t('app:settings.locked')}</p>}
         </>}
@@ -155,6 +177,24 @@ export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus =
           </div>
           <p className="settings-hint" id={`${id}-autolock-hint`}>{t('app:settings.autoLock.hint')}</p>
           {vaultPath && <HelloSetting filePath={vaultPath} busy={busy} />}
+          {sync && syncStatus?.beta && syncStatus.available && syncStatus.vault !== undefined && <section className="settings-vault-sync" aria-labelledby={`${id}-vault-sync`}>
+            <h4 id={`${id}-vault-sync`}>{t('app:settings.vaultSync.title')}</h4>
+            {syncStatus.vault?.mode === 'server' ? <>
+              <p className="settings-summary">{t('app:settings.vaultSync.server', { url: syncStatus.vault.serverUrl })}</p>
+              {syncView && <p className="settings-hint">{t(syncView.textKey)}</p>}
+              <div className="settings-vault-sync-actions">
+                <button type="button" className="secondary-button" disabled={busy} onClick={() => sync.onOpen(true)}>{t('app:settings.vaultSync.syncNow')}</button>
+                <button type="button" className="secondary-button" disabled={busy} onClick={() => setConfirmUnlink(true)}>{t('app:settings.vaultSync.unlink')}</button>
+              </div>
+            </> : <>
+              <p className="settings-summary">{t('app:settings.vaultSync.local')}</p>
+              <button type="button" className="secondary-button" disabled={busy} onClick={() => sync.onOpen(false)}>{t('app:settings.vaultSync.link')}</button>
+            </>}
+            {syncFailure && <p className="field-error" role="alert">{syncFailure}</p>}
+          </section>}
+          {confirmUnlink && sync && <ConfirmDialog title={t('app:settings.vaultSync.unlinkTitle')} description={t('app:settings.vaultSync.unlinkBody')} confirmLabel={t('app:settings.vaultSync.unlink')}
+            destructive={false} busy={false} onCancel={() => setConfirmUnlink(false)}
+            onConfirm={() => { setConfirmUnlink(false); setSyncFailure(null); window.desktopApi.syncUnlink().then(sync.onStatus).catch((error: unknown) => setSyncFailure(errorText(error))); }} />}
         </>}
         {section === 'connections' && vault && <>
           <div className="settings-numbers">

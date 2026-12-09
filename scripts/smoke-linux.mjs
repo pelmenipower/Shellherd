@@ -15,7 +15,7 @@ const mainDir = resolve('out/main');
 const walk = async (dir) => (await Promise.all((await readdir(dir, { withFileTypes: true })).map((e) => e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]))).flat();
 for (const file of (await walk(mainDir)).filter((f) => f.endsWith('.js'))) {
   const text = await readFile(file, 'utf8');
-  for (const marker of ['SyncLabHost', 'RemoteLabHost', 'SHELLHERD_SYNC_LAB', 'SHELLHERD_REMOTE_LAB', 'remote-media.cjs']) {
+  for (const marker of ['RemoteLabHost', 'SHELLHERD_SYNC_LAB', 'SHELLHERD_REMOTE_LAB', 'remote-media.cjs']) {
     assert.ok(!text.includes(marker), `Release bundle must not contain lab code (build with SHELLHERD_RELEASE=1): ${marker} in ${file}`);
   }
 }
@@ -35,9 +35,16 @@ try {
   assert.equal(caps.rdp, false);
   assert.equal(caps.windowsHello, false);
   assert.ok(caps.localShells.includes('bash'));
-  // Packaged builds must ignore the lab flags even when the environment requests them.
+  // The sync is bundled (beta); the remote lab must stay off even when the environment requests it.
   const labs = await window.evaluate(() => ({ sync: window.desktopApi.syncLabEnabled, remote: window.desktopApi.remoteLabEnabled }));
-  assert.deepEqual(labs, { sync: false, remote: false }, 'Lab flags must stay off in a packaged build');
+  assert.deepEqual(labs, { sync: true, remote: false }, 'Sync is bundled, the remote lab must stay off in a packaged build');
+  // B3: with the beta switch off (default), the sync IPC answers unavailable and the host is never called.
+  const beta = await window.evaluate(async () => ({
+    status: await window.desktopApi.syncStatus(),
+    action: await window.desktopApi.syncLabAction({ kind: 'status', clientId: crypto.randomUUID() }),
+  }));
+  assert.equal(beta.status.beta, false, 'Beta must default to off');
+  assert.deepEqual({ ok: beta.action.ok, code: beta.action.code }, { ok: false, code: 'unavailable' }, 'Sync IPC must refuse with the beta off');
   const sandboxed = await app.evaluate(({ BrowserWindow }) => {
     const preferences = BrowserWindow.getAllWindows()[0].webContents.getLastWebPreferences();
     return preferences.sandbox && preferences.contextIsolation && !preferences.nodeIntegration;

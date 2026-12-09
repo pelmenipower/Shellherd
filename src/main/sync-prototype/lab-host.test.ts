@@ -5,6 +5,7 @@ import { SyncLabHost, weakEd25519 } from './lab-host';
 import type { AccountDriver, DeviceEntry } from './lab-host';
 import { generateRemoteIdentity } from '../remote/identity';
 import type { RemoteIdentity, RemoteIdentityStore } from '../remote/identity';
+import type { HostTrust } from './transport-trust';
 const clientId = '123e4567-e89b-42d3-a456-426614174000';
 const otherId = '123e4567-e89b-42d3-a456-426614174001';
 const serverId = 'a'.repeat(64);
@@ -36,11 +37,11 @@ const accountOf = (identity: RemoteIdentity, over: Partial<Record<keyof AccountD
 const enrolledOf = (over: Record<string, unknown> = {}) => ({ serverId, namespace: 'space', serverUrl: `${url}/`, username: 'alice', name: 'Laptop', enrolledAt: 1, ...over });
 const sync = { status: 'synced' as const, versions: 1, conflicts: 0, canKeepLocal: false, approvals: 0 };
 /** Host with injected fakes; `connected` runs connect and (optionally) sign-in. */
-const harness = (opts: { enrollment?: unknown; persistent?: boolean; account?: Partial<Record<keyof AccountDriver, unknown>>; syncVault?: (...a: any[]) => Promise<any>; matches?: (p: string) => Promise<boolean | undefined>; info?: (u: string) => Promise<any> } = {}) => {
+const harness = (opts: { enrollment?: unknown; persistent?: boolean; account?: Partial<Record<keyof AccountDriver, unknown>>; syncVault?: (...a: any[]) => Promise<any>; matches?: (p: string) => Promise<boolean | undefined>; info?: (u: string) => Promise<any>; trust?: HostTrust } = {}) => {
   const ids = storeOf(undefined, opts.enrollment, opts.persistent);
   const account = accountOf(ids.identity, opts.account);
   const createAccount = vi.fn(() => account);
-  const host = new SyncLabHost(opts.info ?? infoOf, createAccount, opts.syncVault as never, opts.matches, () => ids.asStore);
+  const host = new SyncLabHost(opts.info ?? infoOf, createAccount, opts.syncVault as never, opts.matches, () => ids.asStore, opts.trust);
   const signedIn = async () => { await host.connect(1, connectCommand); return host.signIn(1, signInCommand); };
   return { host, account, createAccount, ...ids, signedIn };
 };
@@ -803,5 +804,153 @@ describe('H4 key epochs: enrollment code, roster pins, rotation', () => {
     h.account.devices.mockResolvedValue([entryOf(h.identity), entryOf(other, { name: 'Phone', revokedAt: 50 })]);
     const listed = await h.host.devices(1, { kind: 'listDevices', clientId }) as any;
     expect(listed.state.devices.find((d: any) => d.id === other.id).revokedAt).toBe(5);
+  });
+});
+
+describe('certificate trust and automatic runs', () => {
+  const FP = Array.from({ length: 32 }, () => 'AB').join(':');
+  const OLD = Array.from({ length: 32 }, () => 'CD').join(':');
+  const tlsFailure = async () => { throw new Error('tls'); };
+  const trustOf = (over: Partial<HostTrust> = {}) => ({ ...base(), ...over } as ReturnType<typeof base>);
+  const base = () => ({
+    beginAttempt: vi.fn(async () => 100), rejectionSince: vi.fn((): { hostname: string; fingerprint: string; validTo: number; at: number } | undefined => ({ hostname: 'sync.example.net', fingerprint: FP, validTo: 5000, at: Date.now() })),
+    pinned: vi.fn((): string | undefined => undefined), pin: vi.fn(async (_host: string, _fingerprint: string): Promise<void> => {}),
+  });
+  const trustCommand = { kind: 'trustCertificate', clientId, fingerprint: FP, confirmed: true };
+
+  it('reports a rejected certificate after beginAttempt, with the hostname of the target URL', async () => {
+    const order: string[] = [];
+    const trust = trustOf({ beginAttempt: vi.fn(async () => { order.push('begin'); return 100; }) });
+    const h = harness({ trust, info: async () => { order.push('probe'); throw new Error('tls'); } });
+    expect(await h.host.connect(1, { ...connectCommand, serverUrl: 'https://Sync.Example.net:8443' })).toEqual({
+      ok: false, code: 'certificate', certificate: { hostname: 'sync.example.net', fingerprint: FP, validTo: 5000 } });
+    expect(order).toEqual(['begin', 'probe']);
+    expect(trust.rejectionSince).toHaveBeenCalledWith('sync.example.net', 100);
+    expect(h.host.active).toBe(false);
+  });
+
+  it('reports certificateChanged with the previous pin', async () => {
+    const h = harness({ trust: trustOf({ pinned: vi.fn(() => OLD) }), info: tlsFailure });
+    expect(await h.host.connect(1, connectCommand)).toEqual({ ok: false, code: 'certificateChanged', certificate: { hostname: 'sync.example.net', fingerprint: FP, validTo: 5000, previous: OLD } });
+  });
+
+  it('is a plain connection error without a recorded rejection', async () => {
+    const h = harness({ trust: trustOf({ rejectionSince: vi.fn(() => undefined) }), info: tlsFailure });
+    expect(await h.host.connect(1, connectCommand)).toEqual({ ok: false, code: 'connection' });
+    const bare = harness({ info: tlsFailure });
+    expect(await bare.host.connect(1, connectCommand)).toEqual({ ok: false, code: 'connection' });
+  });
+
+  it('pins after the confirmation of the same dialog and forgets the rejection', async () => {
+    const trust = trustOf(); const h = harness({ trust, info: tlsFailure });
+    await h.host.connect(1, connectCommand);
+    expect(await h.host.trustCertificate(1, trustCommand)).toEqual({ ok: true, state: { phase: 'idle' } });
+    expect(trust.pin).toHaveBeenCalledWith('sync.example.net', FP);
+    expect(await h.host.trustCertificate(1, trustCommand)).toEqual({ ok: false, code: 'invalid' });
+    expect(trust.pin).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a foreign owner, a foreign dialog, another fingerprint, a missing confirmation and no rejection', async () => {
+    const trust = trustOf(); const h = harness({ trust, info: tlsFailure });
+    expect(await h.host.trustCertificate(1, trustCommand)).toEqual({ ok: false, code: 'invalid' });
+    await h.host.connect(1, connectCommand);
+    const other = Array.from({ length: 32 }, () => 'EF').join(':');
+    const attempts: Array<[number, unknown]> = [[2, trustCommand], [1, { ...trustCommand, clientId: otherId }], [1, { ...trustCommand, fingerprint: other }], [1, { ...trustCommand, confirmed: false }],
+      [1, { kind: 'trustCertificate', clientId, fingerprint: FP }], [1, { ...trustCommand, fingerprint: 'sha256/abc' }], [1, { ...trustCommand, extra: 1 }]];
+    for (const [owner, command] of attempts) expect(await h.host.trustCertificate(owner, command)).toEqual({ ok: false, code: 'invalid' });
+    expect(trust.pin).not.toHaveBeenCalled();
+  });
+
+  it('refuses a rejection older than 10 minutes', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(1_000_000);
+    try {
+      const trust = trustOf(); const h = harness({ trust, info: tlsFailure });
+      await h.host.connect(1, connectCommand);
+      vi.setSystemTime(1_000_000 + 10 * 60_000 + 1);
+      expect(await h.host.trustCertificate(1, trustCommand)).toEqual({ ok: false, code: 'invalid' });
+      expect(trust.pin).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('never lets a dialog pin the rejection of the coordinator run', async () => {
+    const trust = trustOf(); const h = harness({ trust, info: tlsFailure });
+    expect(await h.host.connect(-1, connectCommand)).toMatchObject({ ok: false, code: 'certificate' });
+    expect(await h.host.trustCertificate(1, trustCommand)).toEqual({ ok: false, code: 'invalid' });
+    expect(await h.host.trustCertificate(-1, trustCommand)).toEqual({ ok: false, code: 'invalid' });
+    expect(trust.pin).not.toHaveBeenCalled();
+  });
+
+  it('reports unavailable when the pin cannot be stored and keeps the rejection', async () => {
+    const trust = trustOf({ pin: vi.fn(async () => { throw new Error('disk'); }) }); const h = harness({ trust, info: tlsFailure });
+    await h.host.connect(1, connectCommand);
+    expect(await h.host.trustCertificate(1, trustCommand)).toEqual({ ok: false, code: 'unavailable' });
+    trust.pin.mockResolvedValue(undefined);
+    expect(await h.host.trustCertificate(1, trustCommand)).toMatchObject({ ok: true });
+  });
+
+  it('drops the rejection on reset and closeOwner of its owner', async () => {
+    const trust = trustOf(); const h = harness({ trust, info: tlsFailure });
+    await h.host.connect(1, connectCommand); h.host.reset();
+    expect(await h.host.trustCertificate(1, trustCommand)).toEqual({ ok: false, code: 'invalid' });
+    await h.host.connect(1, connectCommand); h.host.closeOwner(2);
+    expect(await h.host.trustCertificate(1, trustCommand)).toMatchObject({ ok: true });
+    await h.host.connect(1, connectCommand); h.host.closeOwner(1);
+    expect(await h.host.trustCertificate(1, trustCommand)).toEqual({ ok: false, code: 'invalid' });
+  });
+
+  it('keeps only the latest rejection', async () => {
+    const trust = trustOf(); const h = harness({ trust, info: tlsFailure });
+    await h.host.connect(1, connectCommand);
+    trust.rejectionSince.mockReturnValue({ hostname: 'sync.example.net', fingerprint: OLD, validTo: 1, at: Date.now() });
+    await h.host.connect(2, { ...connectCommand, clientId: otherId });
+    expect(await h.host.trustCertificate(1, trustCommand)).toEqual({ ok: false, code: 'invalid' });
+  });
+
+  it('is unavailable without a trust object', async () => {
+    const h = harness({ info: tlsFailure });
+    expect(await h.host.trustCertificate(1, trustCommand)).toEqual({ ok: false, code: 'unavailable' });
+  });
+
+  it('reports active while a connection is held', async () => {
+    const h = harness();
+    expect(h.host.active).toBe(false);
+    await h.host.connect(1, connectCommand);
+    expect(h.host.active).toBe(true);
+    h.host.reset();
+    expect(h.host.active).toBe(false);
+  });
+
+  it('passes automatic only for synchronize and only from the internal argument', async () => {
+    const syncVault = vi.fn(async (..._args: any[]) => sync);
+    const h = harness({ enrollment: enrolledOf(), syncVault });
+    await h.host.connect(1, connectCommand); await h.host.openSession(1, { kind: 'openSession', clientId });
+    expect(await h.host.performSync(1, { kind: 'synchronize', clientId, automatic: true })).toEqual({ ok: false, code: 'invalid' }); // Not a renderer field.
+    expect(await h.host.performSync(1, { kind: 'rotateKey', clientId, confirmed: true }, { automatic: true })).toEqual({ ok: false, code: 'invalid' });
+    expect(await h.host.performSync(1, { kind: 'keepLocal', clientId, reviewed: true, revision: 'a'.repeat(64) }, { automatic: true })).toEqual({ ok: false, code: 'invalid' });
+    expect(syncVault).not.toHaveBeenCalled();
+    expect(await h.host.performSync(1, { kind: 'synchronize', clientId }, { automatic: true })).toMatchObject({ ok: true });
+    expect(syncVault.mock.calls[0][3]).toEqual({ kind: 'synchronize', automatic: true });
+    await h.host.performSync(1, { kind: 'synchronize', clientId });
+    expect(syncVault.mock.calls[1][3]).toEqual({ kind: 'synchronize' });
+  });
+
+  it('maps the interactive core failure to syncInteractive', async () => {
+    const h = harness({ enrollment: enrolledOf(), syncVault: async () => { throw Object.assign(Error('sync'), { code: 'interactive' }); } });
+    await h.host.connect(1, connectCommand); await h.host.openSession(1, { kind: 'openSession', clientId });
+    expect(await h.host.performSync(1, { kind: 'synchronize', clientId }, { automatic: true })).toEqual({ ok: false, code: 'syncInteractive' });
+  });
+
+  it('never returns a recovery code or a vault to apply for an automatic run', async () => {
+    for (const extra of [{ recoveryCode: 'abcd-efgh' }, { snapshot: { filePath: '/v.term', vault: {} } }]) {
+      const h = harness({ enrollment: enrolledOf(), syncVault: async () => ({ ...sync, ...extra }) });
+      await h.host.connect(1, connectCommand); await h.host.openSession(1, { kind: 'openSession', clientId });
+      expect(await h.host.performSync(1, { kind: 'synchronize', clientId }, { automatic: true })).toEqual({ ok: false, code: 'syncInteractive' });
+    }
+  });
+
+  it('keeps the incoming marker in the state of an automatic run', async () => {
+    const h = harness({ enrollment: enrolledOf(), syncVault: async () => ({ ...sync, incoming: true as const }) });
+    await h.host.connect(1, connectCommand); await h.host.openSession(1, { kind: 'openSession', clientId });
+    expect(await h.host.performSync(1, { kind: 'synchronize', clientId }, { automatic: true })).toMatchObject({ ok: true, state: { sync: { status: 'synced', incoming: true } } });
   });
 });
