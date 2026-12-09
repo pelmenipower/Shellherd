@@ -83,6 +83,7 @@ export function registerSshIpcHandlers(knownHosts: KnownHosts, prompts: AuthProm
     const parsed = parseRequest(z.object({ sessionId: z.string().uuid(), action: z.enum(['start', 'stop', 'check']), itemId: z.string().uuid().optional() }).strict(), request);
     return manager.toolbar(requireSshSender(event), parsed.sessionId, parsed.action, parsed.itemId);
   });
+  ipcMain.handle(IPC_CHANNELS.sshCwd, (event, request: unknown) => manager.cwd(requireSshSender(event), parseRequest(SessionSchema, request).sessionId));
   ipcMain.handle(IPC_CHANNELS.sshPrepare, (event, request: unknown) => manager.prepare(requireSshSender(event), parseRequest(PrepareSchema, request)));
   ipcMain.handle(IPC_CHANNELS.sshConnect, (event, request: unknown) => manager.connect(requireSshSender(event), parseRequest(SessionSchema, request).sessionId));
   ipcMain.handle(IPC_CHANNELS.sshInput, (event, request: unknown) => {

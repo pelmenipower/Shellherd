@@ -19,6 +19,7 @@ import { AgentError } from './client-config';
 import { ContainerInputError } from '../containers/commands';
 import { MAX_SSH_SESSIONS } from '../../shared/ssh';
 import { HostKeyError } from './known-hosts';
+import { SHELL_CWD_SCRIPT } from './shell-cwd';
 import { LOCAL_CONTAINER_HOST } from '../../shared/containers';
 import { connectionFingerprint, SudoRejections } from '../containers/sudo-rejections';
 import { DEFAULT_TIMEOUTS } from '../../shared/vault/timeouts';
@@ -45,6 +46,10 @@ let autoAck: boolean;
 let sudoRejections: SudoRejections;
 /** Answer the server expects to a keyboard-interactive question; undefined disables that method. */
 let twoFactorCode: string | undefined;
+/** What the fake server answers to the cwd lookup: an output line, '' (exit 4) or 'hold' (never ends). */
+let cwdReply: string;
+let cwdOpen: boolean;
+let cwdChannels: ServerChannel[];
 const directories: string[] = [];
 
 async function waitFor(predicate: () => boolean): Promise<void> {
@@ -131,6 +136,7 @@ let openPrompts = new Set<ServerChannel>();
 let mostOpenPrompts = 0;
 
 beforeEach(async () => {
+  cwdReply = '/srv/app\n'; cwdOpen = true; cwdChannels = [];
   twoFactorCode = undefined; events = []; peers = []; shell = undefined; shells = []; execCommands = []; sudoInput = []; shellInput = []; loginSudo = 'prompt'; manualSudo = 'nopasswd'; size = undefined; autoAck = true; quietPrompt = undefined; quietCrash = undefined; openPrompts = new Set(); mostOpenPrompts = 0;
   sudoRejections = new SudoRejections();
   server = new Server({ hostKeys: [hostKey] }, peer => {
@@ -160,6 +166,11 @@ beforeEach(async () => {
         execCommands.push(info.command);
         const stream = acceptExec();
         stream.on('error', () => {});
+        if (info.command === SHELL_CWD_SCRIPT) {
+          cwdChannels.push(stream);
+          if (cwdReply !== 'hold') { stream.write(cwdReply); stream.exit(cwdReply ? 0 : 4); stream.end(); }
+          return;
+        }
         if (info.command.includes('sudo -n true')) { simulateManualSudo(stream, info.command); return; }
         if (info.command.includes(' -v && printf')) { simulateTtySudo(stream, info.command); return; }
         if (info.command.includes('missing')) { stream.stderr.write('Error response from daemon: No such container: missing\r\n'); stream.exit(1); stream.end(); return; }
@@ -182,7 +193,7 @@ beforeEach(async () => {
   manager = new SshSessionManager({ getConnection: id => {
     if (id !== connection.id) throw new Error('Unknown saved connection');
     return structuredClone(connection);
-  }, verifyHost: async () => true, spawnShell: noShell, sudoRejections, emit: (owner, event) => {
+  }, verifyHost: async () => true, toolbarAllowed: () => cwdOpen, spawnShell: noShell, sudoRejections, emit: (owner, event) => {
     events.push(event);
     if (autoAck && event.type === 'data') manager.acknowledge(owner, event.sessionId, event.sequence);
   } });
@@ -750,6 +761,11 @@ describe('Kubernetes pod terminals', () => {
     expect(opened).toHaveLength(0);
   });
 
+  it('has no cwd lookup for pod terminals', async () => {
+    const { id } = await openPod('shell');
+    await expect(kube.cwd(1, id)).rejects.toThrow(expect.objectContaining({ code: 'ssh.notConnected' }));
+  });
+
   it('passes the coded reason of a failed pod terminal and uses the generic code otherwise', async () => {
     let failure: unknown = new KubeApiError('Unauthorized: english text', 401, { code: 'kubernetes.unauthorized' });
     let last: SshEvent | undefined;
@@ -963,6 +979,73 @@ describe('local container tabs', () => {
     expect(spawned).toEqual([{ file: 'C:\\bin\\docker.exe', args: ['exec', '-it', 'web-1', 'sh', '-c', 'command -v bash >/dev/null 2>&1 && exec bash || exec sh'] }]);
     exit?.({ exitCode: 127 });
     expect(localEvents).toContainEqual(expect.objectContaining({ status: 'error', error: { code: 'ssh.noShellInContainer' } }));
+  });
+});
+
+describe('cwd lookup', () => {
+  const connected = async () => { const id = prepare(); await manager.connect(1, id); await waitFor(() => hasStatus('connected')); return id; };
+
+  it('returns the working directory of the shell over a side channel and leaves the terminal alone', async () => {
+    const id = await connected();
+    await expect(manager.cwd(1, id)).resolves.toBe('/srv/app');
+    expect(execCommands).toEqual([SHELL_CWD_SCRIPT]);
+    expect(shellInput).toEqual([]);
+    expect(output()).not.toContain('/srv/app');
+  });
+  it('rejects a foreign owner and an unknown session with ssh.notAvailable', async () => {
+    const id = await connected();
+    await expect(manager.cwd(2, id)).rejects.toThrow(expect.objectContaining({ code: 'ssh.notAvailable' }));
+    await expect(manager.cwd(1, randomUUID())).rejects.toThrow(expect.objectContaining({ code: 'ssh.notAvailable' }));
+  });
+  it('rejects a session that is not connected with ssh.notConnected', async () => {
+    await expect(manager.cwd(1, prepare())).rejects.toThrow(expect.objectContaining({ code: 'ssh.notConnected' }));
+  });
+  it('rejects a locked vault with ssh.notConnected and runs nothing', async () => {
+    const id = await connected();
+    cwdOpen = false;
+    await expect(manager.cwd(1, id)).rejects.toThrow(expect.objectContaining({ code: 'ssh.notConnected' }));
+    expect(execCommands).toEqual([]);
+  });
+  it('answers a second simultaneous lookup with null', async () => {
+    const id = await connected();
+    cwdReply = 'hold';
+    const first = manager.cwd(1, id);
+    await waitFor(() => cwdChannels.length === 1);
+    await expect(manager.cwd(1, id)).resolves.toBeNull();
+    cwdChannels[0].write('/srv/app\n'); cwdChannels[0].exit(0); cwdChannels[0].end();
+    await expect(first).resolves.toBe('/srv/app');
+    cwdReply = '/other\n';
+    await expect(manager.cwd(1, id)).resolves.toBe('/other');
+  });
+  it('cancels a running lookup when the vault locks', async () => {
+    const id = await connected();
+    cwdReply = 'hold';
+    const lookup = manager.cwd(1, id);
+    await waitFor(() => cwdChannels.length === 1);
+    cwdOpen = false; manager.stopToolbars();
+    await expect(lookup).resolves.toBeNull();
+  });
+  it('cancels a running lookup when the session ends', async () => {
+    const id = await connected();
+    cwdReply = 'hold';
+    const lookup = manager.cwd(1, id);
+    await waitFor(() => cwdChannels.length === 1);
+    manager.close(1, id);
+    await expect(lookup).resolves.toBeNull();
+  });
+  it('is null when the host does not know the directory', async () => {
+    const id = await connected();
+    cwdReply = '';
+    await expect(manager.cwd(1, id)).resolves.toBeNull();
+  });
+  it('rejects local container shells with ssh.notConnected', async () => {
+    const pty = { onData: () => ({ dispose() {} }), onExit: () => ({ dispose() {} }), write() {}, resize() {}, kill() {}, pause() {}, resume() {} };
+    const local = new SshSessionManager({ getConnection: () => { throw new Error('no vault lookups'); }, toolbarAllowed: () => true,
+      verifyHost: async () => true, locate: async command => `C:\\bin\\${command}.exe`, emit: () => {}, spawnShell: () => pty as never });
+    const id = local.prepare(1, { connectionId: LOCAL_CONTAINER_HOST, cols: 80, rows: 24, target: { item: { kind: 'container', runtime: 'docker', ref: 'web-1', name: 'web-1' }, mode: 'shell' } }).sessionId;
+    await local.connect(1, id);
+    await expect(local.cwd(1, id)).rejects.toThrow(expect.objectContaining({ code: 'ssh.notConnected' }));
+    local.closeAll();
   });
 });
 

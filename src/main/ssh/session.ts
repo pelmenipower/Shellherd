@@ -1,4 +1,5 @@
 import { remotePath } from './remote-path';
+import { shellCwd } from './shell-cwd';
 import type { RemotePathAction, RemotePathReply } from '../../shared/remote-path';
 import { ToolbarChecks } from './toolbar-checks';
 import { toolbarItems, type ToolbarConfig } from '../../shared/toolbar';
@@ -105,6 +106,8 @@ interface Session {
   toolbar?: ToolbarChecks;
   toolbarKey?: string;
   pathRequests?: Set<() => void>;
+  /** Running cwd lookup of this terminal; at most one. */
+  cwdCancel?: () => void;
   /** Cluster pod terminal (logs or shell); no SSH client, the stream comes from the cluster's session. */
   kube?: KubeTerminalTarget;
   kubeStream?: KubeStream;
@@ -708,8 +711,18 @@ export class SshSessionManager {
       cancel => { session.pathRequests!.add(cancel); return () => { session.pathRequests?.delete(cancel); }; });
   }
 
+  /** Working directory of the shell behind a plain SSH terminal; null when unknown or a lookup already runs. */
+  async cwd(ownerId: number, id: string): Promise<string | null> {
+    const session = this.owned(ownerId, id);
+    if (session.phase !== 'connected' || !session.client || session.pty || session.target || session.kube || !this.dependencies.toolbarAllowed?.()) throw new AppError('ssh.notConnected');
+    if (session.cwdCancel) return null;
+    return shellCwd(session.client,
+      () => this.active(session) && session.phase === 'connected' && (this.dependencies.toolbarAllowed?.() ?? false),
+      cancel => { session.cwdCancel = cancel; return () => { if (session.cwdCancel === cancel) session.cwdCancel = undefined; }; });
+  }
+
   stopToolbars(): void {
-    for (const session of this.sessions.values()) { for (const cancel of session.pathRequests ?? []) cancel(); session.toolbar?.stop(); session.toolbar = undefined; session.toolbarKey = undefined; }
+    for (const session of this.sessions.values()) { for (const cancel of session.pathRequests ?? []) cancel(); session.cwdCancel?.(); session.toolbar?.stop(); session.toolbar = undefined; session.toolbarKey = undefined; }
   }
 
   closeOwner(ownerId: number): void {
@@ -724,6 +737,7 @@ export class SshSessionManager {
     clearTimeout(session.timer);
     clearTimeout(session.idleTimer);
     for (const cancel of session.pathRequests ?? []) cancel();
+    session.cwdCancel?.();
     session.toolbar?.stop();
     this.clearKey(session);
     this.dropSudo(session);

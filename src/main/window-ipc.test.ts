@@ -10,6 +10,7 @@ vi.mock('./windows', () => ({ visibleBounds: vi.fn() }));
 import { TabConnectionSchema, catalog, moveSession, type TransferTab } from './window-ipc';
 import { vaultSessionManager } from './vault/ipc';
 import { DEFAULT_TERMINAL_SETTINGS } from '../shared/vault/terminal-settings';
+import { DEFAULT_VIEW_COLORS } from '../shared/vault/view-colors';
 
 const target = { webContents: { id: 2 } } as BrowserWindow;
 const connection: TransferTab['connection'] = { id: 'c1', name: 'srv', protocol: 'ssh', address: 'host' };
@@ -49,6 +50,16 @@ describe('catalog', () => {
   it('sends the vault terminal settings over the defaults', () => {
     withSettings({ confirmBeforeClosingSession: true, terminal: { ...DEFAULT_TERMINAL_SETTINGS, fontSize: 18, cursorStyle: 'bar' } });
     expect(catalog().terminal).toEqual({ ...DEFAULT_TERMINAL_SETTINGS, fontSize: 18, cursorStyle: 'bar' });
+  });
+
+  it('sends the default view colors for a vault without them', () => {
+    withSettings({ confirmBeforeClosingSession: true });
+    expect(catalog().viewColors).toEqual(DEFAULT_VIEW_COLORS);
+  });
+
+  it('sends the vault view colors over the defaults', () => {
+    withSettings({ confirmBeforeClosingSession: true, viewColors: { files: 'green', rdp: 'violet' } });
+    expect(catalog().viewColors).toEqual({ ...DEFAULT_VIEW_COLORS, files: 'green', rdp: 'violet' });
   });
 });
 
