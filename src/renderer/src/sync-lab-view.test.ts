@@ -125,4 +125,9 @@ describe('syncErrorKeys', () => {
     expect(syncErrorKeys.certificate).toBe('syncLab:errors.certificate');
     expect(syncErrorKeys.syncInteractive).toBe('syncLab:errors.syncInteractive');
   });
+  it('has a key for every multi-user code', () => {
+    for (const code of ['setupCode', 'teamLink', 'usernameTaken', 'deviceTaken', 'accountDisabled', 'admin', 'lastAdmin', 'encoded', 'certificateMismatch'] as const) {
+      expect(syncErrorKeys[code]).toBe(`syncLab:errors.${code}`);
+    }
+  });
 });

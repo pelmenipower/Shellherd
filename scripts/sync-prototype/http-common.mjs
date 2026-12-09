@@ -6,7 +6,9 @@ export async function boundedJson(url, options = {}, maxBytes = 2 * 1024 * 1024,
   let reader;
   try {
     if (!response.ok) { const error = Error('Sync request rejected'); error.status = response.status; throw error; }
-    check(/^application\/json(?:;|$)/i.test(response.headers.get('content-type') ?? '') && !response.headers.has('content-encoding'));
+    // A compressing proxy in front of the server breaks the strict byte limits; name it so the UI can say what to switch off.
+    if (response.headers.has('content-encoding')) throw Object.assign(Error('Sync transport rejected'), { code: 'encoded' });
+    check(/^application\/json(?:;|$)/i.test(response.headers.get('content-type') ?? ''));
     check(!response.headers.get('content-length') || Number(response.headers.get('content-length')) <= maxBytes);
     reader = response.body.getReader(); const chunks = []; let bytes = 0;
     while (true) { const item = await reader.read(); if (item.done) break; bytes += item.value.length; check(bytes <= maxBytes); chunks.push(item.value); }
@@ -21,5 +23,5 @@ export async function probeSyncServer(serverUrl, { allowLoopbackHttp = false, al
   // A server that reports another origin than the one we reached is misconfigured (or someone else): its proofs would never verify.
   check(info.origin === new URL(url).origin);
   // Missing H4 fields never throw here (E2); the sync host decides whether the server is usable.
-  return { serverUrl: url, serverId: info.serverId, namespace: info.namespace, enrollmentAvailable: info.deviceEnrollment === true, authentication: ['password', 'device', 'enrolled-device'].includes(info.authentication) ? info.authentication : 'device', deviceSessions: info.deviceSessions === true, rendezvous: info.rendezvous === true, rendezvousProof: info.rendezvousProof === true, rendezvousNoise: info.rendezvousNoise === true, invites: info.invites === true, objectEpochs: info.objectEpochs === true, enrollment: info.enrollment === 'invite-only' ? 'invite-only' : 'password' };
+  return { serverUrl: url, serverId: info.serverId, namespace: info.namespace, enrollmentAvailable: info.deviceEnrollment === true, authentication: ['password', 'device', 'enrolled-device'].includes(info.authentication) ? info.authentication : 'device', deviceSessions: info.deviceSessions === true, rendezvous: info.rendezvous === true, rendezvousProof: info.rendezvousProof === true, rendezvousNoise: info.rendezvousNoise === true, invites: info.invites === true, objectEpochs: info.objectEpochs === true, enrollment: info.enrollment === 'invite-only' ? 'invite-only' : 'password', users: info.users === true, setupOpen: info.setupOpen === true };
 }

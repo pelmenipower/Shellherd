@@ -62,7 +62,7 @@ describe('openSession', () => {
   it('signs the challenge and replaces an existing token', async () => {
     session(identity.id);
     const store = new AccountStore(info());
-    expect(await store.openSession(identity)).toEqual({ signedIn: true, expiresAt: 99, device: identity.id });
+    expect(await store.openSession(identity)).toEqual({ signedIn: true, expiresAt: 99, device: identity.id, namespace });
     const post = calls.find(c => c.url.pathname === '/v1/session'); const sent = JSON.parse(post.body);
     expect(sent.device).toBe(identity.id); expect(sent.nonce).toBe(nonce);
     expect(verify(null, Buffer.from(sessionProof(serverId, namespace, origin, nonce, identity.id)), identity.signingKey, Buffer.from(sent.signature, 'base64'))).toBe(true);
@@ -214,5 +214,154 @@ describe('probeSyncServer', () => {
     expect(await probe({ invites: true, objectEpochs: true, enrollment: 'invite-only' })).toMatchObject({ invites: true, objectEpochs: true, enrollment: 'invite-only' });
     expect(await probe({})).toMatchObject({ invites: false, objectEpochs: false, enrollment: 'password' });
     expect(await probe({ invites: 'yes', enrollment: 'x' })).toMatchObject({ invites: false, enrollment: 'password' });
+  });
+  it('reports users and setupOpen only for literal true', async () => {
+    expect(await probe({ users: true, setupOpen: true })).toMatchObject({ users: true, setupOpen: true });
+    expect(await probe({})).toMatchObject({ users: false, setupOpen: false });
+    expect(await probe({ users: 'yes', setupOpen: 1 })).toMatchObject({ users: false, setupOpen: false });
+  });
+});
+
+describe('encoded responses', () => {
+  it('names a content-encoding rejection with code encoded', async () => {
+    route(() => new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json', 'content-encoding': 'gzip' } }));
+    await expect(probeSyncServer(origin + '/', { allowLoopbackHttp: true })).rejects.toMatchObject({ code: 'encoded' });
+  });
+});
+
+const otherNs = 'user_ns';
+const hex32 = '5'.repeat(32);
+const created = (extra = {}) => ({ username: 'alice', namespace: otherNs, role: 'member', device: { id: identity.id, name: 'Laptop', enrolledAt: 5, ephemeral: false }, ...extra });
+const input = (extra = {}) => ({ kind: 'setup', secret: hex32, username: 'alice', password: 'p'.repeat(20), name: 'Laptop', ephemeral: false, ...extra });
+
+describe('createAccount', () => {
+  it.each(['setup', 'team'])('posts exactly the %s body keys with a verifiable enrollment and sets vault', async kind => {
+    route(() => json(created(), 201));
+    const store = new AccountStore(info()); expect(store.vault).toBe(namespace);
+    expect(await store.createAccount(identity, input({ kind }))).toEqual({ username: 'alice', namespace: otherNs, role: 'member' });
+    const sent = JSON.parse(calls[0].body);
+    expect(Object.keys(sent)).toEqual([kind, 'username', 'password', 'enrollment', 'ephemeral']);
+    expect(sent[kind]).toBe(hex32);
+    expect(calls[0].url.pathname).toBe('/v1/users'); expect(calls[0].options.method).toBe('POST');
+    const body = enrollmentBody(serverId, namespace, origin, identity.id, identity.signingPublicKey, identity.publicKey, 'Laptop');
+    expect(sent.enrollment[0]).toEqual(JSON.parse(body));
+    expect(verify(null, Buffer.from(body), identity.signingKey, Buffer.from(sent.enrollment[1], 'base64'))).toBe(true);
+    expect(store.vault).toBe(otherNs);
+  });
+  it('rejects bad input before sending', async () => {
+    route(() => json(created(), 201));
+    const store = new AccountStore(info());
+    for (const bad of [{ kind: 'x' }, { secret: 'zz' }, { secret: 'A'.repeat(32) }, { username: '.' }, { username: 'a b' }, { username: '' }, { password: 'p'.repeat(19) }, { password: 'p'.repeat(1025) }, { ephemeral: 1 }, { name: '3f9a 12c4' }]) {
+      await expect(store.createAccount(identity, input(bad))).rejects.toThrow();
+    }
+    expect(calls).toHaveLength(0);
+  });
+  it('rejects a malformed answer and keeps vault', async () => {
+    const store = new AccountStore(info());
+    for (const extra of [{ extra: 1 }, { username: 'bob' }, { namespace: 'a b' }, { role: 'root' }, { device: { id: 'd'.repeat(64), name: 'Laptop', enrolledAt: 5, ephemeral: false } }, { device: { id: identity.id, name: 'Laptop', enrolledAt: 'x', ephemeral: false } }]) {
+      route(() => json(created(extra), 201));
+      await expect(store.createAccount(identity, input())).rejects.toThrow();
+    }
+    expect(store.vault).toBe(namespace);
+  });
+  it('keeps the status of a rejection', async () => {
+    route(() => json({ error: 'request-rejected' }, 412));
+    await expect(new AccountStore(info()).createAccount(identity, input())).rejects.toMatchObject({ status: 412 });
+  });
+});
+
+describe('openSession namespace', () => {
+  const session = extra => route(call => call.url.pathname === '/v1/challenge' ? json({ nonce }) : json({ token, expiresAt: 99, device: identity.id, ...extra }));
+  it('takes namespace, username and role from the answer and uses vault for objects', async () => {
+    session({ namespace: otherNs, username: 'alice', role: 'admin' });
+    const store = new AccountStore(info());
+    expect(await store.openSession(identity)).toEqual({ signedIn: true, expiresAt: 99, device: identity.id, namespace: otherNs, username: 'alice', role: 'admin' });
+    expect(store.vault).toBe(otherNs);
+    calls.length = 0; route(() => json({ objects: [] })); await store.list();
+    expect(calls[0].url.pathname).toBe(`/v1/vaults/${otherNs}/objects`);
+    route(() => json({ id: sha(syncWire) })); await store.put(syncWire);
+    expect(calls.at(-1).url.pathname).toBe(`/v1/vaults/${otherNs}/objects`);
+    route(() => json({ id: sha(syncWire), wire: syncWire })); await store.get(sha(syncWire));
+    expect(calls.at(-1).url.pathname).toBe(`/v1/vaults/${otherNs}/objects/${sha(syncWire)}`);
+    route(() => json({ removed: true })); await store.remove('1'.repeat(64));
+    expect(calls.at(-1).url.pathname).toBe(`/v1/vaults/${otherNs}/objects/${'1'.repeat(64)}`);
+  });
+  it('falls back to the server namespace without one', async () => {
+    session({});
+    const store = new AccountStore(info());
+    expect(await store.openSession(identity)).toEqual({ signedIn: true, expiresAt: 99, device: identity.id, namespace });
+  });
+  it('rejects malformed values', async () => {
+    for (const extra of [{ namespace: 'a b' }, { namespace: 5 }, { role: 'root' }, { username: 'a b' }, { username: 5 }]) {
+      session(extra); await expect(new AccountStore(info()).openSession(identity)).rejects.toThrow();
+    }
+  });
+  it('throws when the namespace changes later', async () => {
+    session({ namespace: otherNs }); const store = new AccountStore(info()); await store.openSession(identity);
+    session({ namespace: 'other_2' }); await expect(store.openSession(identity)).rejects.toThrow();
+    session({}); await expect(store.openSession(identity)).rejects.toThrow();
+    session({ namespace: otherNs }); await expect(store.openSession(identity)).resolves.toMatchObject({ namespace: otherNs });
+  });
+  it('throws when a session differs from the namespace set by createAccount', async () => {
+    route(() => json(created(), 201)); const store = new AccountStore(info()); await store.createAccount(identity, input());
+    session({ namespace: 'other_2' }); await expect(store.openSession(identity)).rejects.toThrow();
+  });
+});
+
+describe('admin calls', () => {
+  const adminUser = (extra = {}) => ({ username: 'alice', role: 'member', createdAt: 1, createdVia: 'setup', disabledAt: null, devices: 1, objects: 2, bytes: 3, ...extra });
+  const link = (extra = {}) => ({ id: 'ab'.repeat(8), createdBy: 'alice', createdAt: 1, expiresAt: 2, maxUses: null, joined: [{ username: 'bob', at: 3 }], revokedAt: null, ...extra });
+  const open = async answer => {
+    route(call => call.url.pathname === '/v1/challenge' ? json({ nonce }) : call.url.pathname === '/v1/session' ? json({ token, expiresAt: 99, device: identity.id, namespace: otherNs }) : answer(call));
+    const store = new AccountStore(info()); await store.openSession(identity); calls.length = 0; return store;
+  };
+  const verified = (call, method, path, body) => verify(null, Buffer.from(requestProofV3(serverId, namespace, origin, method, path, nonce, identity.id, sha(body))), identity.signingKey, Buffer.from(call.options.headers['x-shellherd-signature'], 'base64'));
+  it('lists users and links with bearer auth only', async () => {
+    const store = await open(call => call.url.pathname === '/v1/admin/users' ? json({ users: [adminUser(), adminUser({ username: 'bob', createdVia: 'team:' + 'cd'.repeat(8), disabledAt: 9 })] }) : json({ links: [link()] }));
+    expect((await store.adminUsers()).map(u => u.username)).toEqual(['alice', 'bob']);
+    expect(await store.adminTeamLinks()).toEqual([link()]);
+    expect(calls[0].options.headers.authorization).toBe(`Bearer ${token}`);
+  });
+  it('rejects malformed lists', async () => {
+    for (const bad of [adminUser({ extra: 1 }), adminUser({ role: 'x' }), adminUser({ createdVia: 'other' }), adminUser({ bytes: 'x' }), adminUser({ disabledAt: 'x' })]) {
+      const store = await open(() => json({ users: [bad] })); await expect(store.adminUsers()).rejects.toThrow();
+    }
+    let store = await open(() => json({ users: [adminUser(), adminUser()] })); await expect(store.adminUsers()).rejects.toThrow();
+    for (const bad of [link({ id: 'xyz' }), link({ extra: 1 }), link({ maxUses: 0 }), link({ joined: [{ username: 'a b', at: 1 }] }), link({ revokedAt: 'x' })]) {
+      store = await open(() => json({ links: [bad] })); await expect(store.adminTeamLinks()).rejects.toThrow();
+    }
+  });
+  it('signs the user action with the body digest and server namespace', async () => {
+    const store = await open(() => json({ ok: true }));
+    expect(await store.adminUser(identity, { username: 'alice', action: 'disable' })).toEqual({ ok: true });
+    const post = calls.at(-1);
+    expect(post.url.pathname).toBe('/v1/admin/users/action'); expect(post.options.method).toBe('POST');
+    expect(post.body).toBe(JSON.stringify({ username: 'alice', action: 'disable' }));
+    expect(verified(post, 'POST', '/v1/admin/users/action', post.body)).toBe(true);
+    await expect(store.adminUser(identity, { username: 'alice', action: 'drop' })).rejects.toThrow();
+    await expect(store.adminUser(identity, { username: 'a b', action: 'remove' })).rejects.toThrow();
+  });
+  it('creates a team link', async () => {
+    const store = await open(() => json({ id: 'ab'.repeat(8), secret: hex32, expiresAt: 5 }, 201));
+    expect(await store.adminCreateTeamLink(identity, { expiresInDays: 7, maxUses: null })).toEqual({ id: 'ab'.repeat(8), secret: hex32, expiresAt: 5 });
+    const post = calls.at(-1);
+    expect(post.url.pathname).toBe('/v1/admin/team-links'); expect(post.body).toBe(JSON.stringify({ expiresInDays: 7, maxUses: null }));
+    expect(verified(post, 'POST', '/v1/admin/team-links', post.body)).toBe(true);
+    for (const bad of [{ expiresInDays: 0, maxUses: null }, { expiresInDays: 31, maxUses: null }, { expiresInDays: 1.5, maxUses: null }, { expiresInDays: 7, maxUses: 0 }, { expiresInDays: 7, maxUses: 101 }]) {
+      await expect(store.adminCreateTeamLink(identity, bad)).rejects.toThrow();
+    }
+  });
+  it('revokes a team link with an empty body digest', async () => {
+    const store = await open(() => json({ revoked: true }));
+    expect(await store.adminRevokeTeamLink(identity, 'ab'.repeat(8))).toEqual({ revoked: true });
+    const call = calls.at(-1);
+    expect(call.options.method).toBe('DELETE'); expect(call.url.pathname).toBe(`/v1/admin/team-links/${'ab'.repeat(8)}`);
+    expect(call.options.body).toBeUndefined();
+    expect(verified(call, 'DELETE', `/v1/admin/team-links/${'ab'.repeat(8)}`, '')).toBe(true);
+    await expect(store.adminRevokeTeamLink(identity, 'xyz')).rejects.toThrow();
+  });
+  it('needs a session', async () => {
+    await expect(new AccountStore(info()).adminUsers()).rejects.toThrow();
+    await expect(new AccountStore(info()).adminUser(identity, { username: 'a', action: 'enable' })).rejects.toThrow();
   });
 });
