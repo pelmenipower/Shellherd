@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<unknown>>(),
   userData: '',
   read: vi.fn(),
+  write: vi.fn(async (filePath: string) => filePath),
   showOpen: vi.fn(),
 }));
 vi.mock('electron', () => ({
@@ -23,7 +24,7 @@ vi.mock('electron', () => ({
   dialog: { showOpenDialog: mocks.showOpen, showSaveDialog: vi.fn() },
   ipcMain: { handle: (channel: string, handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<unknown>) => mocks.handlers.set(channel, handler) },
 }));
-vi.mock('./storage', () => ({ readEncryptedVaultFile: mocks.read, writeEncryptedVaultFile: vi.fn(), backupVaultFile: vi.fn(), saveVault: vi.fn() }));
+vi.mock('./storage', () => ({ readEncryptedVaultFile: mocks.read, writeEncryptedVaultFile: mocks.write, backupVaultFile: vi.fn(), saveVault: vi.fn() }));
 
 import { registerVaultIpcHandlers } from './ipc';
 
@@ -158,5 +159,34 @@ describe('Windows Hello in the IPC handlers (run-app fake)', () => {
     await invoke(IPC_CHANNELS.helloEnable);
     await invoke(IPC_CHANNELS.removeRecentVault, recentId(filePath));
     expect(await invoke(IPC_CHANNELS.helloStatus, filePath)).toEqual({ available: true, enrolled: false });
+  });
+});
+
+describe('onSaved in the IPC handlers', () => {
+  const filePath = process.platform === 'win32' ? 'C:\\saved\\v.term' : '/tmp/saved/v.term';
+  const password = 'synthetic-saved-pw';
+  const calls: string[] = [];
+  let file: EncryptedVaultFile;
+  beforeAll(async () => {
+    registerVaultIpcHandlers({ onUnlock: () => calls.push('unlock'), onVaultChange: () => calls.push('change'), onSaved: () => calls.push('saved') });
+    file = await encryptVault(exampleVault, password, { memoryKiB: 16_384, iterations: 1, parallelism: 1 });
+    expect(await invoke(IPC_CHANNELS.vaultDropFile, filePath)).toBe(filePath);
+  });
+  beforeEach(() => { calls.length = 0; mocks.read.mockResolvedValue(file); });
+
+  it('fires after a save but not on unlock, so the unlock does not start a second sync run', async () => {
+    await invoke(IPC_CHANNELS.unlockVault, { filePath, password });
+    expect(calls).toEqual(['unlock', 'change']);
+    calls.length = 0;
+    await invoke(IPC_CHANNELS.saveCurrentVault, { vault: exampleVault });
+    expect(calls).toEqual(['change', 'saved']);
+  });
+
+  it('stays silent when the save fails', async () => {
+    await invoke(IPC_CHANNELS.unlockVault, { filePath, password });
+    calls.length = 0;
+    mocks.write.mockRejectedValueOnce(Object.assign(new Error('disk'), { code: 'ENOSPC' }));
+    await expect(invoke(IPC_CHANNELS.saveCurrentVault, { vault: exampleVault })).rejects.toBeDefined();
+    expect(calls).toEqual([]);
   });
 });

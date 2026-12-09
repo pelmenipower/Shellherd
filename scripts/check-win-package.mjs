@@ -8,7 +8,8 @@ import { FuseV1Options, getCurrentFuseWire } from '@electron/fuses';
 // FuseState values of @electron/fuses (the enum is not exported at runtime).
 const FUSE_DISABLED = 0x30;
 const FUSE_ENABLED = 0x31;
-const LAB_MARKERS = ['SyncLabHost', 'RemoteLabHost', 'SHELLHERD_SYNC_LAB', 'SHELLHERD_REMOTE_LAB', 'remote-media.cjs'];
+// The sync (SyncLabHost) ships in the release bundle behind the beta switch; its old env flag must stay out (R-SB-1).
+const LAB_MARKERS = ['RemoteLabHost', 'SHELLHERD_SYNC_LAB', 'SHELLHERD_REMOTE_LAB', 'remote-media.cjs'];
 const REQUIRED_RESOURCES = ['rdp-host/Shellherd.RdpHost.exe', 'hello/Shellherd.Hello.exe', 'icon.ico', 'icon.png', 'app.asar', 'install.ps1'];
 const MEDIA_ASAR_FILES = ['/out/preload/remote-media.cjs', '/out/renderer/remote-media.html'];
 const MEDIA_OUT_FILES = ['out/preload/remote-media.cjs', 'out/renderer/remote-media.html'];

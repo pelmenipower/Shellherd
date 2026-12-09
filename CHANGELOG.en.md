@@ -4,12 +4,18 @@ All notable changes to Shellherd (called Terminus up to 0.9.0). Version numbers 
 MAJOR for incompatible changes (e.g. to the vault format), MINOR for new features, PATCH for bug fixes.
 Every version needs a section `## [x.y.z] – YYYY-MM-DD` here; the build fails otherwise.
 
-## [0.36.0] – 2026-12-09
+## [0.37.0] – 2026-12-09
 
 - New: SFTP opens in the terminal's current folder when a connected SSH terminal of the same connection is active (Linux servers only). With several panes, the terminal of the pane whose button you press counts. Without a terminal, SFTP starts in the home folder as before.
 - New: The settings are organized in tabs (General, Vault, Connections, Terminal, Views, AI assistant); the last tab you used stays selected the next time you open them.
 - New: The Views tab lets you pick a color per view type (terminal, SFTP, containers, Kubernetes, remote desktop). It shows as an edge on the tab and on the tree sub-entry; defaults: SFTP red, containers blue, Kubernetes yellow. The choice applies to the whole vault.
 - Changed: The tree is more compact. The sub-entries are named "SFTP", "Docker" and "Podman", "AI CLI" is now "AI agent", and the empty hint for containers only appears for Proxmox.
+
+## [0.36.0] – 2026-12-09
+
+- New (beta): Vault sync with your own server as a beta in the release app: switch it on in the settings, keep each vault local or sync it with a server, see the state in the header; no independent security review.
+- New: Server installer with HTTPS through Caddy (Let's Encrypt or an internal certificate with fingerprint) and a firewall guide.
+- New: Sync now also runs on Windows.
 
 ## [0.35.0] – 2026-12-08
 

@@ -178,3 +178,57 @@ describe('visibleBounds for a saved main window', () => {
     expect(visibleBounds({ x: 5000, y: 100, width: 3000, height: 1200 })).toEqual({ x: 40, y: 40, width: 1840, height: 960 });
   });
 });
+
+describe('app settings: beta and vaultSync', () => {
+  let dir: string;
+  let file: string;
+  const abs = process.platform === 'win32' ? 'C:/vaults/a.term' : '/vaults/a.term';
+  const link = { filePath: abs, vaultId: 'v1', serverUrl: 'https://sync.example.org/' };
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'shellherd-settings-')); file = join(dir, 'settings.json'); });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('reads beta.serverSync only when explicitly true', () => {
+    expect(readAppSettings(file).beta).toBeUndefined();
+    for (const value of ['true', 1, null, 'yes', undefined]) {
+      writeFileSync(file, JSON.stringify({ beta: { serverSync: value } }));
+      expect(readAppSettings(file).beta).toEqual({ serverSync: false });
+    }
+    writeFileSync(file, JSON.stringify({ beta: 'x' }));
+    expect(readAppSettings(file).beta).toBeUndefined();
+    writeFileSync(file, JSON.stringify({ beta: { serverSync: true } }));
+    expect(readAppSettings(file).beta).toEqual({ serverSync: true });
+  });
+
+  it('keeps valid links and drops broken ones', () => {
+    writeFileSync(file, JSON.stringify({ vaultSync: [
+      link,
+      { ...link, filePath: 'rel/a.term' },
+      { ...link, serverUrl: 'http://example.org/' },
+      { ...link, serverUrl: 'https://sync.example.org/path' },
+      { ...link, serverUrl: 'https://sync.example.org' },
+      { filePath: abs, serverUrl: link.serverUrl },
+      { ...link, vaultId: '' },
+      { ...link, vaultId: 'x'.repeat(201) },
+      'junk',
+      { ...link, vaultId: 'v2', serverUrl: 'http://127.0.0.1:8787/' },
+      { ...link, vaultId: 'v3', serverUrl: 'http://10.0.0.5:8787/' },
+    ] }));
+    expect(readAppSettings(file).vaultSync).toEqual([link, { ...link, vaultId: 'v2', serverUrl: 'http://127.0.0.1:8787/' }, { ...link, vaultId: 'v3', serverUrl: 'http://10.0.0.5:8787/' }]);
+  });
+
+  it('treats a non-array vaultSync as absent and caps at 8', () => {
+    writeFileSync(file, JSON.stringify({ vaultSync: { a: 1 } }));
+    expect(readAppSettings(file).vaultSync).toBeUndefined();
+    writeFileSync(file, JSON.stringify({ vaultSync: Array.from({ length: 12 }, (_, i) => ({ ...link, vaultId: `v${i}` })) }));
+    expect(readAppSettings(file).vaultSync).toHaveLength(8);
+  });
+
+  it('keeps unknown keys and the new fields on write, defaults stay unchanged', () => {
+    writeFileSync(file, JSON.stringify({ future: { a: 1 } }));
+    expect(writeAppSettings(file, { beta: { serverSync: true }, vaultSync: [link] })).toBe(true);
+    const raw = JSON.parse(readFileSync(file, 'utf8'));
+    expect(raw.future).toEqual({ a: 1 });
+    expect(readAppSettings(file)).toMatchObject({ beta: { serverSync: true }, vaultSync: [link] });
+    expect(DEFAULT_APP_SETTINGS).toEqual({ language: 'system', theme: 'dark', update: { enabled: true } });
+  });
+});

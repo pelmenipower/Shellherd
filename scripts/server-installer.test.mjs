@@ -10,6 +10,9 @@ const IDENTITY = 'https://github.com/pelmenipower/Shellherd/.github/workflows/re
 const DIGEST = `sha256:${'a'.repeat(64)}`;
 const IMAGE_LINE = (version = '9.9.9') => `ghcr.io/pelmenipower/shellherd-server:v${version}@${DIGEST}\n`;
 const sha = (data) => createHash('sha256').update(data).digest('hex');
+const CADDY_RE = /^caddy:2\.\d+\.\d+-alpine@sha256:[a-f0-9]{64}$/;
+/** Fixture for the fingerprint the server container prints; not a real certificate. */
+const FIXTURE_FP = Array.from({ length: 32 }, (_, i) => ((i * 7 + 1) % 256).toString(16).toUpperCase().padStart(2, '0')).join(':');
 
 /**
  * Isolated sandbox: stubs for curl, cosign, docker and sleep on PATH, a fixture "release" directory served by
@@ -26,11 +29,12 @@ function sandbox() {
   const stub = (name, body) => writeFileSync(join(stubs, name), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
   // curl: logs every URL; serves files from $RELEASE_DIR by basename, 22 when the file is missing.
   // The info probe answers with the origin found in the generated compose.yaml unless INFO_BODY is set.
-  stub('curl', `url=''; out=''
+  stub('curl', `url=''; out=''; all="$*"
 while (($#)); do case "$1" in -o) out=$2; shift 2;; https://*|http://*) url=$1; shift;; *) shift;; esac; done
 printf '%s\\n' "$url" >> "$LOGS/urls"
+printf '%s\\n' "$all" >> "$LOGS/curlargs"
 if [[ $url == https://api.github.com/*/releases/latest ]]; then printf '{"tag_name":"v%s"}' "$LATEST"; exit 0; fi
-if [[ $url == http://127.0.0.1:*/v1/info ]]; then
+if [[ $url == http://127.0.0.1:*/v1/info || $url == https://*/v1/info ]]; then
   if [[ -n \${INFO_BODY+x} ]]; then printf '%s' "$INFO_BODY"; exit 0; fi
   o=$(sed -n 's/^ *SHELLHERD_SERVER_ORIGIN: "\\(.*\\)"$/\\1/p' "$SRV_DIR/compose.yaml")
   printf '{"rendezvous":true,"origin":"%s"}' "$o"; exit 0
@@ -49,6 +53,11 @@ case "$*" in
   version\\ *) printf '%s\\n' "\${ENGINE-28.1.1}"; exit 0;;
   compose\\ version*) printf '%s\\n' "\${COMPOSE-2.29.0}"; exit 0;;
   image\\ inspect*) exit "\${IMAGE_EXISTS:-0}";;
+  inspect\\ --format*) printf '%s\\n' "\${HEALTH-healthy}"; exit 0;;
+  *' down '*) cp "$SRV_DIR/compose.yaml" "$LOGS/compose-at-down" 2>/dev/null; exit 0;;
+  *' ps -q server'*) printf 'cid1\\n'; exit 0;;
+  *' exec -T caddy cat '*) printf -- '-----BEGIN CERTIFICATE-----\\nFIXTURE\\n-----END CERTIFICATE-----\\n'; exit 0;;
+  *' exec -T server node -e '*) printf '%s\\n' "\${FP-${FIXTURE_FP}}"; exit 0;;
   pull\\ *) exit "\${PULL_EXIT:-0}";;
   *'init --generated'*) exit "\${INIT_EXIT:-0}";;
   *'up --no-start'*) exit "\${UP_NO_START_EXIT:-0}";;
@@ -148,12 +157,16 @@ describe.runIf(process.platform === 'linux')('Linux Docker server installer', ()
     execFileSync('bash', ['-n', installer]);
     const help = spawnSync('bash', [installer, '--help'], { encoding: 'utf8' });
     expect(help.status).toBe(0);
-    for (const word of ['--origin', '--local', '--image']) expect(help.stdout).toContain(word);
+    for (const word of ['--https', '--tls', '--email', '--origin', '--local', '--image']) expect(help.stdout).toContain(word);
   });
 
   it('never uses sudo, source, eval or exported variables', () => {
     const code = readFileSync(installer, 'utf8').split('\n').filter((line) => !line.trim().startsWith('#')).join('\n');
-    for (const pattern of [/\bsudo\b/, /\bsource\b/, /\beval\b/, /\bexport\b/, /^\s*\.\s/m]) expect(code).not.toMatch(pattern);
+    for (const pattern of [/\bsource\b/, /\beval\b/, /\bexport\b/, /^\s*\.\s/m]) expect(code).not.toMatch(pattern);
+    // The only sudo allowed is the firewall hint printed for the user; the installer never runs it.
+    const executed = code.split('\n').filter((line) => !/^\s*(say |ufw=)/.test(line)).join('\n');
+    expect(executed).not.toMatch(/\bsudo\b/);
+    expect(code.match(/\bsudo\b/g).length).toBe(code.match(/sudo ufw allow/g).length);
   });
 
   it('refuses invalid arguments before the first docker call', () => {
@@ -165,7 +178,7 @@ describe.runIf(process.platform === 'linux')('Linux Docker server installer', ()
         ['--local', '--port', '80'], ['--local', '--dir', 'relativ'], ['--local', '--dir', '/tmp/../x'],
         ['--local', '--dir', '/tmp/x/..'], ['--local', '--dir', '/tmp/a b'], ['--local', '--dir', ''],
         ['--local', '--image', 'x', '--version', '1.2.3'], ['--local', '--version', '1.2'], ['--local', '--image', 'X Y'],
-        ['--local', '--local'], ['--bogus'], [],
+        ['--local', '--local'], ['--bogus'], [], ['--local', '--tls', 'internal'], ['--local', '--email', 'a@b.example'],
       ];
       for (const args of bad) {
         const result = run(args);
@@ -174,7 +187,7 @@ describe.runIf(process.platform === 'linux')('Linux Docker server installer', ()
       }
       expect(existsSync(srv)).toBe(false);
       expect(run(['--origin', 'https://a.example', '--local']).stderr).toContain('--origin und --local können nicht kombiniert werden.');
-      expect(run([]).stderr).toContain('Beim ersten Lauf --origin oder --local angeben.');
+      expect(run([]).stderr).toContain('Beim ersten Lauf --https, --origin oder --local angeben.');
     });
   });
 
@@ -518,8 +531,10 @@ describe.runIf(process.platform === 'linux')('Linux Docker server installer', ()
           `  ${c} run --rm -T --entrypoint cat server /data/initial-password.txt`,
           'Nächste Schritte:',
           '  1. 127.0.0.1:8787 unter https://sync.example.home per HTTPS erreichbar machen, z. B. mit tailscale serve --bg 8787 oder Caddy (siehe server/README.md).',
-          '  2. In Shellherd (nur Entwicklungs-Build mit SHELLHERD_SYNC_LAB=1): Einstellungen → Selfhosted Sync einrichten (Entwicklung), Server-URL https://sync.example.home/ eingeben, Gerät anmelden. Der Abgleich läuft im Entwicklungsstand nur unter Linux.',
-          '  3. Danach die Einschreibung sperren:',
+          'Vault-Sync: Beta · ohne unabhängigen Sicherheitsreview.',
+          '  2. In Shellherd: Einstellungen → Allgemein → „Vault-Sync mit eigenem Server (Beta)“ einschalten.',
+          '  3. Vault entsperren, Einstellungen → Vault → „Mit Server synchronisieren …“, Server-URL https://sync.example.home/ eingeben, Gerät anmelden und synchronisieren. Den Wiederherstellungscode notieren.',
+          '  4. Danach die Einschreibung sperren:',
           `     ${c} stop server && ${c} run --rm -T server lock-enrollment && ${c} up -d`,
           `Update: den Installationsbefehl erneut ausführen. Logs: ${c} logs server`,
         ]) expect(lines, line).toContain(line);
@@ -535,8 +550,10 @@ describe.runIf(process.platform === 'linux')('Linux Docker server installer', ()
         for (const line of [
           `Shellherd-Server läuft: http://127.0.0.1:9200 (Ordner ${srv}, nur auf diesem Rechner)`,
           `  ${c} run --rm -T --entrypoint cat server /data/initial-password.txt`,
-          '  1. In Shellherd (nur Entwicklungs-Build mit SHELLHERD_SYNC_LAB=1): Einstellungen → Selfhosted Sync einrichten (Entwicklung), Server-URL http://127.0.0.1:9200/ eingeben (nicht localhost), Gerät anmelden. Der Abgleich läuft im Entwicklungsstand nur unter Linux.',
-          '  2. Danach die Einschreibung sperren:',
+          'Vault-Sync: Beta · ohne unabhängigen Sicherheitsreview.',
+          '  1. In Shellherd: Einstellungen → Allgemein → „Vault-Sync mit eigenem Server (Beta)“ einschalten.',
+          '  2. Vault entsperren, Einstellungen → Vault → „Mit Server synchronisieren …“, Server-URL http://127.0.0.1:9200/ eingeben (nicht localhost), Gerät anmelden und synchronisieren. Den Wiederherstellungscode notieren.',
+          '  3. Danach die Einschreibung sperren:',
           `     ${c} stop server && ${c} run --rm -T server lock-enrollment && ${c} up -d`,
         ]) expect(lines, line).toContain(line);
       });
@@ -548,6 +565,547 @@ describe.runIf(process.platform === 'linux')('Linux Docker server installer', ()
         expect(result.status).toBe(1);
         expect(result.stderr).toContain('Der Server antwortet nicht auf http://127.0.0.1:8787/v1/info.');
         expect(log('docker')).toContain('logs --tail 40 server\n');
+      });
+    });
+  });
+
+  describe('HTTPS mode with Caddy', { timeout: 60_000 }, () => {
+    const IMAGE = 'shellherd-server:local';
+    const https = (host, extra = []) => ['--https', host, '--image', IMAGE, ...extra];
+
+    it('pins the Caddy image by its multi-arch index digest, never by a bare tag', () => {
+      const code = readFileSync(installer, 'utf8');
+      const match = code.match(/^CADDY_IMAGE='([^']+)'$/m);
+      expect(match?.[1]).toMatch(CADDY_RE);
+      const [, minor] = match[1].match(/^caddy:2\.(\d+)\./);
+      expect(Number(minor)).toBeGreaterThanOrEqual(8);
+    });
+
+    it('refuses invalid hosts and combinations before the first docker call', () => {
+      withSandbox(({ run, log, srv }) => {
+        const bad = [
+          ['--https', 'Sync.Example.org'], ['--https', 'host:8443'], ['--https', '10.0.0.1/x'], ['--https', 'a.example/'],
+          ['--https', 'localhost'], ['--https', 'a.localhost'], ['--https', '127.0.0.1'], ['--https', '127.9.9.9'], ['--https', '0.0.0.0'],
+          ['--https', '1.2.3'], ['--https', '01.2.3.4'], ['--https', '256.1.1.1'], ['--https', '1.2.3.4.5'], ['--https', '-a.example'],
+          ['--https', `${'a'.repeat(64)}.example`], ['--https', `${'a'.repeat(60)}.${'b'.repeat(60)}.${'c'.repeat(60)}.${'d'.repeat(60)}.${'e'.repeat(20)}`],
+          ['--https'], ['--https', ''], ['--https', 'a.example', '--https', 'b.example'],
+          ['--https', 'a.example', '--origin', 'https://b.example'], ['--https', 'a.example', '--local'], ['--https', 'a.example', '--port', '9000'],
+          ['--https', '10.0.0.1', '--tls', 'acme'], ['--https', 'a.example', '--tls', 'bogus'],
+          ['--https', 'a.example', '--tls', 'internal', '--email', 'a@b.example'], ['--https', 'box.local', '--email', 'a@b.example'],
+          ['--https', 'a.example', '--email', 'not-an-email'], ['--https', 'a.example', '--email', 'a b@x.example'],
+        ];
+        for (const args of bad) {
+          const result = run([...args, '--image', IMAGE]);
+          expect(result.status, args.join(' ')).toBe(1);
+          expect(log('docker'), args.join(' ')).toBe('');
+        }
+        expect(existsSync(srv)).toBe(false);
+        const text = (args) => run([...args, '--image', IMAGE]).stderr;
+        expect(text(['--https', 'Host.example'])).toContain('--https braucht einen Hostnamen in Kleinbuchstaben oder eine IPv4-Adresse, ohne Port und ohne Pfad.');
+        expect(text(['--https', 'a.example', '--port', '9000'])).toContain('--https kann nicht mit --origin, --local oder --port kombiniert werden.');
+        expect(text(['--local', '--tls', 'internal'])).toContain('--tls und --email gibt es nur zusammen mit --https.');
+        expect(text(['--https', '10.0.0.1', '--tls', 'acme'])).toContain("Let's Encrypt braucht einen DNS-Namen; für eine IP-Adresse --tls internal verwenden.");
+        expect(text(['--https', 'box.local', '--email', 'a@b.example'])).toContain("--email gibt es nur mit Let's Encrypt (--tls acme).");
+        expect(text(['--https', 'a.example', '--email', 'x'])).toContain('Ungültige E-Mail-Adresse.');
+      });
+    });
+
+    it('accepts valid hosts', () => {
+      for (const host of ['sync.example.org', '192.168.1.20', 'syncbox', 'xn--bcher-kva.example', '10.0.0.1']) {
+        withSandbox(({ run }) => {
+          const result = run(https(host));
+          expect(result.status, `${host}: ${result.stderr}`).toBe(0);
+        });
+      }
+    });
+
+    it('chooses the certificate mode automatically and lets --tls override it', () => {
+      const cases = [
+        ['192.168.1.20', [], 'internal'], ['syncbox', [], 'internal'], ['box.local', [], 'internal'], ['a.lan', [], 'internal'],
+        ['a.internal', [], 'internal'], ['syncbox.home.arpa', [], 'internal'], ['sync.example.org', [], 'acme'],
+        ['sync.example.org', ['--tls', 'internal'], 'internal'], ['box.local', ['--tls', 'acme'], 'acme'],
+      ];
+      for (const [host, extra, tls] of cases) {
+        withSandbox(({ run, read }) => {
+          const result = run(https(host, extra));
+          expect(result.status, `${host}: ${result.stderr}`).toBe(0);
+          expect(read('shellherd-server.conf'), host).toContain(`MODE=https\nORIGIN=https://${host}\nPORT=8787\n`);
+          expect(read('shellherd-server.conf'), host).toContain(`TLS=${tls}\n`);
+          expect(read('Caddyfile').includes('issuer internal'), host).toBe(tls === 'internal');
+        });
+      }
+    });
+
+    /** The compose file §4.9 prescribes, written out independently of the installer. */
+    function expectedHttpsCompose({ host, tls, caddy }) {
+      return `# Generated by install-server.sh. Re-run the installer instead of editing this file.
+services:
+  server:
+    image: ${IMAGE}
+    restart: unless-stopped
+    init: true
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 512m
+    cpus: 1.0
+    environment:
+      # Public origin as clients reach it. Proofs are bound to it.
+      SHELLHERD_SERVER_ORIGIN: "https://${host}"
+      # Only the Caddy container (fixed address below) may set X-Forwarded-For.
+      SHELLHERD_SERVER_TRUSTED_PROXY: "172.31.87.2"
+    # No published port: Caddy reaches server:8787 inside the project network.
+    volumes:
+      - server-data:/data
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m,mode=1777
+    stop_grace_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+    networks:
+      default:
+        ipv4_address: 172.31.87.3
+  caddy:
+    image: ${caddy}
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 256m
+    cpus: 1.0
+    ports:
+${tls === 'acme' ? '      - "80:80"\n' : ''}      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m,mode=1777
+    stop_grace_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+    networks:
+      default:
+        ipv4_address: 172.31.87.2
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.31.87.0/24
+          gateway: 172.31.87.1
+volumes:
+  server-data:
+  caddy-data:
+  caddy-config:
+`;
+    }
+
+    function expectedCaddyfile({ host, tls, email }) {
+      const lines = ['# Generated by install-server.sh. Re-run the installer instead of editing this file.', '{', '\tadmin off', '\tskip_install_trust'];
+      if (tls === 'acme' && email) lines.push(`\temail ${email}`);
+      // Clients send no SNI for an IP address; without default_sni Caddy finds no certificate.
+      if (tls === 'internal') lines.push(`\tdefault_sni ${host}`);
+      lines.push(
+        '\tservers {', '\t\tprotocols h1 h2', '\t\ttimeouts {', '\t\t\tread_header 5s', '\t\t\tread_body 10s', '\t\t\twrite 30s', '\t\t\tidle 60s', '\t\t}', '\t}',
+        '}', '', `${host} {`,
+      );
+      if (tls === 'internal') lines.push('\ttls {', '\t\tissuer internal {', '\t\t\tlifetime 26280h', '\t\t\tsign_with_root', '\t\t}', '\t}');
+      lines.push(
+        '\trequest_body {', '\t\tmax_size 1MiB', '\t}', '\t@api path /v1/*', '\thandle @api {', '\t\treverse_proxy server:8787 {', '\t\t\ttransport http {',
+        '\t\t\t\tdial_timeout 2s', '\t\t\t\tresponse_header_timeout 20s', '\t\t\t}', '\t\t}', '\t}', '\thandle {', '\t\trespond 404', '\t}', '\theader -Server', '}', '',
+      );
+      return lines.join('\n');
+    }
+
+    const caddyOf = (code) => code.match(/^CADDY_IMAGE='([^']+)'$/m)[1];
+
+    it('writes the exact compose file and Caddyfile for Let\'s Encrypt', () => {
+      withSandbox(({ run, read, srv }) => {
+        const result = run(https('sync.example.org', ['--email', 'admin@example.org']));
+        expect(result.status, result.stderr).toBe(0);
+        const caddy = caddyOf(readFileSync(installer, 'utf8'));
+        expect(read('compose.yaml')).toBe(expectedHttpsCompose({ host: 'sync.example.org', tls: 'acme', caddy }));
+        expect(read('Caddyfile')).toBe(expectedCaddyfile({ host: 'sync.example.org', tls: 'acme', email: 'admin@example.org' }));
+        expect(read('shellherd-server.conf')).toBe(
+          `# Written by install-server.sh. Not read by Docker Compose.\nMODE=https\nORIGIN=https://sync.example.org\nPORT=8787\nACCOUNT=shellherd\nIMAGE=${IMAGE}\nVERSION=local\nTLS=acme\nEMAIL=admin@example.org\n`,
+        );
+        expect(readdirSync(srv).sort()).toEqual(['Caddyfile', 'compose.yaml', 'shellherd-server.conf']);
+        for (const name of ['compose.yaml', 'Caddyfile', 'shellherd-server.conf']) expect(statSync(join(srv, name)).mode & 0o777).toBe(0o644);
+      });
+    });
+
+    it('writes the exact compose file and Caddyfile for the internal certificate', () => {
+      withSandbox(({ run, read }) => {
+        const result = run(https('192.168.1.20'));
+        expect(result.status, result.stderr).toBe(0);
+        const caddy = caddyOf(readFileSync(installer, 'utf8'));
+        expect(read('compose.yaml')).toBe(expectedHttpsCompose({ host: '192.168.1.20', tls: 'internal', caddy }));
+        expect(read('Caddyfile')).toBe(expectedCaddyfile({ host: '192.168.1.20', tls: 'internal' }));
+        expect(read('shellherd-server.conf')).toContain('TLS=internal\n');
+        expect(read('shellherd-server.conf')).not.toContain('EMAIL');
+      });
+    });
+
+    it('keeps the security properties of the HTTPS compose file', () => {
+      withSandbox(({ run, read }) => {
+        expect(run(https('sync.example.org')).status).toBe(0);
+        const compose = read('compose.yaml');
+        const server = compose.slice(compose.indexOf('  server:'), compose.indexOf('  caddy:'));
+        const caddy = compose.slice(compose.indexOf('  caddy:'), compose.indexOf('\nnetworks:'));
+        expect(server).not.toMatch(/^\s*ports:/m);
+        expect(server).not.toContain('cap_add');
+        expect(server).toContain('ipv4_address: 172.31.87.3');
+        expect(caddy).toContain('ipv4_address: 172.31.87.2');
+        expect(caddy.match(/cap_add: \[NET_BIND_SERVICE\]/g)).toHaveLength(1);
+        expect(compose.match(/cap_add/g)).toHaveLength(1);
+        expect(compose).toContain('SHELLHERD_SERVER_TRUSTED_PROXY: "172.31.87.2"');
+        expect(compose).not.toContain('172.31.87.1"\n');
+        expect(compose).not.toContain('443:443/udp');
+        expect(compose).not.toContain('ip_range');
+        expect(caddy).toContain('- "80:80"');
+        expect(caddy).toContain('read_only: true');
+      });
+      withSandbox(({ run, read }) => {
+        expect(run(https('192.168.1.20')).status).toBe(0);
+        expect(read('compose.yaml')).not.toContain('80:80');
+      });
+    });
+
+    it('keeps the Caddyfile strict: no encoding, no access log, no admin API, HTTP/1.1 and HTTP/2 only', () => {
+      withSandbox(({ run, read }) => {
+        expect(run(https('sync.example.org', ['--email', 'admin@example.org'])).status).toBe(0);
+        const text = read('Caddyfile');
+        for (const needle of ['admin off', 'skip_install_trust', 'protocols h1 h2', 'reverse_proxy server:8787', 'respond 404', 'header -Server', 'email admin@example.org']) {
+          expect(text).toContain(needle);
+        }
+        for (const needle of ['encode', 'log ', 'tls {', 'sign_with_root', 'h3']) expect(text).not.toContain(needle);
+      });
+      withSandbox(({ run, read }) => {
+        expect(run(https('sync.example.org')).status).toBe(0);
+        expect(read('Caddyfile')).not.toMatch(/^\s*email /m);
+      });
+      withSandbox(({ run, read }) => {
+        expect(run(https('192.168.1.20')).status).toBe(0);
+        expect(read('Caddyfile')).toContain('\ttls {\n\t\tissuer internal {\n\t\t\tlifetime 26280h\n\t\t\tsign_with_root\n\t\t}\n\t}\n');
+      });
+    });
+
+    it('pulls the Caddy image before writing anything and aborts without a trace when that fails', () => {
+      withSandbox(({ run, log, srv }) => {
+        const caddy = caddyOf(readFileSync(installer, 'utf8'));
+        const ok = run(https('sync.example.org'));
+        expect(ok.status, ok.stderr).toBe(0);
+        expect(log('docker')).toContain(`pull ${caddy}\n`);
+        expect(log('docker').indexOf(`pull ${caddy}`)).toBeLessThan(log('docker').indexOf('up --no-start'));
+      });
+      withSandbox(({ run, srv }) => {
+        const failed = run(https('sync.example.org'), { PULL_EXIT: '1' });
+        expect(failed.status).toBe(1);
+        expect(failed.stderr).toContain('Das Caddy-Image konnte nicht geladen werden: caddy:');
+        expect(existsSync(srv)).toBe(false);
+      });
+    });
+
+    it('waits for a healthy server, then probes https with the right curl flags', () => {
+      withSandbox(({ run, log, srv }) => {
+        const result = run(https('sync.example.org'));
+        expect(result.status, result.stderr).toBe(0);
+        const docker = log('docker');
+        expect(docker).toContain(`compose -f ${srv}/compose.yaml ps -q server\n`);
+        expect(docker).toContain('inspect --format {{.State.Health.Status}} cid1\n');
+        expect(docker).toContain('up -d --remove-orphans\n');
+        expect(docker).toContain('up --no-start --remove-orphans\n');
+        const curl = log('curlargs').trim().split('\n');
+        expect(curl).toHaveLength(1);
+        expect(curl[0]).toBe("--fail --silent --show-error --max-time 5 --proto =https --resolve sync.example.org:443:127.0.0.1 https://sync.example.org/v1/info");
+        expect(log('docker')).not.toContain('exec -T caddy');
+      });
+      withSandbox(({ run, log }) => {
+        const result = run(https('box.local'));
+        expect(result.status, result.stderr).toBe(0);
+        expect(log('curlargs')).toContain('--insecure');
+        expect(log('curlargs').match(/--insecure/g)).toHaveLength(1);
+      });
+    });
+
+    it('stops only the server before run so that run containers never collide with its fixed address', () => {
+      withSandbox(({ run, log }) => {
+        expect(run(https('sync.example.org')).status).toBe(0);
+        const docker = log('docker');
+        expect(docker).not.toContain('compose.yaml stop\n');
+        const stop = docker.indexOf('compose.yaml stop server\n');
+        expect(stop).toBeGreaterThan(docker.indexOf('up --no-start'));
+        expect(stop).toBeLessThan(docker.indexOf('--entrypoint test'));
+      });
+    });
+
+    it('aborts with the logs when the server never becomes healthy', () => {
+      withSandbox(({ run, log }) => {
+        const result = run(https('sync.example.org'), { HEALTH: 'starting' });
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('Der Server meldet sich nicht als gesund (docker compose ps).');
+        expect(log('docker')).toContain('logs --tail 40 server\n');
+        expect(log('curlargs')).toBe('');
+      });
+    });
+
+    it('aborts with a hint and the Caddy logs when HTTPS does not answer', () => {
+      withSandbox(({ run, log }) => {
+        const result = run(https('sync.example.org'), { INFO_BODY: '{"rendezvous":true,"origin":"https://other.example"}' });
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('HTTPS antwortet nicht. Prüfe: zeigt der DNS-Name auf diesen Rechner, sind Port 80 und 443 von außen erreichbar, lässt die Firewall sie durch?');
+        expect(log('docker')).toContain('logs --tail 40 caddy\n');
+      });
+    });
+
+    it('names ports 80 and 443 when up fails', () => {
+      withSandbox(({ run }) => {
+        const result = run(https('sync.example.org'), { UP_NO_START_EXIT: '1' });
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('docker compose up ist fehlgeschlagen (Port 80 oder 443 belegt? Der HTTPS-Modus braucht zusätzlich das Netz 172.31.87.0/24).');
+        expect(result.stderr).not.toContain('127.0.0.1:');
+      });
+    });
+
+    describe('fingerprint of the internal certificate', () => {
+      it('prints the fingerprint read from the serving Caddy, on every run', () => {
+        withSandbox(({ run, log }) => {
+          const first = run(https('192.168.1.20'));
+          expect(first.status, first.stderr).toBe(0);
+          expect(first.stdout.split('\n')).toContain(`Zertifikat: intern, Fingerabdruck SHA-256: ${FIXTURE_FP}`);
+          expect(log('docker')).toContain('exec -T caddy cat /data/caddy/certificates/local/192.168.1.20/192.168.1.20.crt\n');
+          const second = run(['--image', IMAGE], { CONFIGURED: '1' });
+          expect(second.status, second.stderr).toBe(0);
+          expect(second.stdout.split('\n')).toContain(`Zertifikat: intern, Fingerabdruck SHA-256: ${FIXTURE_FP}`);
+        });
+      });
+
+      it('aborts when the certificate lifetime is too short', () => {
+        withSandbox(({ run }) => {
+          const result = run(https('192.168.1.20'), { FP: 'short' });
+          expect(result.status).toBe(1);
+          expect(result.stderr).toContain("Das interne Zertifikat hat eine zu kurze Laufzeit; bitte einen DNS-Namen mit Let's Encrypt nutzen.");
+          expect(result.stdout).not.toContain('Shellherd-Server läuft');
+        });
+      });
+
+      it('aborts when the fingerprint has the wrong format or is empty', () => {
+        for (const fp of ['', 'ab:cd', FIXTURE_FP.toLowerCase(), `${FIXTURE_FP}:00`]) {
+          withSandbox(({ run }) => {
+            const result = run(https('192.168.1.20'), { FP: fp });
+            expect(result.status, fp).toBe(1);
+            expect(result.stderr).toContain('Der Fingerabdruck des Zertifikats konnte nicht gelesen werden.');
+          });
+        }
+      });
+
+      it('never touches the certificate with Let\'s Encrypt', () => {
+        withSandbox(({ run, log }) => {
+          const result = run(https('sync.example.org'), { FP: 'short' });
+          expect(result.status, result.stderr).toBe(0);
+          expect(result.stdout).not.toContain('Fingerabdruck');
+          expect(log('docker')).not.toContain(' exec ');
+        });
+      });
+    });
+
+    describe('output', () => {
+      it('prints the Let\'s Encrypt block', () => {
+        withSandbox(({ run, srv }) => {
+          const result = run(https('sync.example.org'));
+          expect(result.status, result.stderr).toBe(0);
+          const c = `docker compose -f ${srv}/compose.yaml`;
+          const lines = result.stdout.split('\n');
+          const wanted = [
+            `Shellherd-Server läuft: https://sync.example.org (Ordner ${srv}, Caddy auf Port 80 und 443)`,
+            'Vault-Sync: Beta · ohne unabhängigen Sicherheitsreview.',
+            "Zertifikat: Let's Encrypt, automatisch erneuert.",
+            'Firewall: eingehend TCP 80 und 443 öffnen (80 nur für die Zertifikatsausstellung), z. B.',
+            '  sudo ufw allow 80/tcp && sudo ufw allow 443/tcp        (Details: server/README.md, Abschnitt „Firewall und Netz“)',
+            'Serverpasswort für Benutzer „shellherd“ lesen (die Datei verschwindet nach der ersten Einschreibung):',
+            `  ${c} exec -T server cat /data/initial-password.txt`,
+            'Nächste Schritte:',
+            '  1. In Shellherd: Einstellungen → Allgemein → „Vault-Sync mit eigenem Server (Beta)“ einschalten.',
+            '  2. Vault entsperren, Einstellungen → Vault → „Mit Server synchronisieren …“, Server-URL https://sync.example.org/ eingeben, Gerät anmelden und synchronisieren. Den Wiederherstellungscode notieren.',
+            '  3. Danach die Einschreibung sperren:',
+            `     ${c} stop server && ${c} run --rm -T server lock-enrollment && ${c} up -d`,
+            `Update: den Installationsbefehl erneut ausführen. Logs: ${c} logs server caddy`,
+          ];
+          for (const line of wanted) expect(lines, line).toContain(line);
+          expect(lines.some((line) => line.includes('run --rm -T --entrypoint cat'))).toBe(false);
+          // The beta line follows the "läuft" line directly; the order of the rest is fixed too.
+          const positions = wanted.map((line) => lines.indexOf(line));
+          expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+          expect(positions[1]).toBe(positions[0] + 1);
+          expect(result.stdout).not.toContain('Fingerabdruck');
+        });
+      });
+
+      it('prints the internal-certificate block', () => {
+        withSandbox(({ run, srv }) => {
+          const result = run(https('192.168.1.20'));
+          expect(result.status, result.stderr).toBe(0);
+          const lines = result.stdout.split('\n');
+          for (const line of [
+            `Shellherd-Server läuft: https://192.168.1.20 (Ordner ${srv}, Caddy auf Port 443)`,
+            'Vault-Sync: Beta · ohne unabhängigen Sicherheitsreview.',
+            `Zertifikat: intern, Fingerabdruck SHA-256: ${FIXTURE_FP}`,
+            '  Shellherd zeigt diesen Fingerabdruck beim ersten Verbinden. Bestätige ihn nur, wenn er genau übereinstimmt.',
+            'Firewall: eingehend TCP 443 öffnen, z. B.',
+            '  sudo ufw allow 443/tcp        (Details: server/README.md, Abschnitt „Firewall und Netz“)',
+          ]) expect(lines, line).toContain(line);
+          expect(result.stdout).not.toContain('Port 80');
+          expect(result.stdout).not.toContain('Let\'s Encrypt');
+        });
+      });
+
+      it('never prints a firewall command that the installer would run, and never uses sudo itself', () => {
+        withSandbox(({ run, log }) => {
+          expect(run(https('sync.example.org')).status).toBe(0);
+          expect(log('docker')).not.toMatch(/ufw|firewall|iptables/);
+        });
+      });
+    });
+
+    describe('repeated runs and mode changes', () => {
+      it('takes mode, host and certificate mode from the state file without arguments', () => {
+        withSandbox(({ run, read }) => {
+          expect(run(https('sync.example.org', ['--email', 'admin@example.org'])).status).toBe(0);
+          const compose = read('compose.yaml');
+          const caddyfile = read('Caddyfile');
+          const second = run(['--image', IMAGE], { CONFIGURED: '1' });
+          expect(second.status, second.stderr).toBe(0);
+          expect(second.stdout).not.toContain('Die Origin ändert sich');
+          expect(second.stdout).not.toContain('Der Betriebsmodus ändert sich');
+          expect(read('compose.yaml')).toBe(compose);
+          expect(read('Caddyfile')).toBe(caddyfile);
+          expect(read('shellherd-server.conf')).toContain('TLS=acme\nEMAIL=admin@example.org\n');
+        });
+      });
+
+      it('keeps the stored certificate mode when --https repeats the same host', () => {
+        withSandbox(({ run, read }) => {
+          expect(run(https('sync.example.org', ['--tls', 'internal'])).status).toBe(0);
+          expect(run(https('sync.example.org'), { CONFIGURED: '1' }).status).toBe(0);
+          expect(read('shellherd-server.conf')).toContain('TLS=internal\n');
+          expect(run(https('sync.example.org', ['--tls', 'acme']), { CONFIGURED: '1' }).status).toBe(0);
+          expect(read('shellherd-server.conf')).toContain('TLS=acme\n');
+        });
+      });
+
+      it('refuses --port on a stored HTTPS installation', () => {
+        withSandbox(({ run }) => {
+          expect(run(https('sync.example.org')).status).toBe(0);
+          const result = run(['--port', '9000', '--image', IMAGE], { CONFIGURED: '1' });
+          expect(result.status).toBe(1);
+          expect(result.stderr).toContain('--https kann nicht mit --origin, --local oder --port kombiniert werden.');
+        });
+      });
+
+      it('removes the old containers with the old file when the mode changes, and keeps the data', () => {
+        withSandbox(({ run, log, logs }) => {
+          expect(run(https('sync.example.org')).status).toBe(0);
+          expect(log('docker')).not.toContain(' down ');
+          const changed = run(['--origin', 'https://neu.example', '--image', IMAGE], { CONFIGURED: '1' });
+          expect(changed.status, changed.stderr).toBe(0);
+          expect(changed.stdout).toContain('Der Betriebsmodus ändert sich; die bisherigen Container werden ersetzt (Daten bleiben erhalten).');
+          const docker = log('docker');
+          expect(docker).toMatch(/compose\.yaml down --remove-orphans\n/);
+          expect(docker).not.toMatch(/ down .*-v/);
+          expect(docker.indexOf(' down ')).toBeLessThan(docker.lastIndexOf('up --no-start'));
+          // The stub copied compose.yaml at the moment of "down": it was still the HTTPS file.
+          expect(readFileSync(join(logs, 'compose-at-down'), 'utf8')).toContain('  caddy:');
+        });
+      });
+
+      it('replaces the containers in both directions between local, proxy and https', () => {
+        for (const [first, second] of [
+          [['--local'], ['--https', 'sync.example.org']],
+          [['--origin', 'https://a.example'], ['--https', '192.168.1.20']],
+          [['--local'], ['--origin', 'https://a.example']],
+        ]) {
+          withSandbox(({ run, log, read }) => {
+            expect(run([...first, '--image', IMAGE]).status).toBe(0);
+            const result = run([...second, '--image', IMAGE], { CONFIGURED: '1' });
+            expect(result.status, result.stderr).toBe(0);
+            expect(result.stdout).toContain('Der Betriebsmodus ändert sich');
+            expect(log('docker')).toMatch(/compose\.yaml down --remove-orphans\n/);
+            expect(read('shellherd-server.conf')).toContain(`MODE=${second[0] === '--https' ? 'https' : 'proxy'}\n`);
+          });
+        }
+      });
+
+      it('restarts Caddy only when the Caddyfile changed', () => {
+        withSandbox(({ run, log }) => {
+          expect(run(https('sync.example.org')).status).toBe(0);
+          expect(log('docker')).not.toContain(' restart ');
+          expect(run(['--image', IMAGE], { CONFIGURED: '1' }).status).toBe(0);
+          expect(log('docker')).not.toContain(' restart ');
+          expect(run(https('sync.example.org', ['--email', 'admin@example.org']), { CONFIGURED: '1' }).status).toBe(0);
+          expect(log('docker')).toMatch(/compose\.yaml restart caddy\n/);
+        });
+      });
+    });
+
+    describe('state file', () => {
+      const conf = (lines) => `# Written by install-server.sh. Not read by Docker Compose.\n${lines.join('\n')}\n`;
+      const base = ['ACCOUNT=shellherd', `IMAGE=${IMAGE}`, 'VERSION=local'];
+
+      it('still accepts state files written before the HTTPS mode existed', () => {
+        withSandbox(({ run, srv }) => {
+          expect(run(['--origin', 'https://sync.example.home', '--image', IMAGE]).status).toBe(0);
+          writeFileSync(join(srv, 'shellherd-server.conf'), conf(['MODE=proxy', 'ORIGIN=https://sync.example.home', 'PORT=8787', ...base]));
+          const result = run(['--image', IMAGE], { CONFIGURED: '1' });
+          expect(result.status, result.stderr).toBe(0);
+          expect(result.stdout).not.toContain('Der Betriebsmodus ändert sich');
+        });
+      });
+
+      it('rejects a corrupt HTTPS state file and keys in the wrong mode', () => {
+        withSandbox(({ run, srv, log }) => {
+          mkdirSync(srv);
+          writeFileSync(join(srv, 'compose.yaml'), 'services: {}\n');
+          const bad = [
+            ['MODE=https', 'ORIGIN=https://sync.example.org', 'PORT=8787', ...base],
+            ['MODE=https', 'ORIGIN=https://sync.example.org', 'PORT=8787', ...base, 'TLS=other'],
+            ['MODE=https', 'ORIGIN=https://sync.example.org:8443', 'PORT=8787', ...base, 'TLS=acme'],
+            ['MODE=https', 'ORIGIN=https://127.0.0.1', 'PORT=8787', ...base, 'TLS=internal'],
+            ['MODE=https', 'ORIGIN=https://10.0.0.1', 'PORT=8787', ...base, 'TLS=acme'],
+            ['MODE=https', 'ORIGIN=https://sync.example.org', 'PORT=8787', ...base, 'TLS=internal', 'EMAIL=a@b.example'],
+            ['MODE=https', 'ORIGIN=https://sync.example.org', 'PORT=8787', ...base, 'TLS=acme', 'EMAIL=nope'],
+            ['MODE=https', 'ORIGIN=https://sync.example.org', 'PORT=8787', ...base, 'TLS=acme', 'TLS=acme'],
+            ['MODE=https', 'ORIGIN=https://sync.example.org', 'PORT=8787', ...base, 'TLS=acme', 'HOST=sync.example.org'],
+            ['MODE=local', 'ORIGIN=http://127.0.0.1:8787', 'PORT=8787', ...base, 'TLS=internal'],
+            ['MODE=proxy', 'ORIGIN=https://a.example', 'PORT=8787', ...base, 'EMAIL='],
+          ];
+          for (const lines of bad) {
+            writeFileSync(join(srv, 'shellherd-server.conf'), conf(lines));
+            const result = run(['--image', IMAGE]);
+            expect(result.status, lines.join(' ')).toBe(1);
+            expect(result.stderr, lines.join(' ')).toContain('shellherd-server.conf ist beschädigt');
+          }
+          expect(log('docker')).toBe('');
+        });
+      });
+
+      it('accepts an empty EMAIL with Let\'s Encrypt', () => {
+        withSandbox(({ run, srv }) => {
+          expect(run(https('sync.example.org')).status).toBe(0);
+          expect(readFileSync(join(srv, 'shellherd-server.conf'), 'utf8')).toContain('TLS=acme\nEMAIL=\n');
+          expect(run(['--image', IMAGE], { CONFIGURED: '1' }).status).toBe(0);
+        });
       });
     });
   });

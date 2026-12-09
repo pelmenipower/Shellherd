@@ -1,9 +1,11 @@
 import { app, dialog, ipcMain } from 'electron';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { windowRegistry } from '../windows';
 import { SyncLabHost } from './lab-host';
+import { createSyncTransport } from './transport';
+import type { SyncTransport } from './transport';
+import type { HostTrust } from './transport-trust';
+import type { SyncFetch } from '../../../scripts/sync-prototype/http-common.mjs';
 import type { AccountDriver } from './lab-host';
 import { synchronizeVault, importSyncedVault, removeForeignObjects, rotateSyncKey, createInvite } from './vault-sync';
 import type { VaultRemote } from './vault-sync';
@@ -23,14 +25,14 @@ export function vaultPasswordMatcher(sessions?: Pick<VaultSessionManager, 'match
   };
 }
 
-export interface TransportModule { probeSyncServer(url: string, options: { allowLoopbackHttp: boolean; allowPrivateHttp: boolean; signal: AbortSignal }): Promise<NonNullable<SyncLabState['server']>> }
-export interface AccountModule { AccountStore: new (info: NonNullable<SyncLabState['server']>, options: { signal: AbortSignal }) => AccountDriver }
+export interface TransportModule { probeSyncServer(url: string, options: { allowLoopbackHttp: boolean; allowPrivateHttp: boolean; signal: AbortSignal; fetch?: SyncFetch }): Promise<NonNullable<SyncLabState['server']>> }
+export interface AccountModule { AccountStore: new (info: NonNullable<SyncLabState['server']>, options: { signal: AbortSignal; fetch?: SyncFetch }) => AccountDriver }
 
-/** Wires the loaded prototype transport modules to the vault sync; exported for tests. */
-export function buildSyncLabHost(transport: TransportModule, account: AccountModule, options: { sessions?: VaultSessionManager; identity?: RemoteIdentityStore }): SyncLabHost {
+/** Wires the transport modules to the vault sync; exported for tests. With `trust`, every request uses its fetch (K12). */
+export function buildSyncLabHost(transport: TransportModule, account: AccountModule, options: { sessions?: VaultSessionManager; identity?: RemoteIdentityStore }, trust?: HostTrust & { fetch: SyncFetch }): SyncLabHost {
   return new SyncLabHost(
-    (serverUrl, allowPrivateHttp, signal) => transport.probeSyncServer(serverUrl, { allowLoopbackHttp: true, allowPrivateHttp, signal }),
-    (info, signal) => new account.AccountStore(info, { signal }),
+    (serverUrl, allowPrivateHttp, signal) => transport.probeSyncServer(serverUrl, { allowLoopbackHttp: true, allowPrivateHttp, signal, ...(trust ? { fetch: trust.fetch } : {}) }),
+    (info, signal) => new account.AccountStore(info, { signal, ...(trust ? { fetch: trust.fetch } : {}) }),
     async (remote, info, signal, request, device) => {
       if (!options.sessions || !remote.get || !remote.put) throw Error('Sync unavailable');
       const vaultRemote: VaultRemote = { list: async () => await remote.list() as string[], get: (id: string) => remote.get!(id), put: (wire: string) => remote.put!(wire) };
@@ -48,38 +50,53 @@ export function buildSyncLabHost(transport: TransportModule, account: AccountMod
         keepLocalRevision: request.kind === 'keepLocal' ? request.revision : undefined,
         recoveryCode: request.kind === 'synchronize' ? request.recoveryCode : undefined,
         inviteCode: request.kind === 'synchronize' ? request.inviteCode : undefined,
+        automatic: request.kind === 'synchronize' ? request.automatic : undefined,
       });
-    }, vaultPasswordMatcher(options.sessions), options.identity ? () => options.identity! : undefined);
+    }, vaultPasswordMatcher(options.sessions), options.identity ? () => options.identity! : undefined, trust);
 }
 
 /** Dispatcher guard (K16): only known kinds pass; the handlers validate each request strictly. */
-const kindSchema = z.object({ kind: z.enum(['status', 'close', 'connect', 'signIn', 'signInWithInvite', 'openSession', 'listDevices', 'revokeDevice', 'acknowledgeDevice', 'synchronize', 'keepLocal', 'importVault', 'removeForeign', 'invite', 'rotateKey']) }).passthrough();
+const kindSchema = z.object({ kind: z.enum(['status', 'close', 'connect', 'signIn', 'signInWithInvite', 'openSession', 'listDevices', 'revokeDevice', 'acknowledgeDevice', 'synchronize', 'keepLocal', 'importVault', 'removeForeign', 'invite', 'rotateKey', 'trustCertificate']) }).passthrough();
 
-/** Account transport scripts are loaded only in an explicitly enabled dev checkout. */
-export async function registerSyncLabIpc(options: { sessions?: VaultSessionManager; identity?: RemoteIdentityStore; onSynced?: (snapshot: VaultSessionSnapshot) => void } = {}): Promise<SyncLabHost> {
-  let host = new SyncLabHost();
-  if (!app.isPackaged && process.env.SHELLHERD_SYNC_LAB === '1') {
-    try {
-      // Resolved relative to the main bundle (out/main): app.getAppPath() points to the run dir under the run-app driver.
-      const transportUrl = pathToFileURL(join(__dirname, '..', '..', 'scripts', 'sync-prototype', 'http-common.mjs')).href;
-      const transport = await import(/* @vite-ignore */ transportUrl) as TransportModule;
-      const accountUrl = pathToFileURL(join(__dirname, '..', '..', 'scripts', 'sync-prototype', 'account-transport.mjs')).href;
-      const account = await import(/* @vite-ignore */ accountUrl) as AccountModule;
-      host = buildSyncLabHost(transport, account, options);
-    } catch { /* Absent scripts: feature stays unavailable. */ }
-  }
+export interface SyncLabIpcOptions {
+  sessions?: VaultSessionManager; identity?: RemoteIdentityStore;
+  /** Beta switch, read per request: with false every kind except close answers unavailable (B3). */
+  isEnabled: () => boolean;
+  /** Default: createSyncTransport for the userData folder. */
+  transport?: SyncTransport;
+  onSynced?: (snapshot: VaultSessionSnapshot) => void;
+  /** A manual run ended synced; the server URL comes from the main-normalized state (K19). */
+  onManualSynced?: (serverUrl: string) => void;
+  /** Awaited before a dialog connects, e.g. to stop an automatic run (K5). */
+  beforeConnect?: () => Promise<void>;
+}
+
+export function registerSyncLabIpc(options: SyncLabIpcOptions): SyncLabHost {
+  const transport = options.transport ?? createSyncTransport({ userData: app.getPath('userData') });
+  const host = buildSyncLabHost(transport.probe, transport.account, options, transport.trust);
   ipcMain.handle(IPC_CHANNELS.syncLabAction, (event, request: unknown) => {
     windowRegistry.requireMain(event); // Includes main-frame ownership; no secondary/iframe calls.
     const parsed = kindSchema.safeParse(request);
     if (!parsed.success) return { ok: false, code: 'invalid' } satisfies SyncLabReply;
     const kind = parsed.data.kind; const owner = event.sender.id;
+    if (kind !== 'close' && !options.isEnabled()) return { ok: false, code: 'unavailable' } satisfies SyncLabReply;
     if (kind === 'synchronize' || kind === 'keepLocal' || kind === 'importVault' || kind === 'removeForeign' || kind === 'invite' || kind === 'rotateKey') {
       return host.performSync(owner, request).then(reply => {
         if (reply.ok && reply.vaultChanged) options.onSynced?.(reply.vaultChanged);
+        const serverUrl = reply.ok ? reply.state.server?.serverUrl : undefined;
+        // An import links the new vault to the server it came from (R-SB-12), so it needs a changed vault; the other kinds need no change.
+        const linking = kind === 'synchronize' || kind === 'keepLocal' || (kind === 'importVault' && reply.ok && reply.vaultChanged !== undefined);
+        if (reply.ok && linking && reply.state.sync?.status === 'synced' && serverUrl !== undefined && options.sessions?.isUnlocked()) options.onManualSynced?.(serverUrl);
         return reply;
       });
     }
-    if (kind === 'connect') return host.connect(owner, request);
+    if (kind === 'connect') {
+      return (async () => {
+        try { await options.beforeConnect?.(); } catch { /* A failed hand-over must not block the dialog; connect then reports stale if the host is busy. */ }
+        return host.connect(owner, request);
+      })();
+    }
+    if (kind === 'trustCertificate') return host.trustCertificate(owner, request);
     if (kind === 'signIn') return host.signIn(owner, request);
     if (kind === 'signInWithInvite') return host.signInWithInvite(owner, request);
     if (kind === 'openSession') return host.openSession(owner, request);

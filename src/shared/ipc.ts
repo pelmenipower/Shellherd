@@ -26,6 +26,10 @@ export const IPC_CHANNELS = {
   getVersion: 'app:get-version',
   remoteLabAction: 'remote-lab:action',
   syncLabAction: 'sync-lab:action',
+  syncStatus: 'sync:status',
+  syncSetBeta: 'sync:set-beta',
+  syncUnlink: 'sync:unlink',
+  syncStatusChanged: 'sync:status-changed',
   remoteLabEvent: 'remote-lab:event',
   readClipboardText: 'clipboard:read-text',
   writeClipboardText: 'clipboard:write-text',
@@ -221,9 +225,13 @@ export interface HelloStatus { available: boolean; enrolled: boolean }
 export interface HelloUnlockRequest { filePath: string }
 
 export interface DesktopApi {
-  /** Development-only sync lab, enabled by SHELLHERD_SYNC_LAB=1 in an unpackaged checkout. */
+  /** Dev flag only (`--shellherd-sync-lab`); the server sync itself is switched by beta.serverSync. */
   syncLabEnabled: boolean;
   syncLabAction: (request: import('./sync-lab').SyncLabRequest) => Promise<import('./sync-lab').SyncLabReply>;
+  syncStatus: () => Promise<import('./sync-status').SyncStatus>;
+  syncSetBeta: (enabled: boolean) => Promise<import('./sync-status').SyncStatus>;
+  syncUnlink: () => Promise<import('./sync-status').SyncStatus>;
+  onSyncStatus: (listener: (status: import('./sync-status').SyncStatus) => void) => () => void;
   /** Development-only remote view lab, enabled by SHELLHERD_REMOTE_LAB=1 independently of the sync lab. */
   remoteLabEnabled: boolean;
   remoteLabAction: (request: import('./remote-lab').RemoteLabRequest) => Promise<import('./remote-lab').RemoteLabReply>;

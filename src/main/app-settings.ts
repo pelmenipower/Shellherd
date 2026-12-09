@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { LANGUAGE_SETTINGS } from '../shared/locale';
 import type { LanguageSetting } from '../shared/locale';
+import { normalizeSyncServerUrl } from '../shared/sync-server-url.mjs';
 import { THEME_SETTINGS } from '../shared/theme';
 import type { ThemeSetting } from '../shared/theme';
 
@@ -14,7 +15,12 @@ export interface UpdateSettings { enabled: boolean; /** ms since epoch of the la
 /** Newest first; at most MAX_RECENT_VAULTS. Only path and time, never vault content. */
 export interface RecentVaultEntry { filePath: string; /** ms since epoch */ openedAt: number }
 export const MAX_RECENT_VAULTS = 8;
-export interface AppSettings { language: LanguageSetting; theme: ThemeSetting; mainWindow?: MainWindowState; update: UpdateSettings; /** absent = never written (legacy seed allowed) */ recentVaults?: RecentVaultEntry[] }
+/** Opt-in beta features; absent = off. */
+export interface BetaSettings { serverSync: boolean }
+/** Vault file linked to a sync server. Bound to the vault id so a different file at the same path never syncs. */
+export interface SyncVaultLink { filePath: string; vaultId: string; serverUrl: string }
+export const MAX_SYNC_LINKS = MAX_RECENT_VAULTS;
+export interface AppSettings { language: LanguageSetting; theme: ThemeSetting; mainWindow?: MainWindowState; update: UpdateSettings; /** absent = never written (legacy seed allowed) */ recentVaults?: RecentVaultEntry[]; beta?: BetaSettings; vaultSync?: SyncVaultLink[] }
 export const DEFAULT_APP_SETTINGS: AppSettings = { language: 'system', theme: 'dark', update: { enabled: true } };
 
 const LanguageSchema = z.enum(LANGUAGE_SETTINGS);
@@ -27,6 +33,11 @@ export const RecentVaultSchema = z.object({
 const MainWindowStateSchema: z.ZodType<MainWindowState> = z.object({
   bounds: z.object({ x: z.number().int(), y: z.number().int(), width: z.number().int().min(900).max(20_000), height: z.number().int().min(600).max(20_000) }),
   maximized: z.boolean(),
+});
+const SyncVaultLinkSchema = z.object({
+  filePath: z.string().min(1).max(4096).refine(isAbsolute),
+  vaultId: z.string().min(1).max(200),
+  serverUrl: z.string().max(2048).refine(url => url === normalizeSyncServerUrl(url, { loopback: true, private: true })),
 });
 const CheckedAtSchema = z.number().int().min(0);
 const VersionSchema = z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/);
@@ -63,6 +74,23 @@ function readRecentVaults(value: unknown): RecentVaultEntry[] | undefined {
   return entries.slice(0, MAX_RECENT_VAULTS);
 }
 
+/** Only an object counts; `serverSync` is true only when explicitly `true`. */
+function readBeta(value: unknown): BetaSettings | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  return { serverSync: (value as Record<string, unknown>).serverSync === true };
+}
+
+/** Not an array → undefined; otherwise broken entries are dropped and the list is capped. */
+function readVaultSync(value: unknown): SyncVaultLink[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const links: SyncVaultLink[] = [];
+  for (const item of value) {
+    const parsed = SyncVaultLinkSchema.safeParse(item);
+    if (parsed.success) links.push(parsed.data);
+  }
+  return links.slice(0, MAX_SYNC_LINKS);
+}
+
 /** Sync. Missing, unreadable or non-object file → defaults; an invalid field → its default (mainWindow, recentVaults: omitted). */
 export function readAppSettings(file: string): AppSettings {
   const raw = readRaw(file);
@@ -70,12 +98,16 @@ export function readAppSettings(file: string): AppSettings {
   const theme = ThemeSchema.safeParse(raw.theme);
   const mainWindow = MainWindowStateSchema.safeParse(raw.mainWindow);
   const recentVaults = readRecentVaults(raw.recentVaults);
+  const beta = readBeta(raw.beta);
+  const vaultSync = readVaultSync(raw.vaultSync);
   return {
     language: language.success ? language.data : DEFAULT_APP_SETTINGS.language,
     theme: theme.success ? theme.data : DEFAULT_APP_SETTINGS.theme,
     ...(mainWindow.success ? { mainWindow: mainWindow.data } : {}),
     update: readUpdate(raw.update),
     ...(recentVaults !== undefined ? { recentVaults } : {}),
+    ...(beta !== undefined ? { beta } : {}),
+    ...(vaultSync !== undefined ? { vaultSync } : {}),
   };
 }
 
