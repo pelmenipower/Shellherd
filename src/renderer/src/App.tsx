@@ -43,7 +43,9 @@ import type { KubeProbeResult, KubeViewSnapshot } from '../../shared/kubernetes'
 import type { AutoUploadBinding, KubernetesConnectionNode } from '../../shared/vault/types';
 import { connectionsIn, NEW_CONNECTION_KINDS, redactVault } from '../../shared/vault/connections';
 import { AppError } from '../../shared/errors';
-import type { UnlockVaultResult } from '../../shared/ipc';
+import type { UnlockVaultResult, VaultSyncedInfo } from '../../shared/ipc';
+import { formatNumber } from '../../shared/format';
+import { SYNC_NOTICE_KEYS } from './sync-keep-keys';
 import { LockScreen } from './components/LockScreen';
 import { connectionAddress, protocolLabel } from './connection-labels';
 import { disabledNotice, disabledTitle, sessionLimitNotice, sessionLimitText, skippedNotice } from './vault-notices';
@@ -246,7 +248,11 @@ export default function App() {
     helloOpenShown.current = openHelloReady;
   }, [openHelloReady]);
   // While locked, the redacted vault must never reach the disk.
-  const persistVault = usePersistVault(locked ? null : vault, { setVault, setVaultPath, setBusy, setSaved, epoch: getLockEpoch });
+  // Revision of the state shown; main accepts a save only on top of it and bumps it on every sync commit.
+  const vaultRevision = useRef(0);
+  const getVaultRevision = useCallback(() => vaultRevision.current, []);
+  const setVaultRevision = useCallback((revision: number) => { vaultRevision.current = revision; }, []);
+  const persistVault = usePersistVault(locked ? null : vault, { setVault, setVaultPath, setBusy, setSaved, epoch: getLockEpoch, revision: getVaultRevision, setRevision: setVaultRevision });
   const vaultId = vault?.id;
   const { load: loadContainers } = containerDiscovery;
   // Local discovery once per unlocked vault.
@@ -435,6 +441,7 @@ export default function App() {
 
       setVault(newVault);
       setVaultPath(result.filePath);
+      vaultRevision.current = result.revision ?? 1;
       setScreen('vault');
       resetForm();
       terminals.open(welcomeConnection());   // after reset: never reuse a tab of the old state
@@ -711,6 +718,7 @@ export default function App() {
     const result = await unlock(vaultPath);
     if (result.vault.id !== current.vaultId) { openFresh(result); return; }   // main already ended the old sessions
     setVault(result.vault); setVaultPath(result.filePath); setSaved(false);
+    if (result.revision !== undefined) vaultRevision.current = result.revision;
     // Tabs of connections deleted elsewhere close, the same filter as deleteSelectedNode.
     terminals.retainConnections(terminals.tabs.filter(tab => findNode(result.vault.nodes, tab.connection.id)?.type === 'connection').map(tab => tab.connection.id));
     if (selectedNodeId && !findNode(result.vault.nodes, selectedNodeId)) { setSelectedNodeId(null); setEditorOpen(false); setEditorDirty(false); }
@@ -722,7 +730,49 @@ export default function App() {
   function openFresh(result: UnlockVaultResult): void {
     lockEpoch.current += 1; setLocked(null);
     setVault(result.vault); setVaultPath(result.filePath); setScreen('vault'); resetForm();
+    if (result.revision !== undefined) vaultRevision.current = result.revision;
     terminals.open(welcomeConnection());   // after reset: never reuse a tab of the old state
+  }
+
+  // A sync commit in main: swap the vault in place. Tabs, layout, workspace and focus stay; changed connections are only marked (R-KS-1).
+  function adoptVault(info: VaultSyncedInfo): void {
+    if (screenRef.current !== 'vault' || lockedRef.current || !vault || vault.id !== info.vault.id || info.revision <= vaultRevision.current) return;
+    setVault(info.vault); setVaultPath(info.filePath); vaultRevision.current = info.revision;
+    terminals.markConnections(info.applied);
+    if (editorOpen && selectedNodeId) {
+      const before = findNode(vault.nodes, selectedNodeId);
+      const gone = findNode(info.vault.nodes, selectedNodeId) === undefined;
+      const name = before?.name ?? '';
+      if (gone) {
+        if (editorDirty) notify.info(t(SYNC_NOTICE_KEYS.editorDropped, { name }));
+        setEditorOpen(false); setEditorDirty(false); setSelectedNodeId(null);
+      } else if (editorDirty) {
+        if (info.applied.changed.includes(selectedNodeId)) notify.info(t(SYNC_NOTICE_KEYS.editorChanged, { name }));
+      } else setEditorRevision(value => value + 1);   // the clean form shows the new values
+    }
+    if (activeWorkspaceId && !info.vault.workspaces.some(item => item.id === activeWorkspaceId)) setActiveWorkspaceId(null);
+    const count = info.applied.changed.length + info.applied.removed.length;
+    if (count > 0) notify.info(t(SYNC_NOTICE_KEYS.connectionsChanged, { count }), { body: t(SYNC_NOTICE_KEYS.connectionsChangedBody) });
+    if (info.droppedToolbarItems > 0) notify.info(t(SYNC_NOTICE_KEYS.toolbarDropped, { count: info.droppedToolbarItems }));
+  }
+  const adoptVaultRef = useRef(adoptVault);
+  adoptVaultRef.current = adoptVault;
+  useEffect(() => window.desktopApi.onVaultSynced(info => adoptVaultRef.current(info)), []);
+
+  // Device-local parts from a sync backup; main saves the merged vault on its current revision.
+  async function restoreLocalParts(): Promise<void> {
+    try {
+      const result = await window.desktopApi.restoreLocalParts();
+      if (result.canceled) return;
+      if (screenRef.current === 'vault' && !lockedRef.current && vault?.id === result.vault.id && result.revision > vaultRevision.current) {
+        setVault(result.vault); setVaultPath(result.filePath); vaultRevision.current = result.revision;
+      }
+      const { toolbar, windows, nodes, skipped } = result;
+      if (toolbar + windows + nodes + skipped === 0) notify.info(t(SYNC_NOTICE_KEYS.localPartsNothing), { body: t(SYNC_NOTICE_KEYS.localPartsNothingBody) });
+      else notify.ok(t(SYNC_NOTICE_KEYS.localPartsRestored), { body: t(SYNC_NOTICE_KEYS.localPartsRestoredBody, { toolbar: formatNumber(toolbar), windows: formatNumber(windows), nodes: formatNumber(nodes), skipped: formatNumber(skipped) }) });
+    } catch (caughtError) {
+      notify.error(t(SYNC_NOTICE_KEYS.localPartsNotRestored), { body: errorText(caughtError) });
+    }
   }
 
   function switchVault(filePath?: string): void {
@@ -900,11 +950,15 @@ export default function App() {
 
   async function toggleDisabled(id: string): Promise<boolean> {
     if (!vault || busy) return false;
-    return persistVault({ ...vault, nodes: updateNode(vault.nodes, id, node => {
+    const wasDisabled = findNode(vault.nodes, id)?.type === 'connection' && (findNode(vault.nodes, id) as { disabled?: boolean }).disabled === true;
+    const saved = await persistVault({ ...vault, nodes: updateNode(vault.nodes, id, node => {
       if (node.type !== 'connection') return node;
       const { disabled: _disabled, ...rest } = node;
       return node.disabled ? rest : { ...rest, disabled: true };
     }) });
+    // Releasing a held connection turns its tab hint into "Neu verbinden" (B2).
+    if (saved && wasDisabled) terminals.markConnections({ changed: [id], removed: [], held: [] });
+    return saved;
   }
 
   async function renameNode(id: string, name: string): Promise<boolean> {
@@ -922,14 +976,14 @@ export default function App() {
   const settingsVault = screen === 'vault' ? vault : null;
   const syncLinkUrl = syncStatus?.vault?.mode === 'server' ? syncStatus.vault.serverUrl : undefined;
   const openSyncLab = (autoSync: boolean): void => { setAppDialog(null); setSyncLabAuto(autoSync); setSyncLabOpen(true); };
-  const syncLabDialog = syncLabOpen && <SyncLabDialog initialServerUrl={syncLinkUrl} autoSync={syncLabAuto} holdApply={terminals.tabs.some(tab => !isWelcomeTab(tab))} vaultName={screen === 'vault' && !locked ? vault?.name : undefined} onVaultChanged={result => { openFresh(result); setSyncLabOpen(false); notify.ok(t('syncLab:synced')); }} onClose={() => { setSyncLabOpen(false); setAppDialog({ kind: 'settings', instant: true, focus: 'close' }); }} />;
+  const syncLabDialog = syncLabOpen && <SyncLabDialog initialServerUrl={syncLinkUrl} autoSync={syncLabAuto} vaultName={screen === 'vault' && !locked ? vault?.name : undefined} onVaultChanged={result => { if (!(screen === 'vault' && !locked && vault?.id === result.vault.id)) openFresh(result); setSyncLabOpen(false); notify.ok(t('syncLab:synced')); }} onClose={() => { setSyncLabOpen(false); setAppDialog({ kind: 'settings', instant: true, focus: 'close' }); }} />;
   const remoteLabDialog = remote && remoteLabOpen && <RemoteLabDialog controller={remote} onClose={() => { setRemoteLabOpen(false); setAppDialog({ kind: 'settings', instant: true, focus: 'close' }); }} />;
   const remoteSession = remoteView?.state.session;
   const settingsDialog = appDialog?.kind === 'settings' && <SettingsDialog vault={settingsVault} vaultPath={settingsVault ? vaultPath : null} busy={busy}
     instant={appDialog.instant} initialFocus={appDialog.focus} onClose={closeDialogs}
     onManageAi={() => { if (settingsVault) setAppDialog({ kind: 'ai', backToSettings: true }); }}
     onManageHostKeys={() => { if (settingsVault) setAppDialog({ kind: 'hostKeys' }); }}
-    sync={{ status: syncStatus, onStatus: applySyncStatus, onOpen: openSyncLab }}
+    sync={{ status: syncStatus, onStatus: applySyncStatus, onOpen: openSyncLab, onRestoreLocalParts: restoreLocalParts }}
     onRemoteLab={remote ? () => { setAppDialog(null); setRemoteLabOpen(true); } : undefined}
     onSaveSettings={settings => settingsVault ? persistVault({ ...settingsVault, settings }) : Promise.resolve(false)} />;
 
@@ -1069,10 +1123,10 @@ export default function App() {
             return (await persistVault(updated)) ? { passwordsImported: 0, passwordsFailed: 0 } : null;
           }
           let outcome: ImportSaveOutcome = { passwordsImported: 0, passwordsFailed: 0 };
-          const saved = await persistVault(updated, undefined, async target => {
-            const result = await window.desktopApi.importCommit({ vault: target, passwords });
+          const saved = await persistVault(updated, undefined, async (target, baseRevision) => {
+            const result = await window.desktopApi.importCommit({ vault: target, passwords, baseRevision });
             outcome = { passwordsImported: result.passwordsImported, passwordsFailed: result.passwordsFailed };
-            return { filePath: result.filePath, vault: result.vault };
+            return { filePath: result.filePath, vault: result.vault, revision: result.revision };
           });
           return saved ? outcome : null;
         }} />}

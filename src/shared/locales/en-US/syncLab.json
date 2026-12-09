@@ -58,7 +58,6 @@
   "serverPassword": "Server password",
   "passwordHint": "Only for enrolling this device once. Afterwards the device authenticates with its key. Use a different password than for your vault.",
   "manualNotice": "Synchronization starts when you click. An encrypted backup is created before local changes are applied. New or changed connections may need local approval.",
-  "applyClosesSessions": "When the sync applies changes from the server, Shellherd closes all open sessions and secondary windows.",
   "vaultSync": "Synchronize vault",
   "activeVault": "Open vault: {{name}}",
   "syncNow": "Synchronize now",
