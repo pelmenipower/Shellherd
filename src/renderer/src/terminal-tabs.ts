@@ -8,6 +8,7 @@ import { LOCAL_CONTAINER_HOST, containerViewTabName, targetKey } from '../../sha
 import type { ContainerRuntime, TerminalTarget } from '../../shared/containers';
 import type { AiTerminalContext } from '../../shared/ai';
 import type { KubeTerminalTarget, KubeViewSnapshot } from '../../shared/kubernetes';
+import type { ConnectionDelta } from '../../shared/vault/connection-delta';
 
 /** Tab metadata only; never credentials. */
 export type TerminalConnection = TabConnection;
@@ -84,6 +85,7 @@ export function planContainerView(tabs: readonly TerminalTab[], activeTabId: str
   return tabs.length >= MAX_SSH_SESSIONS ? { kind: 'limit' } : { kind: 'open' };
 }
 
+export type ConnectionState = 'changed' | 'held' | 'removed';
 export interface TerminalTab {
   id: string;
   connection: TerminalConnection;
@@ -94,6 +96,8 @@ export interface TerminalTab {
   kubeView?: KubeViewSnapshot;
   /** Session of the terminal a file tab was opened from; used once at the first connect. Never saved, never transferred. */
   cwdFrom?: string;
+  /** Set when a sync changed, deleted or newly disabled the connection; cleared when the session reconnects. */
+  connectionState?: ConnectionState;
 }
 export interface TerminalTabsState { tabs: TerminalTab[]; activeTabId: string | null }
 export const emptyTerminalTabs: TerminalTabsState = { tabs: [], activeTabId: null };
@@ -106,6 +110,8 @@ export type TerminalTabsAction =
   | { type: 'rename'; id: string; title: string }
   | { type: 'close'; id: string }
   | { type: 'retainConnections'; connectionIds: string[] }
+  /** Priority within one action: removed, then held, then changed; a later action overwrites. */
+  | ({ type: 'markConnections' } & ConnectionDelta)
   | { type: 'reset' }
   | { type: 'restore'; tabs: TerminalTab[]; activeTabId: string | null };
 
@@ -131,7 +137,11 @@ export function terminalTabsReducer(state: TerminalTabsState, action: TerminalTa
       return action.id === null || state.tabs.some(tab => tab.id === action.id) ? { ...state, activeTabId: action.id } : state;
     case 'status':
       return state.tabs.some(tab => tab.id === action.id)
-        ? { ...state, tabs: state.tabs.map(tab => tab.id === action.id ? { ...tab, status: action.status } : tab) } : state;
+        ? { ...state, tabs: state.tabs.map(tab => {
+          if (tab.id !== action.id) return tab;
+          const { connectionState: _cleared, ...rest } = tab;
+          return action.status === 'connecting' ? { ...rest, status: action.status } : { ...tab, status: action.status };
+        }) } : state;
     case 'rename': {
       const title = action.title.trim();
       return state.tabs.some(tab => tab.id === action.id)
@@ -152,6 +162,19 @@ export function terminalTabsReducer(state: TerminalTabsState, action: TerminalTa
       const tabs = state.tabs.filter(tab => tab.connection.id === LOCAL_CONTAINER_HOST || tab.connection.view === 'welcome' || ids.has(tab.connection.id));
       return tabs.length === state.tabs.length ? state : { tabs,
         activeTabId: state.activeTabId === null || tabs.some(tab => tab.id === state.activeTabId) ? state.activeTabId : tabs[0]?.id ?? null };
+    }
+    case 'markConnections': {
+      const stateOf = (id: string): ConnectionState | undefined =>
+        action.removed.includes(id) ? 'removed' : action.held.includes(id) ? 'held' : action.changed.includes(id) ? 'changed' : undefined;
+      let touched = false;
+      const tabs = state.tabs.map(tab => {
+        if (tab.connection.id === LOCAL_CONTAINER_HOST || tab.connection.view === 'welcome') return tab;
+        const next = stateOf(tab.connection.id);
+        if (next === undefined || tab.connectionState === next) return tab;
+        touched = true;
+        return { ...tab, connectionState: next };
+      });
+      return touched ? { ...state, tabs } : state;
     }
     case 'reset': return emptyTerminalTabs;
     case 'restore': return { tabs: action.tabs, activeTabId: action.activeTabId };

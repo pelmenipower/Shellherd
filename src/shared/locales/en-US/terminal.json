@@ -288,5 +288,15 @@
     "chipTitle": "Input goes to {{number}} terminals in this view. Click to stop.",
     "startedTitle": "Input to all panes",
     "startedBody": "Everything you type goes to {{number}} terminals in this view until you click “To all” in a pane header."
+  },
+  "changed": {
+    "title": "Connection was changed – reconnect",
+    "heldTitle": "Connection was changed and stays disabled until released",
+    "removedTitle": "Connection was deleted – the session keeps running",
+    "detail": "The running session still uses the old values.",
+    "heldDetail": "The running session still uses the old values. Check the connection in the editor and release it with right-click → “Enable”.",
+    "tabChanged": "Connection changed",
+    "tabHeld": "Connection changed, release needed",
+    "tabRemoved": "Connection deleted"
   }
 }

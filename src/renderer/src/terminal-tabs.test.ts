@@ -280,3 +280,38 @@ describe('cwdFrom', () => {
     expect('cwdFrom' in restored.tabs[0]).toBe(false);
   });
 });
+
+describe('markConnections', () => {
+  const none = { changed: [], removed: [], held: [] };
+  const other = { ...connection, id: 'other' };
+  const base = (): TerminalTabsState => reduce(opened(), { type: 'open', id: 'o', connection: other });
+  it('sets the state on tabs of matching connections and leaves the rest untouched', () => {
+    const state = base();
+    const marked = reduce(state, { type: 'markConnections', ...none, changed: ['ssh'] });
+    expect(marked.tabs.map(tab => tab.connectionState)).toEqual(['changed', 'changed', undefined]);
+    expect(marked.tabs[2]).toBe(state.tabs[2]);
+    expect(reduce(state, { type: 'markConnections', ...none })).toBe(state);
+  });
+  it('overwrites an earlier state with a later action', () => {
+    const marked = reduce(base(), { type: 'markConnections', ...none, removed: ['ssh'] });
+    expect(reduce(marked, { type: 'markConnections', ...none, changed: ['ssh'] }).tabs[0].connectionState).toBe('changed');
+  });
+  it('prefers removed over held over changed within one action', () => {
+    const state = reduce(base(), { type: 'markConnections', changed: ['ssh', 'other'], held: ['ssh', 'other'], removed: ['other'] });
+    expect(state.tabs.map(tab => tab.connectionState)).toEqual(['held', 'held', 'removed']);
+  });
+  it('never marks welcome or local container tabs', () => {
+    const local = { ...connection, id: LOCAL_CONTAINER_HOST };
+    let state = reduce(emptyTerminalTabs, { type: 'open', id: 'w', connection: welcomeConnection() });
+    state = reduce(state, { type: 'open', id: 'l', connection: local });
+    const marked = reduce(state, { type: 'markConnections', changed: [WELCOME_HOST, LOCAL_CONTAINER_HOST], removed: [], held: [] });
+    expect(marked).toBe(state);
+  });
+  it('clears the state when the session connects again', () => {
+    const marked = reduce(opened(), { type: 'markConnections', ...none, held: ['ssh'] });
+    expect(reduce(marked, { type: 'status', id: 'first', status: 'connected' }).tabs[0].connectionState).toBe('held');
+    const again = reduce(marked, { type: 'status', id: 'first', status: 'connecting' });
+    expect('connectionState' in again.tabs[0]).toBe(false);
+    expect(again.tabs[1].connectionState).toBe('held');
+  });
+});

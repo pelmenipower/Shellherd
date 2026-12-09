@@ -76,6 +76,10 @@
     "importWindowsOnly": "Registry-Import ist nur unter Windows verfügbar.",
     "updateNoTerminal": "Kein Terminal gefunden. Führe im Terminal aus: {{command}}",
     "updateLaunchFailed": "Das Update konnte nicht gestartet werden.",
-    "updateUnsupported": "Diese Installation kann sich nicht selbst aktualisieren. Lade die neue Version von der Release-Seite."
+    "updateUnsupported": "Diese Installation kann sich nicht selbst aktualisieren. Lade die neue Version von der Release-Seite.",
+    "vaultOutdated": "Der Vault wurde gerade vom Abgleich aktualisiert. Die Änderung wurde nicht gespeichert; bitte wiederhole sie.",
+    "connectionDisabled": "Diese Verbindung ist deaktiviert. Per Rechtsklick → „Aktivieren“ wieder freigeben.",
+    "backupNotAllowed": "Wähle eine Sicherung „…sync-backup-….term“ aus dem Ordner dieses Vaults.",
+    "backupOtherKey": "Diese Sicherung gehört zu einem anderen Vault oder wurde mit einem anderen Passwort verschlüsselt."
   }
 }

@@ -16,6 +16,8 @@ import type { KubeActionRequest, KubeAccessRequest, KubeArgoRequest, KubeArgoSta
 import type { KubeDenied } from './kube-access';
 import type { ThemeSetting } from './theme';
 import type { KnownHostsImportReply, KnownHostView } from './known-hosts';
+import type { SyncIntervalMinutes, SyncStatus } from './sync-status';
+import type { ConnectionDelta } from './vault/connection-delta';
 
 /** Sent to every window when the vault locks; without minutes = manual lock. */
 export interface VaultLockedInfo { minutes?: number }
@@ -29,6 +31,8 @@ export const IPC_CHANNELS = {
   syncStatus: 'sync:status',
   syncSetBeta: 'sync:set-beta',
   syncUnlink: 'sync:unlink',
+  /** invoke, main window only */
+  syncSetInterval: 'sync:set-interval',
   syncStatusChanged: 'sync:status-changed',
   remoteLabEvent: 'remote-lab:event',
   readClipboardText: 'clipboard:read-text',
@@ -37,6 +41,12 @@ export const IPC_CHANNELS = {
   selectVaultFile: 'vault:select-file',
   selectPrivateKeyFile: 'ssh:select-key-file',
   unlockVault: 'vault:unlock',
+  /** main -> main window only */
+  vaultSynced: 'vault:synced',
+  /** main -> secondary windows only */
+  connectionsChanged: 'vault:connections-changed',
+  /** invoke, main window only */
+  restoreLocalParts: 'vault:restore-local-parts',
   saveCurrentVault: 'vault:save-current',
   lockVault: 'vault:lock',
   vaultActivity: 'vault:activity',
@@ -183,18 +193,23 @@ export interface UnlockVaultRequest {
   password: string;
 }
 
+/** revision: optional until the W2 tightening (T8), then always set. */
 export interface UnlockVaultResult {
   filePath: string;
   vault: Vault;
+  revision?: number;
 }
 
+/** baseRevision: revision of the state `vault` was built from; optional until T8, main requires an int >= 1 from W1 on. */
 export interface SaveCurrentVaultRequest {
   vault: Vault;
+  baseRevision?: number;
 }
 
 export interface VaultSessionResult {
   filePath: string;
   vault: Vault;
+  revision?: number;
 }
 
 export interface SaveVaultRequest {
@@ -210,7 +225,16 @@ export type SaveVaultResult =
   | {
       canceled: false;
       filePath: string;
+      revision?: number;
     };
+
+/** Pushed by main after a sync committed to the open vault; the renderer adopts it only with a higher revision. */
+export interface VaultSyncedInfo { filePath: string; vault: Vault; revision: number; applied: ConnectionDelta; droppedToolbarItems: number }
+/** Secondary windows get the ids only, never vault content. */
+export interface ConnectionsChangedInfo { applied: ConnectionDelta }
+export type RestoreLocalPartsResult =
+  | { canceled: true }
+  | { canceled: false; filePath: string; vault: Vault; revision: number; toolbar: number; windows: number; nodes: number; skipped: number };
 
 /** Version check state for the main window; see docs/superpowers/specs/2026-10-24-import-update-design.md. */
 export type UpdateInstallKind = 'deb' | 'appimage' | 'setup' | 'portable';
@@ -232,6 +256,13 @@ export interface DesktopApi {
   syncSetBeta: (enabled: boolean) => Promise<import('./sync-status').SyncStatus>;
   syncUnlink: () => Promise<import('./sync-status').SyncStatus>;
   onSyncStatus: (listener: (status: import('./sync-status').SyncStatus) => void) => () => void;
+  syncSetInterval: (minutes: SyncIntervalMinutes) => Promise<SyncStatus>;
+  /** Main window only; a sync adopted into the open vault. */
+  onVaultSynced: (listener: (info: VaultSyncedInfo) => void) => () => void;
+  /** Secondary windows only. */
+  onConnectionsChanged: (listener: (info: ConnectionsChangedInfo) => void) => () => void;
+  /** Main window only; file dialog for a sync backup, then fills gaps in the local parts. */
+  restoreLocalParts: () => Promise<RestoreLocalPartsResult>;
   /** Development-only remote view lab, enabled by SHELLHERD_REMOTE_LAB=1 independently of the sync lab. */
   remoteLabEnabled: boolean;
   remoteLabAction: (request: import('./remote-lab').RemoteLabRequest) => Promise<import('./remote-lab').RemoteLabReply>;

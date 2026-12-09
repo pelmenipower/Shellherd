@@ -38,5 +38,5 @@ export type SyncLabErrorCode = 'unavailable' | 'invalid' | 'stale' | 'connection
   | 'invite' | 'enrollmentLocked' | 'syncRotated' | 'syncRotateBlocked' | 'syncRotateRaced' | 'syncRoster' | 'syncInviteKey'
   | 'certificate' | 'certificateChanged' | 'syncInteractive';
 /** recoveryCode and inviteCode exist only in a reply, never in SyncLabState. */
-export type SyncLabReply = { ok: true; state: SyncLabState; vaultChanged?: { filePath: string; vault: Vault }; recoveryCode?: string; inviteCode?: string }
+export type SyncLabReply = { ok: true; state: SyncLabState; vaultChanged?: { filePath: string; vault: Vault; revision?: number }; recoveryCode?: string; inviteCode?: string }
   | { ok: false; code: SyncLabErrorCode; state?: SyncLabState; certificate?: SyncLabCertificate };
