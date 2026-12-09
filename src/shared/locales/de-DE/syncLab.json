@@ -148,8 +148,6 @@
     "syncing": "Sync läuft …",
     "synced": "Sync: aktuell",
     "syncedTitle": "Zuletzt {{time}}",
-    "incoming": "Sync: Änderungen bereit",
-    "incomingTitle": "Klicken, um die Änderungen vom Server zu übernehmen",
     "offline": "Sync: offline – lokale Kopie",
     "conflict": "Sync: Konflikt",
     "attention": "Sync: Aktion nötig",

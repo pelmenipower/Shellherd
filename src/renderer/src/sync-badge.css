@@ -3,6 +3,6 @@
 .sync-badge:hover { background: var(--color-bg-hover); border-color: var(--color-border-strong); }
 .sync-badge-dot { flex: 0 0 var(--size-dot); width: var(--size-dot); height: var(--size-dot); border-radius: 50%; background: var(--color-text-muted); }
 .sync-badge[data-phase='synced'] .sync-badge-dot { background: var(--color-ok); }
-.sync-badge[data-phase='syncing'] .sync-badge-dot, .sync-badge[data-phase='incoming'] .sync-badge-dot, .sync-badge[data-phase='offline'] .sync-badge-dot { background: var(--color-warn); }
+.sync-badge[data-phase='syncing'] .sync-badge-dot, .sync-badge.sync-badge[data-phase='offline'] .sync-badge-dot { background: var(--color-warn); }
 .sync-badge[data-phase='conflict'] .sync-badge-dot, .sync-badge[data-phase='attention'] .sync-badge-dot { background: var(--color-danger); }
 @media (max-width: 650px) { .sync-badge-text { display: none; } }

@@ -193,23 +193,22 @@ export interface UnlockVaultRequest {
   password: string;
 }
 
-/** revision: optional until the W2 tightening (T8), then always set. */
 export interface UnlockVaultResult {
   filePath: string;
   vault: Vault;
-  revision?: number;
+  revision: number;
 }
 
-/** baseRevision: revision of the state `vault` was built from; optional until T8, main requires an int >= 1 from W1 on. */
+/** baseRevision: revision of the state `vault` was built from; main requires an int >= 1. */
 export interface SaveCurrentVaultRequest {
   vault: Vault;
-  baseRevision?: number;
+  baseRevision: number;
 }
 
 export interface VaultSessionResult {
   filePath: string;
   vault: Vault;
-  revision?: number;
+  revision: number;
 }
 
 export interface SaveVaultRequest {
@@ -225,7 +224,7 @@ export type SaveVaultResult =
   | {
       canceled: false;
       filePath: string;
-      revision?: number;
+      revision: number;
     };
 
 /** Pushed by main after a sync committed to the open vault; the renderer adopts it only with a higher revision. */

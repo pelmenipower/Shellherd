@@ -10,7 +10,6 @@ describe('syncBadgeView', () => {
     expect(syncBadgeView(server('syncing'))).toEqual({ textKey: 'syncLab:chip.syncing', tone: 'warn' });
     expect(syncBadgeView(server('offline'))).toEqual({ textKey: 'syncLab:chip.offline', tone: 'warn' });
     expect(syncBadgeView(server('conflict'))).toEqual({ textKey: 'syncLab:chip.conflict', tone: 'danger' });
-    expect(syncBadgeView(server('incoming'))).toEqual({ textKey: 'syncLab:chip.incoming', titleKey: 'syncLab:chip.incomingTitle', tone: 'warn' });
   });
   it('titles "synced" with the time only when one is known', () => {
     expect(syncBadgeView(server('synced', { syncedAt: 5 }))).toEqual({ textKey: 'syncLab:chip.synced', titleKey: 'syncLab:chip.syncedTitle', tone: 'ok' });
