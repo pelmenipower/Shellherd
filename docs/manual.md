@@ -129,6 +129,8 @@ In the pane header menu, `Send input to all panes` turns it on; the entry appear
 
 The gear on the right of the header opens the settings, as does `Ctrl+,`. Before unlocking, the `Settings` link at the bottom of the start card leads there. Every value applies immediately; there is no “Save”. Detached windows have no settings of their own; language, appearance and vault settings still apply there. While an RDP session has the focus, shortcuts go to the remote computer, `Ctrl+,` included.
 
+With a vault open, the settings are split into six tabs: `General`, `Vault`, `Connections`, `Terminal`, `Views` and `AI assistant`. Use the mouse or `←`/`→` (and `Home`/`End`) on the tab bar; the selection follows the focus. The dialog reopens on the tab you used last. Without an open vault there is a single section and no tabs.
+
 ### Language
 
 Shellherd follows the system language by default: German on a German Windows, English otherwise. The `Language` setting under Settings → General offers `System`, `Deutsch` and `English`. A change takes effect immediately in all windows, without a restart. The choice is stored in `settings.json` in the user data folder (`%APPDATA%\Shellherd\settings.json`), not in the vault.
@@ -191,6 +193,10 @@ Under Settings → Terminal (after unlocking) there are font, font size, scrollb
 
 - **Font:** A name, not a list of installed fonts. Empty or not installed on this computer, Shellherd uses Consolas, then Cascadia Mono and a standard monospace font.
 - **Scrollback:** Every line takes memory; 10,000 lines need about 15 MB per terminal, up to 240 MB with 16 open terminals. A smaller value trims the scrollback of open terminals.
+
+### Views
+
+Settings → Views (after unlocking) sets a color per view type: `Terminal`, `SFTP`, `Containers`, `Kubernetes` and `Remote desktop`. The choices are `None`, `Red`, `Orange`, `Yellow`, `Green`, `Blue` and `Violet`. The color shows as a narrow edge on the left of the tab and of the sub-entry in the sidebar. It is a category only, never a state. Defaults: SFTP red, containers blue, Kubernetes yellow, terminal and remote desktop without a color. The choice applies to the whole vault (also in detached windows and on other devices that open it).
 
 ### AI providers
 
@@ -435,10 +441,10 @@ Imported are host, port, user name, key path, port forwards and, for WinSCP and 
 ## Containers and VMs
 
 When you expand an SSH connection, Shellherd detects whether Docker and Podman
-are installed and shows one entry per runtime, `Docker view` or
-`Podman view`; a click opens the container view or switches to an
+are installed and shows one entry per runtime, `Docker` or
+`Podman`; a click opens the container view or switches to an
 already open tab. Another tab can be opened from the entry's context menu
-(`Open Docker view`). Proxmox LXC containers and VMs still appear as a
+(`Open Docker`). Proxmox LXC containers and VMs still appear as a
 list. Every expansion reloads. Nothing is installed on the server.
 Double-clicking or pressing Enter opens a shell only in running LXC containers. VMs
 offer `Serial console` in the context menu; this only works with a
@@ -446,7 +452,9 @@ serial port.
 The context menu of Proxmox guests contains `Open shell`, `Start`,
 `Shut down` and `Stop`. A hard stop of a VM asks first.
 
-`This computer` shows `Docker view` and `Podman view` if the respective
+At the top of every expanded SSH connection sits the entry `SFTP`, right away and regardless of whether detection is still running, fails or finds no runtime. A click or `Enter` switches to an open file view of that connection or opens one; `Open SFTP` in the entry's context menu always opens another. If you open SFTP while a connected SSH terminal of the same connection is active, the file view starts in that terminal's current folder (Linux servers only), otherwise in the home folder. With several panes, the terminal of the pane whose button you press, or of the focused pane, counts. Because expanding itself opens a connection for detection, connections with a code prompt ask twice; `Open SFTP` in the connection's context menu asks only once. That menu entry and the button in the header of an SSH pane stay.
+
+`This computer` shows `Docker` and `Podman` if the respective
 CLI is installed. This is checked after the vault is unlocked and can be repeated
 via the context menu of the free area in the connection tree (`Find local runtimes`).
 
@@ -555,7 +563,7 @@ The cluster tab shows nodes, workloads, pods and events live. A status bar below
 header shows the state: “Live” with the age of the data (“updated 12 s ago”); while
 reconnecting, in yellow, the host and the attempt (“Connecting via k8s-cp2… (attempt 2)”);
 afterwards, briefly in green, “Reconnected via <host>”. The table stays readable and unchanged
-during this and is no longer greyed out; actions that change something or need a connection
+during this and is no longer grayed out; actions that change something or need a connection
 are locked until the cluster is reachable again. `Enter` drills down,
 for example from a deployment through its pods to the containers, `Esc` goes back
 one level. At the bottom, a pane opens for logs (`l`), shell (`s`), events
@@ -606,21 +614,21 @@ Right-click a running pod or a service → `Forward port…`. In the dialog you 
 
 Right-click a Deployment, StatefulSet, DaemonSet, Job or Service → `Logs of all pods`. The **Logs** tab in the bottom panel then shows the logs of all its containers together. With the row only selected, `Show logs of all pods` starts the view; scrolling through rows alone never opens streams.
 
-- **Order:** by the timestamp Kubernetes adds to every line, in UTC (`HH:MM:SS.mmm`), even when a node runs in local time. Each line starts with `pod/container` in one of four colours. If the node clocks drift apart, the order across pods can be off by that drift.
+- **Order:** by the timestamp Kubernetes adds to every line, in UTC (`HH:MM:SS.mmm`), even when a node runs in local time. Each line starts with `pod/container` in one of four colors. If the node clocks drift apart, the order across pods can be off by that drift.
 - **Filter and sources:** `Filter` shows only lines that contain the text, in the prefix or the message; matches are marked. Clicking a container chip hides it and shows it again.
 - **Follow:** New lines appear at the bottom. Scroll up and the view stops; `Follow (12 new)` shows what came in, and a click jumps to the end.
 - **Rollouts:** New pods join by themselves as soon as their container runs. Ended pods stay with “ended”. When a container restarts, Shellherd reads on from the last line. When a proxy or load balancer ends a quiet stream, Shellherd reads on after 5 seconds. When a stream fails, its chip shows “error” with the reason in the tooltip; switching `Compact`/`Raw` starts the view again.
-- **`Compact` / `Raw`** work as for single logs; colours from the app are removed. `Copy` takes all matches, including those not shown.
+- **`Compact` / `Raw`** work as for single logs; colors from the app are removed. `Copy` takes all matches, including those not shown.
 - **Limits:** at most 20 containers at once (more wait and move up), the last 200 lines per container, 10,000 lines in total, the newest 2,000 matches shown. Lines over 4,000 characters are cut. With more than 8,000 lines per second Shellherd skips some and says so. Only the selector’s `matchLabels` count, as with “Show pods”; init containers are not included. After 100 containers in one view no new ones join; switching `Compact`/`Raw` starts the view again.
 - **Permissions:** `list` and `watch` on pods and `get` on `pods/log`. “Read-only” allows the view. Changing the row, the tab or the format ends it; after a reconnect it starts again.
 
 ### Permission pre-check
 
-Shellherd asks once per namespace what the Kubernetes account may do (`SelfSubjectRulesReview`, a pure query with no effect on the cluster). Context menu entries the account may not run are greyed out up front and name the missing permission, e.g. “No permission: patch on deployments in shop”. This covers restart, scale, delete, cordon/uncordon, suspend, resume and `Run now…`, as well as logs, shell, `Logs of all pods` and `Forward port…`. The keys `r`, `S`, `Ctrl+D`, `s`, `l` and `p` report the same reason.
+Shellherd asks once per namespace what the Kubernetes account may do (`SelfSubjectRulesReview`, a pure query with no effect on the cluster). Context menu entries the account may not run are grayed out up front and name the missing permission, e.g. “No permission: patch on deployments in shop”. This covers restart, scale, delete, cordon/uncordon, suspend, resume and `Run now…`, as well as logs, shell, `Logs of all pods` and `Forward port…`. The keys `r`, `S`, `Ctrl+D`, `s`, `l` and `p` report the same reason.
 
 - Shellherd asks at most once a minute per namespace while the cluster tab is visible, and right after a reconnect. A permission granted a moment ago can therefore look blocked for up to a minute.
 - If the cluster cannot answer completely (for example with an external authorizer as on GKE or with Azure RBAC), if the query is forbidden, reports an evaluation error (such as a binding to a deleted role) or takes longer than 10 seconds, Shellherd greys out nothing; a missing permission then shows up as before, when you run the action.
-- Rules that only cover certain object names count as allowed. Only what certainly fails is greyed out.
+- Rules that only cover certain object names count as allowed. Only what certainly fails is grayed out.
 - Nodes are checked with the rules of the cluster’s default namespace.
 
 ### Analyze with AI
@@ -655,9 +663,9 @@ Right-click a pod, a Deployment, StatefulSet, DaemonSet, a Job or an event → `
 In the cluster entry (`Edit` → “Web interfaces (optional)”) you can enter the address of Argo CD and of Harbor, for example `https://argocd.example.com` and `https://harbor.example.com`. Only `https` addresses without a user name are allowed.
 
 - **Recognizing Argo CD:** If an object carries the annotation `argocd.argoproj.io/tracking-id` (default since Argo CD 3) or the label `argocd.argoproj.io/instance`, its context menu shows “Argo CD: app …” at the top. Shellherd does not evaluate the label `app.kubernetes.io/instance`, because Helm sets it too.
-- **`Open in Argo CD`** opens the app in your browser. Without an address the entry is greyed out and says why.
+- **`Open in Argo CD`** opens the app in your browser. Without an address the entry is grayed out and says why.
 - **Self-heal hint:** Scaling, suspending, resuming and deleting a job on an object that Argo CD manages say in the confirmation whether Argo CD reverts the change, with the app’s sync and health status. For this Shellherd reads the Application in the cluster (`get` on `applications.argoproj.io`, in the namespace `argocd` or the namespace before `_` in the app name). If the account may not do that, if Argo CD runs in another cluster or if the cluster does not answer within 5 seconds, it says “may revert differences from Git (self-heal)”. For a restart the confirmation says that Argo CD usually does not revert it.
-- **`Open in Harbor`** is offered on pods, containers, Deployments, StatefulSets and DaemonSets when the registry host of the image matches the Harbor address. For pods the link leads to the running artifact (with the vulnerability scan, if Harbor scans) as long as the cluster reports its digest; otherwise, and for workloads, it leads to the repository page with all tags. If the image lies elsewhere, the entry is greyed out: “Image is not in harbor.example.com.”
+- **`Open in Harbor`** is offered on pods, containers, Deployments, StatefulSets and DaemonSets when the registry host of the image matches the Harbor address. For pods the link leads to the running artifact (with the vulnerability scan, if Harbor scans) as long as the cluster reports its digest; otherwise, and for workloads, it leads to the repository page with all tags. If the image lies elsewhere, the entry is grayed out: “Image is not in harbor.example.com.”
 - **Read-only, links only:** Shellherd triggers no sync, no refresh, no rollback and no scan, and never queries Argo CD or Harbor itself. It only opens your browser; sign-in and permissions are handled there by Argo CD and Harbor as usual. The host of a link always comes from the cluster entry. Labels, annotations and image names from the cluster only decide the path.
 - **Limits:** If the Applications live in a namespace other than `argocd` (for example `openshift-gitops`), the confirmation says “may revert”. Harbor links use the project name instead of Harbor’s internal project ID. If Harbor shows the project list or an error page instead of the artifact, your Harbor version does not accept the name.
 

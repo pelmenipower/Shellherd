@@ -4,9 +4,10 @@ import { exampleVault } from '../../shared/vault/example';
 import { i18n } from './i18n';
 import { DEFAULT_TIMEOUTS } from '../../shared/vault/timeouts';
 import { DEFAULT_TERMINAL_SETTINGS, TERMINAL_LIMITS } from '../../shared/vault/terminal-settings';
-import { aiProviderSummary, parseFontFamily, parseGroupedNumber, settingsSections, withAutoLockMinutes, withConfirmBeforeClosing, withTerminal, withTimeouts } from './settings-sections';
+import { DEFAULT_VIEW_COLORS } from '../../shared/vault/view-colors';
+import { aiProviderSummary, initialSettingsSection, parseFontFamily, parseGroupedNumber, rememberSettingsSection, settingsSections, withAutoLockMinutes, withConfirmBeforeClosing, withTerminal, withTimeouts, withViewColors } from './settings-sections';
 
-afterEach(async () => { await i18n.changeLanguage('de-DE'); });
+afterEach(async () => { await i18n.changeLanguage('de-DE'); rememberSettingsSection('general'); });
 
 const openai = { id: 'p1', name: 'OpenAI', kind: 'openai', model: 'gpt' } as const;
 const azure = { id: 'p2', name: 'Azure', kind: 'azure', model: 'gpt' } as const;
@@ -18,7 +19,7 @@ describe('settingsSections', () => {
 
   it('offers all sections with a vault', () => {
     const vault = { ...exampleVault } satisfies Vault;
-    expect(settingsSections(vault)).toEqual(['general', 'vault', 'connections', 'terminal', 'assistant']);
+    expect(settingsSections(vault)).toEqual(['general', 'vault', 'connections', 'terminal', 'views', 'assistant']);
   });
 });
 
@@ -140,5 +141,45 @@ describe('parseGroupedNumber', () => {
     expect(parseGroupedNumber('1.000.0', scrollback)).toBeNull();
     expect(parseGroupedNumber('', scrollback)).toBeNull();
     expect(parseGroupedNumber('abc', scrollback)).toBeNull();
+  });
+});
+
+describe('initialSettingsSection', () => {
+  const vault = { ...exampleVault } satisfies Vault;
+
+  it('starts on general by default', () => {
+    expect(initialSettingsSection(vault)).toBe('general');
+    expect(initialSettingsSection(null)).toBe('general');
+  });
+
+  it('maps the initial focus to its section, only with a vault', () => {
+    expect(initialSettingsSection(vault, 'manageAi')).toBe('assistant');
+    expect(initialSettingsSection(vault, 'manageHostKeys')).toBe('connections');
+    expect(initialSettingsSection(null, 'manageAi')).toBe('general');
+    expect(initialSettingsSection(null, 'manageHostKeys')).toBe('general');
+    expect(initialSettingsSection(vault, 'close')).toBe('general');
+  });
+
+  it('restores the remembered section if offered', () => {
+    rememberSettingsSection('views');
+    expect(initialSettingsSection(vault)).toBe('views');
+    expect(initialSettingsSection(null)).toBe('general');
+    expect(initialSettingsSection(vault, 'manageAi')).toBe('assistant');
+  });
+});
+
+describe('withViewColors', () => {
+  const base = { theme: 'dark', autoLockMinutes: 7, confirmBeforeClosingSession: true } as const;
+
+  it('stores all five kinds with defaults plus the change', () => {
+    const next = withViewColors(base, 'files', 'green');
+    expect(next).not.toBe(base);
+    expect(next.viewColors).toEqual({ ...DEFAULT_VIEW_COLORS, files: 'green' });
+    expect(next.autoLockMinutes).toBe(7);
+  });
+
+  it('keeps the other kinds of an existing object', () => {
+    const next = withViewColors({ ...base, viewColors: { rdp: 'violet' } }, 'terminal', 'none');
+    expect(next.viewColors).toEqual({ ...DEFAULT_VIEW_COLORS, rdp: 'violet', terminal: 'none' });
   });
 });

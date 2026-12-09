@@ -29,9 +29,9 @@ export const NEW_CONNECTION_KINDS: { protocol: ConnectionProtocol | 'ftp'; plann
   { protocol: 'bash' },
   { protocol: 'zsh' },
   { protocol: 'fish' },
-  { protocol: 'aicli' },
   { protocol: 'sftp' },
   { protocol: 'kubernetes' },
+  { protocol: 'aicli' },
   { protocol: 'ftp', planned: true },
 ];
 

@@ -30,6 +30,7 @@ const desktopApi: DesktopApi = {
   onRemoteLabEvent: listener => subscribe('remote-lab:event', listener),
   sshRemotePath: request => ipcRenderer.invoke('ssh:remote-path', request),
   sshToolbar: request => ipcRenderer.invoke('ssh:toolbar', request),
+  sshCwd: request => ipcRenderer.invoke('ssh:cwd', request),
   capabilities: JSON.parse(process.argv.find(arg => arg.startsWith('--shellherd-capabilities='))?.slice('--shellherd-capabilities='.length) ?? '{"platform":"unknown","rdp":false,"windowsHello":false,"fileAssociation":false,"registryImport":false,"localShells":[]}'),
   windowReady: () => ipcRenderer.invoke('window:ready'),
   windowCloseReady: () => ipcRenderer.invoke('window:close-ready'),

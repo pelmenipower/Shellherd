@@ -121,10 +121,17 @@ async function waitPhase(step, wanted, timeout = 20000) {
 }
 const chip = phaseName => `button.sync-badge[data-phase="${phaseName}"]`;
 
-async function openSettings() {
+// The settings dialog has tabs and remembers the last one; the beta block sits in Allgemein (the default here).
+async function openSettings(tab = 'Allgemein') {
   await waitFor('Einstellungen-Zugang', has('.settings-button'));
   await call('eval', `document.querySelector('.settings-button').click()`);
   await waitFor('Einstellungen', has('dialog.settings-dialog[open]'));
+  await settingsTab(tab);
+}
+async function settingsTab(tab) {
+  if (!await evaluate(has('dialog.settings-dialog [role="tab"]'))) return;
+  await click(`dialog.settings-dialog [role="tab"]:has-text("${tab}")`);
+  await waitFor(`Tab ${tab}`, `document.querySelector('dialog.settings-dialog [role="tab"][aria-selected="true"]')?.textContent.trim() === ${JSON.stringify(tab)}`);
 }
 async function closeSettings() {
   await call('key', undefined, '?k=Escape');
@@ -182,6 +189,7 @@ async function run(servers) {
   // 2. The linked vault: the automatic run at switch-on ends in "attention" (the certificate is not trusted yet).
   await waitPhase('Auto-Lauf nach dem Einschalten', 'attention', 30000);
   const vaultBlock = 'dialog.settings-dialog section.settings-vault-sync';
+  await settingsTab('Vault');
   await waitFor('Vault-Block (verknüpft)', has(vaultBlock));
   await evaluate(`document.querySelector(${JSON.stringify(vaultBlock)}).scrollIntoView({ block: 'center' })`);
   await pause(300);

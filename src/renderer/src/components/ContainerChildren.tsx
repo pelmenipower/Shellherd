@@ -7,6 +7,8 @@ import { groupItems, itemCommands, runtimeEntries } from '../container-tree';
 import { ContextMenu } from './ContextMenu';
 import { useT } from '../i18n';
 import type { ContextMenuEntry } from './ContextMenu';
+import type { ViewKind } from '../../../shared/view-kind';
+import type { ViewColor } from '../../../shared/vault/view-colors';
 
 interface ContainerChildrenProps extends Omit<ContainerTreeProps, 'state' | 'onExpand'> {
   hostId: string;
@@ -18,7 +20,12 @@ interface ContainerChildrenProps extends Omit<ContainerTreeProps, 'state' | 'onE
   onRefresh: () => void;
   /** File view entry of an SSH host, always the first child; omitted for "Dieser Computer". reuse=true focuses an open file tab. */
   files?: { onOpen: (reuse: boolean) => void };
+  /** Edge colour per view kind; omitted shows no edge. */
+  viewColors?: Record<ViewKind, ViewColor>;
 }
+
+/** 'none' and absent both mean no attribute. */
+const edge = (color: ViewColor | undefined) => color === undefined || color === 'none' ? undefined : color;
 
 const STATE_LABEL_KEYS = {
   running: 'containers:tree.state.running', paused: 'containers:tree.state.paused', stopped: 'containers:tree.state.stopped',
@@ -26,7 +33,7 @@ const STATE_LABEL_KEYS = {
 
 type MenuTarget = { x: number; y: number } & ({ item: DiscoveredItem } | { runtime: ContainerRuntime } | { files: true });
 
-export function ContainerChildren({ hostId, hostName, discovery, depth, disabled, onOpen, onOpenView, onAction, onRefresh, files }: ContainerChildrenProps) {
+export function ContainerChildren({ hostId, hostName, discovery, depth, disabled, onOpen, onOpenView, onAction, onRefresh, files, viewColors }: ContainerChildrenProps) {
   const { t } = useT();
   const [menu, setMenu] = useState<MenuTarget | null>(null);
   const indent = { paddingLeft: `${depth * 14 + 26}px` };
@@ -58,7 +65,7 @@ export function ContainerChildren({ hostId, hostName, discovery, depth, disabled
     {menu && <ContextMenu x={menu.x} y={menu.y} label={menuLabel} entries={menuEntries} onClose={() => setMenu(null)} />}
     <ul className="container-children" aria-busy={!discovery || discovery.status === 'loading' || (discovery.status === 'ready' && discovery.refreshing === true)}>
     {filesEntry && <li key="files">
-      <div className="vault-tree-row container-row" style={{ paddingLeft: `${depth * 14 + 14}px` }}
+      <div className="vault-tree-row container-row" data-view-color={edge(viewColors?.files)} style={{ paddingLeft: `${depth * 14 + 14}px` }}
         onContextMenu={event => { event.preventDefault(); event.stopPropagation(); if (!disabled) setMenu({ x: event.clientX, y: event.clientY, files: true }); }}>
         <span className="tree-toggle-spacer" />
         <button className="tree-node-button" type="button" disabled={disabled}
@@ -84,10 +91,10 @@ export function ContainerChildren({ hostId, hostName, discovery, depth, disabled
     {(!discovery || discovery.status === 'loading') && <li><p className="tree-empty container-note" style={indent} role="status">{t('containers:tree.searching')}</p></li>}
     {discovery?.status === 'error' && <li><p className="tree-error container-note" style={indent} role="alert">{discovery.message}{' '}
       <button type="button" className="link-button" disabled={disabled} onClick={onRefresh}>{t('common:actions.retry')}</button></p></li>}
-    {ready && !runtimes.length && !groups.length && <li><p className="tree-empty container-note" style={indent}>
-      {ready.result.runtimes.includes('proxmox') ? t('containers:tree.noGuests') : t('containers:tree.noRuntime')}</p></li>}
+    {ready && !runtimes.length && !groups.length && ready.result.runtimes.includes('proxmox') && <li><p className="tree-empty container-note" style={indent}>
+      {t('containers:tree.noGuests')}</p></li>}
     {runtimes.map(runtime => <li key={`runtime:${runtime}`}>
-      <div className="vault-tree-row container-row" style={{ paddingLeft: `${depth * 14 + 14}px` }}
+      <div className="vault-tree-row container-row" data-view-color={edge(viewColors?.containers)} style={{ paddingLeft: `${depth * 14 + 14}px` }}
         onContextMenu={event => { event.preventDefault(); event.stopPropagation(); if (!disabled) setMenu({ x: event.clientX, y: event.clientY, runtime }); }}>
         <span className="tree-toggle-spacer" />
         <button className="tree-node-button" type="button" disabled={disabled || !onOpenView}

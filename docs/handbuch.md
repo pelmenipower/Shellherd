@@ -129,6 +129,8 @@ Im Menü des Bereichskopfs schaltet `Eingabe an alle Bereiche senden` ein; der E
 
 Das Zahnrad rechts in der Kopfzeile öffnet die Einstellungen, ebenso `Strg+,`. Vor dem Entsperren führt der Link `Einstellungen` unten auf der Startkarte dorthin. Alle Werte gelten sofort, ein „Speichern“ gibt es nicht. Nebenfenster haben keine eigenen Einstellungen; Sprache, Darstellung und Vault-Einstellung gelten dort trotzdem. Hat eine RDP-Sitzung den Fokus, gehen Tastenkürzel an den entfernten Rechner, auch `Strg+,`.
 
+Mit geöffnetem Vault sind die Einstellungen in sechs Tabs gegliedert: `Allgemein`, `Vault`, `Verbindungen`, `Terminal`, `Ansichten` und `KI-Assistent`. Die Tab-Leiste bedienst du mit der Maus oder mit `←`/`→` (sowie `Pos1`/`Ende`); die Auswahl folgt dem Fokus. Beim nächsten Öffnen steht wieder der zuletzt gewählte Tab da. Ohne offenen Vault gibt es nur den Bereich ohne Tabs.
+
 ### Sprache
 
 Shellherd gibt es auf Deutsch und Englisch. Standard ist die Systemsprache: Bei deutscher Windows-Anzeigesprache startet Shellherd auf Deutsch, sonst auf Englisch.
@@ -193,6 +195,10 @@ Unter Einstellungen → Terminal (nach dem Entsperren) stehen Schriftart, Schrif
 
 - **Schriftart:** Ein Name, keine Liste der installierten Schriften. Leer oder auf diesem Computer nicht installiert, nimmt Shellherd Consolas, danach Cascadia Mono und eine Standard-Festbreitenschrift.
 - **Verlauf:** Jede Zeile belegt Speicher; 10.000 Zeilen brauchen etwa 15 MB je Terminal, bei 16 offenen Terminals bis zu 240 MB. Ein kleinerer Wert kürzt den Verlauf offener Terminals.
+
+### Ansichten
+
+Unter Einstellungen → Ansichten (nach dem Entsperren) legst du je Ansichtsart eine Farbe fest: `Terminal`, `SFTP`, `Container`, `Kubernetes` und `Remotedesktop`. Zur Wahl stehen `Keine`, `Rot`, `Orange`, `Gelb`, `Grün`, `Blau` und `Violett`. Die Farbe erscheint als schmale Kante links am Tab und am Untereintrag in der Seitenleiste. Sie ist nur eine Kategorie und kein Zustand. Vorgabe: SFTP rot, Container blau, Kubernetes gelb, Terminal und Remotedesktop ohne Farbe. Die Wahl gilt für den ganzen Vault (auch in Nebenfenstern und auf anderen Geräten, die ihn öffnen).
 
 ### KI-Anbieter
 
@@ -456,10 +462,10 @@ Unter `Weitere Angaben` einer SSH-Verbindung legst du Port-Weiterleitungen fest
 ## Container und VMs
 
 Beim Aufklappen einer SSH-Verbindung erkennt Shellherd, ob Docker und Podman
-installiert sind, und zeigt je Laufzeit einen Eintrag `Docker-Ansicht` bzw.
-`Podman-Ansicht`; ein Klick öffnet die Container-Ansicht oder wechselt zu einem
+installiert sind, und zeigt je Laufzeit einen Eintrag `Docker` bzw.
+`Podman`; ein Klick öffnet die Container-Ansicht oder wechselt zu einem
 bereits offenen Tab. Ein weiterer Tab entsteht über das Kontextmenü des Eintrags
-(`Docker-Ansicht öffnen`). Proxmox-LXC-Container und -VMs erscheinen weiterhin als
+(`Docker öffnen`). Proxmox-LXC-Container und -VMs erscheinen weiterhin als
 Liste. Jedes Aufklappen lädt neu. Auf dem Server wird nichts installiert.
 Doppelklick oder Enter öffnet eine Shell nur in laufenden LXC-Containern. VMs
 bieten über das Kontextmenü `Serielle Konsole` an; das funktioniert nur mit einer
@@ -467,9 +473,9 @@ seriellen Schnittstelle.
 Das Kontextmenü der Proxmox-Gäste enthält `Shell öffnen`, `Starten`,
 `Herunterfahren` und `Stoppen`. Ein hartes Stoppen einer VM fragt vorher nach.
 
-Ganz oben unter jeder aufgeklappten SSH-Verbindung steht der Eintrag `Dateiansicht (SFTP)`, sofort und unabhängig davon, ob die Erkennung noch läuft, fehlschlägt oder keine Laufzeit findet. Ein Klick oder `Enter` wechselt zu einer offenen Dateiansicht dieser Verbindung oder öffnet eine; `Dateiansicht öffnen` im Kontextmenü des Eintrags öffnet immer eine weitere. Die Dateiansicht braucht keine Terminal-Sitzung: Sie meldet sich selbst an, mit demselben Sprunghost, denselben Anmeldedialogen und derselben Prüfung des Server-Schlüssels. Sie zeigt die Dateien des Hosts, nicht die eines Containers. Bietet der Server kein SFTP an, meldet der Tab „Der Server bietet kein SFTP an.“ Weil das Aufklappen selbst eine Verbindung für die Erkennung öffnet, fragen Verbindungen mit Code-Abfrage dabei zweimal; `Dateien öffnen (SFTP)` im Kontextmenü der Verbindung fragt nur einmal. Dieser Menüpunkt und der Knopf im Kopf eines SSH-Bereichs bleiben erhalten.
+Ganz oben unter jeder aufgeklappten SSH-Verbindung steht der Eintrag `SFTP`, sofort und unabhängig davon, ob die Erkennung noch läuft, fehlschlägt oder keine Laufzeit findet. Ein Klick oder `Enter` wechselt zu einer offenen Dateiansicht dieser Verbindung oder öffnet eine; `SFTP öffnen` im Kontextmenü des Eintrags öffnet immer eine weitere. Die Dateiansicht braucht keine Terminal-Sitzung: Sie meldet sich selbst an, mit demselben Sprunghost, denselben Anmeldedialogen und derselben Prüfung des Server-Schlüssels. Öffnest du SFTP, während ein verbundenes SSH-Terminal derselben Verbindung aktiv ist, startet die Dateiansicht in dessen aktuellem Ordner (nur Linux-Server), sonst im Home-Ordner. Das gilt für den Knopf im Kopf des Bereichs, für den Eintrag und für das Kontextmenü; bei mehreren Bereichen zählt das Terminal des Bereichs, dessen Knopf du drückst bzw. der gerade den Fokus hat. Die Dateiansicht zeigt die Dateien des Hosts, nicht die eines Containers. Bietet der Server kein SFTP an, meldet der Tab „Der Server bietet kein SFTP an.“ Weil das Aufklappen selbst eine Verbindung für die Erkennung öffnet, fragen Verbindungen mit Code-Abfrage dabei zweimal; `SFTP öffnen` im Kontextmenü der Verbindung fragt nur einmal. Dieser Menüpunkt und der Knopf im Kopf eines SSH-Bereichs bleiben erhalten.
 
-`Dieser Computer` zeigt `Docker-Ansicht` und `Podman-Ansicht`, sofern die jeweilige
+`Dieser Computer` zeigt `Docker` und `Podman`, sofern die jeweilige
 CLI installiert ist. Das wird nach dem Entsperren des Vaults geprüft und lässt sich
 über das Kontextmenü der freien Fläche im Verbindungsbaum (`Lokale Laufzeiten suchen`)
 wiederholen.

@@ -104,17 +104,21 @@ const KEYSTORE_STANDIN = `const s = electron.safeStorage;
   }
   return true;`;
 
-async function openSettings(side) {
+// The settings dialog has tabs (only with a vault) and remembers the last one, so every caller names its tab.
+async function openSettings(side, tab) {
   await side.waitFor('Einstellungen-Zugang', `${has('.settings-button')} || ${has('footer button.link-button')}`);
   await side.call('eval', `(document.querySelector('.settings-button') ?? document.querySelector('footer button.link-button')).click()`);
   await side.waitFor('Einstellungen', has('dialog.settings-dialog[open]'));
+  if (!await side.evaluate(has('dialog.settings-dialog [role="tab"]'))) return;
+  await side.click(`dialog.settings-dialog [role="tab"]:has-text("${tab}")`);
+  await side.waitFor(`Tab ${tab}`, `document.querySelector('dialog.settings-dialog [role="tab"][aria-selected="true"]')?.textContent.trim() === ${JSON.stringify(tab)}`);
 }
 
 // Switches the beta on through the checkbox in Settings → General (the user path) and waits until the main process agrees.
 async function enableBeta(side) {
   await side.call('main', KEYSTORE_STANDIN);
-  await openSettings(side);
-  const box = 'dialog.settings-dialog section.settings-beta-sync input[type=checkbox]';
+  await openSettings(side, 'Allgemein');
+  const box ='dialog.settings-dialog section.settings-beta-sync input[type=checkbox]';
   await side.waitFor(`Beta-Checkbox „${TEXT.betaLabel}“`, has(box));
   // Settings reloads the sync status on open, so the stand-in shows up a moment later.
   await side.waitFor('Beta-Checkbox freigegeben (sonst Schlüsselspeicher nicht verfügbar)', `!document.querySelector(${JSON.stringify(box)}).disabled`);
@@ -129,7 +133,7 @@ async function enableBeta(side) {
 // Linked: "Jetzt synchronisieren", which connects, opens the session and syncs without another click.
 // Returns 'link', 'load' or 'auto'. A side without a vault has no Vault section; its entry is "Vault vom Server laden …" in the Beta block (R-SB-12).
 async function openDialog(side) {
-  await openSettings(side);
+  await openSettings(side, 'Vault');
   const buttons = `[...document.querySelectorAll('dialog.settings-dialog button')]`;
   const wanted = `${buttons}.find(b => [${JSON.stringify(TEXT.vaultLink)}, ${JSON.stringify(TEXT.vaultSyncNow)}, ${JSON.stringify(TEXT.loadVault)}].some(label => b.textContent.trim().startsWith(label)))`;
   await side.waitFor('Sync-Knopf in den Einstellungen', `!!(${wanted})`);

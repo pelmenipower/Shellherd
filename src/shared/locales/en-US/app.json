@@ -210,11 +210,13 @@
   },
   "settings": {
     "title": "Settings",
+    "tabsLabel": "Settings sections",
     "sections": {
       "general": "General",
       "vault": "Vault",
       "connections": "Connections",
       "terminal": "Terminal",
+      "views": "Views",
       "assistant": "AI assistant"
     },
     "locked": "Vault settings and AI providers appear after unlocking.",
@@ -279,6 +281,26 @@
     "hostKeys": {
       "manage": "Manage server keys",
       "hint": "View, search and remove confirmed and imported server keys; import an OpenSSH known_hosts."
+    },
+    "views": {
+      "hint": "Colored edge on the tab and tree entry per view type. Applies to this vault.",
+      "kind": {
+        "terminal": "Terminal",
+        "files": "SFTP",
+        "containers": "Containers",
+        "kubernetes": "Kubernetes",
+        "rdp": "Remote desktop"
+      },
+      "color": {
+        "none": "None",
+        "red": "Red",
+        "orange": "Orange",
+        "yellow": "Yellow",
+        "green": "Green",
+        "blue": "Blue",
+        "violet": "Violet"
+      },
+      "swatchAria": "{{kind}}: {{color}}"
     },
     "beta": {
       "title": "Beta",

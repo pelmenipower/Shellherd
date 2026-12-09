@@ -1,14 +1,32 @@
 import type { AiSettings, ConnectionTimeouts, TerminalSettings, Vault, VaultSettings } from '../../shared/vault/types';
 import { effectiveTimeouts, parseBounded } from '../../shared/vault/timeouts';
 import { FONT_FAMILY_MAX, FONT_FAMILY_PATTERN, effectiveTerminalSettings } from '../../shared/vault/terminal-settings';
+import { effectiveViewColors } from '../../shared/vault/view-colors';
+import type { ViewColor } from '../../shared/vault/view-colors';
+import type { ViewKind } from '../../shared/view-kind';
 import { t } from './i18n';
 
-export const SETTINGS_SECTIONS = ['general', 'vault', 'connections', 'terminal', 'assistant'] as const;
+export const SETTINGS_SECTIONS = ['general', 'vault', 'connections', 'terminal', 'views', 'assistant'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
-/** ['general'] without a vault, all five with one. */
+/** ['general'] without a vault, all six with one. */
 export function settingsSections(vault: Vault | null): readonly SettingsSection[] {
   return vault ? SETTINGS_SECTIONS : ['general'];
+}
+
+/** Section last shown; the dialog reopens there (module state, not saved). */
+let remembered: SettingsSection = 'general';
+
+export function rememberSettingsSection(section: SettingsSection): void {
+  remembered = section;
+}
+
+/** manageAi -> 'assistant', manageHostKeys -> 'connections' (only with a vault); else the remembered section if offered; else 'general'. */
+export function initialSettingsSection(vault: Vault | null, initialFocus?: 'close' | 'manageAi' | 'manageHostKeys'): SettingsSection {
+  const offered = settingsSections(vault);
+  const wanted: SettingsSection | null = initialFocus === 'manageAi' ? 'assistant' : initialFocus === 'manageHostKeys' ? 'connections' : null;
+  if (wanted && offered.includes(wanted)) return wanted;
+  return offered.includes(remembered) ? remembered : 'general';
 }
 
 /** "Noch kein Anbieter eingerichtet." or "2 Anbieter, Standard: Azure"; the default falls back to the first provider. */
@@ -50,4 +68,9 @@ export function parseGroupedNumber(draft: string, limits: readonly [number, numb
   const text = draft.trim();
   const plain = /^\d{1,3}(?:[.,\s]\d{3})+$/.test(text) ? text.replace(/\D/g, '') : text;
   return parseBounded(plain, limits);
+}
+
+/** New object; stores all five kinds (based on effectiveViewColors), only `kind` changes. */
+export function withViewColors(settings: VaultSettings, kind: ViewKind, color: ViewColor): VaultSettings {
+  return { ...settings, viewColors: { ...effectiveViewColors(settings), [kind]: color } };
 }

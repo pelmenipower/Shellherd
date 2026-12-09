@@ -5,7 +5,7 @@ import { emptyTerminalTabs, isRunning, terminalTabsReducer } from '../terminal-t
 
 export function useTerminalTabs() {
   const [state, dispatch] = useReducer(terminalTabsReducer, emptyTerminalTabs);
-  const open = useCallback((connection: TerminalConnection) => dispatch({ type: 'open', id: crypto.randomUUID(), connection }), []);
+  const open = useCallback((connection: TerminalConnection, extra?: { cwdFrom?: string }) => dispatch({ type: 'open', id: crypto.randomUUID(), connection, ...(extra?.cwdFrom ? { cwdFrom: extra.cwdFrom } : {}) }), []);
   const adopt = useCallback((connection: TerminalConnection, status: SshStatus, session: AdoptedSession) => {
     const id = crypto.randomUUID();
     dispatch({ type: 'adopt', id, connection, status, adopt: session });

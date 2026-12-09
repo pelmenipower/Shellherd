@@ -44,6 +44,7 @@ export const IPC_CHANNELS = {
   vaultUnlocked: 'vault:unlocked',
   sshRemotePath: 'ssh:remote-path',
   sshToolbar: 'ssh:toolbar',
+  sshCwd: 'ssh:cwd',
   sshPrepare: 'ssh:prepare',
   sshConnect: 'ssh:connect',
   sshInput: 'ssh:input',
@@ -237,6 +238,7 @@ export interface DesktopApi {
   onRemoteLabEvent: (listener: (event: import('./remote-lab').RemoteLabEvent) => void) => () => void;
   sshRemotePath: (request: import('./remote-path').RemotePathRequest) => Promise<import('./remote-path').RemotePathReply>;
   sshToolbar: (request: { sessionId: string; action: 'start' | 'stop' | 'check'; itemId?: string }) => Promise<void>;
+  sshCwd: (request: { sessionId: string }) => Promise<string | null>;
   readClipboardText: () => Promise<string>;
   writeClipboardText: (text: string) => Promise<void>;
   /** Opens an http(s) link in the default browser; main validates it again. */

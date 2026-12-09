@@ -5,6 +5,9 @@ import { isWelcomeTab, tabLabel } from '../terminal-tabs';
 import { statusWord } from '../status-words';
 import { ConnectionIcon } from './ConnectionIcon';
 import type { ConnectionNode } from '../../../shared/vault/types';
+import type { ViewKind } from '../../../shared/view-kind';
+import { viewKindOf } from '../../../shared/view-kind';
+import type { ViewColor } from '../../../shared/vault/view-colors';
 import { useT } from '../i18n';
 import { useTabActivity } from '../terminal-activity';
 
@@ -24,9 +27,18 @@ interface TerminalTabsProps {
   /** Tab that shows a name field instead of its button; `onRename` gets the typed name, or null when cancelled. */
   renamingId?: string | null;
   onRename?: (id: string, title: string | null) => void;
+  /** Colour per view kind; without it no tab shows an edge. */
+  viewColors?: Record<ViewKind, ViewColor>;
 }
 
-export function TerminalTabs({ appearance, tabs, activeTabId, disabled, onSelect, onClose, onTabPointerDown, onTabMenu, renamingId = null, onRename, showEditor = true, allTabs = tabs, label: barLabel }: TerminalTabsProps) {
+/** Edge colour attribute of a tab; none and the welcome tab get no attribute. */
+function viewColorOf(tab: TerminalTab, viewColors?: Record<ViewKind, ViewColor>): ViewColor | undefined {
+  const kind = viewColors ? viewKindOf(tab.connection) : null;
+  const color = viewColors && kind ? viewColors[kind] : 'none';
+  return color === 'none' ? undefined : color;
+}
+
+export function TerminalTabs({ appearance, tabs, activeTabId, disabled, onSelect, onClose, onTabPointerDown, onTabMenu, renamingId = null, onRename, showEditor = true, allTabs = tabs, label: barLabel, viewColors }: TerminalTabsProps) {
   const { t } = useT();
   const barRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -56,7 +68,8 @@ export function TerminalTabs({ appearance, tabs, activeTabId, disabled, onSelect
         const welcome = isWelcomeTab(tab);
         const fresh = !welcome && activity.has(tab.id);
         const label = welcome ? t('terminal:tabs.welcome') : tabLabel(tab, allTabs);
-        if (renamingId === tab.id && onRename) return <div className="terminal-tab-item" data-active={activeTabId === tab.id} key={tab.id}>
+        const viewColor = viewColorOf(tab, viewColors);
+        if (renamingId === tab.id && onRename) return <div className="terminal-tab-item" data-active={activeTabId === tab.id} data-view-color={viewColor} key={tab.id}>
           <input className="view-rename" aria-label={t('terminal:tabs.renameLabel')} autoFocus defaultValue={label} onFocus={event => event.target.select()}
             onBlur={event => onRename(tab.id, event.currentTarget.value)}
             onKeyDown={event => {
@@ -64,7 +77,7 @@ export function TerminalTabs({ appearance, tabs, activeTabId, disabled, onSelect
               if (event.key === 'Escape') onRename(tab.id, null);
             }} />
         </div>;
-        return <div className="terminal-tab-item" data-active={activeTabId === tab.id} key={tab.id}>
+        return <div className="terminal-tab-item" data-active={activeTabId === tab.id} data-view-color={viewColor} key={tab.id}>
           <button className="terminal-tab" id={`tab-${tab.id}`} type="button" role="tab" data-tab-id={tab.id}
             draggable={false} onPointerDown={event => onTabPointerDown(tab.id, event)}
             onContextMenu={event => {
