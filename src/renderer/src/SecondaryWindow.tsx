@@ -24,7 +24,12 @@ import { AuthPromptDialog } from './components/AuthPromptDialog';
 import { decodeError } from '../../shared/errors';
 import { disabledNotice, disabledTitle, sessionLimitNotice, skippedNotice } from './vault-notices';
 import { terminalPrefs } from './terminal-prefs';
+import { DEFAULT_VIEW_COLORS } from '../../shared/vault/view-colors';
+import { cwdSourceFor } from './files-start';
+import { liveSessions } from './session-registry';
 import { effectiveTerminalSettings } from '../../shared/vault/terminal-settings';
+
+const liveSessionOf = (tabId: string): string | undefined => { const session = liveSessions.get(tabId); return session?.kind === 'terminal' ? session.sessionId : undefined; };
 
 /** Detached window: tabs and split layout only; vault, sidebar and editor stay in the main window. */
 export function SecondaryWindow() {
@@ -101,13 +106,14 @@ export function SecondaryWindow() {
     }
   }), []);
 
-  const connect = useCallback((id: string, paneId: string, asFiles = false) => {
+  const connect = useCallback((id: string, paneId: string, asFiles = false, sourceTabId?: string | null) => {
     const node = catalog && findNode(catalog.nodes, id);
     if (!node || node.type !== 'connection') return;
     if (node.disabled) { notify.info(disabledTitle(), { body: disabledNotice(node) }); return; }
     if (state.current.tabs.length >= MAX_SSH_SESSIONS) { const { title, body } = sessionLimitNotice(); notify.info(title, { body }); return; }
     terminalLayout.setFocused(paneId);
-    terminals.open(toTerminalConnection(node, asFiles));
+    const cwdFrom = asFiles ? cwdSourceFor(state.current.tabs, sourceTabId, id, liveSessionOf) : undefined;
+    terminals.open(toTerminalConnection(node, asFiles), { cwdFrom });
   }, [catalog, terminalLayout, terminals]);
 
   const requestClose = (tabId: string): void => {
@@ -124,7 +130,7 @@ export function SecondaryWindow() {
   return <ToolbarContext.Provider value={{ config: catalog?.toolbar ?? DEFAULT_TOOLBAR, active: !locked }}>
   <main className="vault-shell secondary-shell" inert={locked}>
     <div className="secondary-body"><div className="terminal-area">
-      <SplitTerminalArea nodes={catalog?.nodes ?? []} onConnect={connect} tabs={terminals.tabs} selected={terminals.activeTabId}
+      <SplitTerminalArea nodes={catalog?.nodes ?? []} onConnect={connect} viewColors={catalog?.viewColors ?? DEFAULT_VIEW_COLORS} tabs={terminals.tabs} selected={terminals.activeTabId}
         layout={terminalLayout.layout} draggedTabId={draggedTabId} onDrag={setDraggedTabId} focused={terminalLayout.focused} busy={false}
         onLayout={terminalLayout.setLayout} onFocus={terminalLayout.setFocused} onSelect={terminals.select} onStatus={terminals.updateStatus}
         onClose={requestClose} onRename={terminals.rename} externalHover={transfer.externalHover} pendingDock={transfer.pendingDock}
