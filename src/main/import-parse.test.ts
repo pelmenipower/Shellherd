@@ -24,4 +24,13 @@ describe('parseImport', () => {
     const xml = '<Connections><Node Name="web" Type="Connection" Hostname="10.0.0.2" Protocol="SSH2" Port="2222" /></Connections>';
     expect(parseImport('mremoteng', xml, HOME).candidates).toMatchObject([{ key: 'web', host: '10.0.0.2', port: 2222 }]);
   });
+
+  it('returns no secrets for the other sources', () => {
+    expect('secrets' in parseImport('openssh', 'Host web\n  HostName 10.0.0.1\n', HOME)).toBe(false);
+  });
+
+  it('reports a wrong master password for a full-file encrypted mRemoteNG document', () => {
+    const xml = '<Connections ConfVersion="2.6" FullFileEncryption="true">AAAA</Connections>';
+    expect(() => parseImport('mremoteng', xml, HOME, 'wrong')).toThrowError(expect.objectContaining({ code: 'core.importMasterPassword' }));
+  });
 });

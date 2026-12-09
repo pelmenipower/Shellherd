@@ -5,6 +5,7 @@ import { protocolAvailable } from './platform';
 import {
   useCallback,
   useEffect,
+  useMemo,
   useState,
   useRef,
 } from 'react';
@@ -75,14 +76,20 @@ import { AuthPromptDialog } from './components/AuthPromptDialog';
 import { settingsShortcutAction } from './shortcut-match';
 import { terminalPrefs } from './terminal-prefs';
 import { effectiveTerminalSettings } from '../../shared/vault/terminal-settings';
+import { effectiveViewColors } from '../../shared/vault/view-colors';
+import { cwdSourceFor } from './files-start';
+import { liveSessions } from './session-registry';
+import { panes } from './terminal-layout';
 import mark from '../../../resources/mark-64.png';
 import './import-ui.css';
 import type { ImportSource } from '../../shared/import';
-import { ImportDialog } from './components/ImportDialog';
+import { ImportDialog, type ImportSaveOutcome } from './components/ImportDialog';
 import { UpdateBadge } from './components/UpdateBadge';
 import { RecentVaults } from './components/RecentVaults';
 import { helloReady, isHelloCancel, useHelloStatus } from './hello';
 import { SyncLabDialog } from './components/SyncLabDialog';
+import { SyncBadge } from './components/SyncBadge';
+import type { SyncStatus } from '../../shared/sync-status';
 import { RemoteLabDialog } from './components/RemoteLabDialog';
 import { RemoteConsentDialog } from './components/RemoteConsentDialog';
 import { RemoteShareBar } from './components/RemoteShareBar';
@@ -146,6 +153,8 @@ export default function App() {
   useEffect(() => onDiagnosis(() => assistant.setOpen(true)), [assistant.setOpen]);
   const [appDialog, setAppDialog] = useState<AppDialog | null>(null);
   const [syncLabOpen, setSyncLabOpen] = useState(false);
+  const [syncLabAuto, setSyncLabAuto] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   const [remoteLabOpen, setRemoteLabOpen] = useState(false);
   // One controller per mount, created and disposed in the effect (dispose is final; StrictMode remounts).
   const [remote, setRemote] = useState<RemoteSessionController | null>(null);
@@ -200,6 +209,8 @@ export default function App() {
   const [clusterDraft, setClusterDraft] = useState<KubernetesConnectionNode | null>(null);
   const [draggedTabId, setDraggedTabId] = useState<string | null>(null);
   const terminalLayout = useTerminalLayout(terminals.tabs, terminals.activeTabId);
+  const viewColors = useMemo(() => effectiveViewColors(vault?.settings), [vault?.settings]);
+  const liveSessionOf = (tabId: string): string | undefined => { const session = liveSessions.get(tabId); return session?.kind === 'terminal' ? session.sessionId : undefined; };
   const transfer = useTabTransfer(terminals, terminalLayout);
   const viewControls = useViewControls(terminalLayout, terminals.select, transfer.transferView);
   // Announce readiness after the transfer listeners above are registered.
@@ -214,6 +225,13 @@ export default function App() {
   const lockedRef = useRef<LockState | null>(null);
   const setLocked = (value: LockState | null): void => { lockedRef.current = value; setLockedState(value); };
   const lockReturnFocus = useRef<HTMLElement | null>(null);
+  // Vault sync (beta): the main process owns the state and pushes changes; with beta off the dialog closes.
+  const applySyncStatus = useCallback((status: SyncStatus): void => { setSyncStatus(status); if (!status.beta) setSyncLabOpen(false); }, []);
+  useEffect(() => window.desktopApi.onSyncStatus(applySyncStatus), [applySyncStatus]);
+  // At start, whenever a vault opens or unlocks, and when Settings opens (key store availability can change meanwhile).
+  const vaultUnlockedId = locked === null ? vault?.id : undefined;
+  const settingsShown = appDialog?.kind === 'settings';
+  useEffect(() => { void window.desktopApi.syncStatus().then(applySyncStatus).catch(() => {}); }, [applySyncStatus, screen, vaultUnlockedId, settingsShown]);
   // Windows Hello: for the locked vault and for the file selected on the open screen.
   const [lockHello, refreshLockHello] = useHelloStatus(locked ? vaultPath : null);
   const [openHello, refreshOpenHello] = useHelloStatus(screen === 'open' ? selectedVaultPath : null);
@@ -782,14 +800,15 @@ export default function App() {
     });
   }
 
-  function connectNode(id: string, paneId?: string, asFiles = false): void {
+  function connectNode(id: string, paneId?: string, asFiles = false, sourceTabId?: string | null): void {
     const node = vault && findNode(vault.nodes, id);
     if (!node || node.type !== 'connection') return;
     if (node.disabled) { notifyDisabled(node); return; }
     navigateEditor(() => {
       if (terminals.tabs.length >= MAX_SSH_SESSIONS) { notifySessionLimit(); return; }
       if (paneId) terminalLayout.setFocused(paneId);
-      terminals.open(toTerminalConnection(node, asFiles)); setEditorOpen(false); setEditorDirty(false);
+      const cwdFrom = asFiles ? cwdSourceFor(terminals.tabs, sourceTabId, id, liveSessionOf) : undefined;
+      terminals.open(toTerminalConnection(node, asFiles), { cwdFrom }); setEditorOpen(false); setEditorDirty(false);
     });
   }
 
@@ -803,7 +822,9 @@ export default function App() {
       const plan = planContainerView(terminals.tabs, terminals.activeTabId, connection, reuse);
       if (plan.kind === 'focus') { terminals.select(plan.tabId); setEditorOpen(false); setEditorDirty(false); return; }
       if (plan.kind === 'limit') { notifySessionLimit(); return; }
-      terminals.open(connection); setEditorOpen(false); setEditorDirty(false);
+      // The terminal in the focused area is the source of the start folder.
+      const sourceTabId = panes(terminalLayout.layout).find(pane => pane.id === terminalLayout.focused)?.activeTabId ?? null;
+      terminals.open(connection, { cwdFrom: cwdSourceFor(terminals.tabs, sourceTabId, id, liveSessionOf) }); setEditorOpen(false); setEditorDirty(false);
     });
   }
 
@@ -899,14 +920,16 @@ export default function App() {
     mremoteng: t('vault:import.mremoteng'),
   };
   const settingsVault = screen === 'vault' ? vault : null;
-  const syncLabDialog = syncLabOpen && <SyncLabDialog vaultName={screen === 'vault' && !locked ? vault?.name : undefined} onVaultChanged={result => { openFresh(result); setSyncLabOpen(false); notify.ok(t('syncLab:synced')); }} onClose={() => { setSyncLabOpen(false); setAppDialog({ kind: 'settings', instant: true, focus: 'close' }); }} />;
+  const syncLinkUrl = syncStatus?.vault?.mode === 'server' ? syncStatus.vault.serverUrl : undefined;
+  const openSyncLab = (autoSync: boolean): void => { setAppDialog(null); setSyncLabAuto(autoSync); setSyncLabOpen(true); };
+  const syncLabDialog = syncLabOpen && <SyncLabDialog initialServerUrl={syncLinkUrl} autoSync={syncLabAuto} holdApply={terminals.tabs.some(tab => !isWelcomeTab(tab))} vaultName={screen === 'vault' && !locked ? vault?.name : undefined} onVaultChanged={result => { openFresh(result); setSyncLabOpen(false); notify.ok(t('syncLab:synced')); }} onClose={() => { setSyncLabOpen(false); setAppDialog({ kind: 'settings', instant: true, focus: 'close' }); }} />;
   const remoteLabDialog = remote && remoteLabOpen && <RemoteLabDialog controller={remote} onClose={() => { setRemoteLabOpen(false); setAppDialog({ kind: 'settings', instant: true, focus: 'close' }); }} />;
   const remoteSession = remoteView?.state.session;
   const settingsDialog = appDialog?.kind === 'settings' && <SettingsDialog vault={settingsVault} vaultPath={settingsVault ? vaultPath : null} busy={busy}
     instant={appDialog.instant} initialFocus={appDialog.focus} onClose={closeDialogs}
     onManageAi={() => { if (settingsVault) setAppDialog({ kind: 'ai', backToSettings: true }); }}
     onManageHostKeys={() => { if (settingsVault) setAppDialog({ kind: 'hostKeys' }); }}
-    onSyncLab={window.desktopApi.syncLabEnabled ? () => { setAppDialog(null); setSyncLabOpen(true); } : undefined}
+    sync={{ status: syncStatus, onStatus: applySyncStatus, onOpen: openSyncLab }}
     onRemoteLab={remote ? () => { setAppDialog(null); setRemoteLabOpen(true); } : undefined}
     onSaveSettings={settings => settingsVault ? persistVault({ ...settingsVault, settings }) : Promise.resolve(false)} />;
 
@@ -932,6 +955,7 @@ export default function App() {
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
         </button>
         <div className="header-vault" title={vaultPath ?? undefined}><img className="brand-icon" src={mark} alt="" /><span className="brand-word">Shellherd</span><strong>{vault.name}</strong></div>
+        <SyncBadge status={syncStatus} onOpen={() => openSyncLab(true)} />
         <WorkspaceControls workspaces={vault.workspaces} busy={busy} hasTabs={terminals.tabs.some(tab => !isWelcomeTab(tab))}
           activeId={activeWorkspaceId} dirty={workspaceDirty} onSave={saveWorkspace}
           onOpen={id => navigateEditor(() => openWorkspace(id))} onRename={renameWorkspace} onDelete={deleteWorkspace}
@@ -991,15 +1015,15 @@ export default function App() {
             <div className="sidebar-form-actions"><button type="button" onClick={() => setShowFolderForm(false)} disabled={busy}>{t('common:actions.cancel')}</button>
               <button type="submit" disabled={busy || !canCreateFolder || !folderName.trim()}>{t('app:sidebar.create')}</button></div>
           </form>}
-          <LocalContainers containers={containerTree} disabled={busy} onOpenView={id => openContainerView(id)} />
-          <VaultTree nodes={vault.nodes} selectedNodeId={selectedNodeId} disabled={busy} containers={containerTree}
+          <LocalContainers containers={containerTree} viewColors={viewColors} disabled={busy} onOpenView={id => openContainerView(id)} />
+          <VaultTree nodes={vault.nodes} selectedNodeId={selectedNodeId} disabled={busy} containers={containerTree} viewColors={viewColors}
             onSelect={id => navigateEditor(() => { setSelectedNodeId(id); setShowConnectionForm(false); setEditorDirty(false); })}
             onConnect={connectNode} onOpenFiles={(id: string, reuse?: boolean) => openFiles(id, reuse)} onConnectAll={connectFolder} onToggleDisabled={id => void toggleDisabled(id)} onMove={(id, target) => void moveTreeNode(id, target)} onEdit={editNode} onRename={renameNode} onNewConnection={newConnection} onNewFolder={newFolder} onSetupCluster={id => void setupCluster(id)} onOpenContainerView={id => openContainerView(id)} />
           {!vault.nodes.length && <div className="empty-state"><p>{t('app:sidebar.emptyText')}</p><button type="button" className="secondary-button" onClick={() => newConnection()}>{t('app:sidebar.emptyAction')}</button></div>}
         </ResizableSidebar>
         <section className={`workspace${editorOpen ? ' with-editor' : ''}`}>
           <div className="terminal-area">
-            <SplitTerminalArea nodes={vault.nodes} onConnect={connectNode} tabs={terminals.tabs} selected={terminals.activeTabId} layout={terminalLayout.layout}
+            <SplitTerminalArea nodes={vault.nodes} onConnect={connectNode} viewColors={viewColors} tabs={terminals.tabs} selected={terminals.activeTabId} layout={terminalLayout.layout}
               draggedTabId={draggedTabId} onDrag={setDraggedTabId}
               focused={terminalLayout.focused} busy={busy} onLayout={terminalLayout.setLayout} onFocus={terminalLayout.setFocused}
               onSelect={terminals.select} onStatus={terminals.updateStatus} onClose={requestCloseTab} onRename={terminals.rename}
@@ -1037,10 +1061,20 @@ export default function App() {
       {appDialog?.kind === 'hostKeys' && <KnownHostsDialog busy={busy}
         onClose={() => setAppDialog({ kind: 'settings', instant: true, focus: 'manageHostKeys' })} />}
       {appDialog?.kind === 'import' && <ImportDialog source={appDialog.source} nodes={vault.nodes} busy={busy} onClose={closeDialogs}
-        onImport={(list, parentId) => {
+        onImport={async (list, parentId, passwords) => {
           let next = vault.nodes;
           for (const node of list) next = addNode(next, node, parentId);
-          return persistVault({ ...vault, nodes: next });
+          const updated = { ...vault, nodes: next };
+          if (!passwords || Object.keys(passwords).length === 0) {
+            return (await persistVault(updated)) ? { passwordsImported: 0, passwordsFailed: 0 } : null;
+          }
+          let outcome: ImportSaveOutcome = { passwordsImported: 0, passwordsFailed: 0 };
+          const saved = await persistVault(updated, undefined, async target => {
+            const result = await window.desktopApi.importCommit({ vault: target, passwords });
+            outcome = { passwordsImported: result.passwordsImported, passwordsFailed: result.passwordsFailed };
+            return { filePath: result.filePath, vault: result.vault };
+          });
+          return saved ? outcome : null;
         }} />}
       {settingsDialog}
       {syncLabDialog}

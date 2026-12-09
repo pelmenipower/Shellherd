@@ -14,8 +14,14 @@ export interface StateFile {
   remove(): Promise<void>;
   close(): Promise<void>;
 }
+/** Directories cannot be opened on Windows; the flush is skipped there. */
+async function syncDirectory(directoryPath: string): Promise<void> {
+  if (process.platform === 'win32') return;
+  const directory = await open(directoryPath, 'r'); try { await directory.sync(); } finally { await directory.close(); }
+}
 const LOCK_STALE_MS = 600_000;
-const bootId = async (): Promise<string> => { try { return (await readFile('/proc/sys/kernel/random/boot_id', 'utf8')).trim(); } catch { return ''; } };
+// No boot id on Windows, deliberately and without a substitute: an uptime-based id would let a clock jump make a live lock look foreign (K27). Takeover then rests on pid and age.
+const bootId = async (): Promise<string> => { if (process.platform === 'win32') return ''; try { return (await readFile('/proc/sys/kernel/random/boot_id', 'utf8')).trim(); } catch { return ''; } };
 interface LockInfo { content: string; mtimeMs: number }
 /** Reads the lock without following links; anything but a plain single-link file counts as held. */
 async function readLock(lockPath: string): Promise<LockInfo | undefined> {
@@ -60,7 +66,7 @@ export async function lockSyncState(filePath: string, key: Buffer, kdf: Encrypte
     let file;
     try {
       file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW); const stat = await file.stat();
-      ensure(stat.isFile() && stat.nlink === 1 && stat.size <= 56 * 1048576 && (stat.mode & 0o077) === 0, 'limit');
+      ensure(stat.isFile() && stat.nlink === 1 && stat.size <= 56 * 1048576 && (process.platform === 'win32' || (stat.mode & 0o077) === 0), 'limit');
       const data = await file.readFile('utf8'); ensure(Buffer.byteLength(data) <= 56 * 1048576, 'limit'); return data;
     } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw error; }
     finally { await file?.close(); }
@@ -87,7 +93,7 @@ export async function lockSyncState(filePath: string, key: Buffer, kdf: Encrypte
         const file = await open(temp, 'wx', 0o600); try { await file.writeFile(raw); await file.sync(); } finally { await file.close(); }
         const old = await wire(); ensure((old === undefined ? undefined : hashWire(old)) === expected, 'changed'); if (abortable) check();
         await rename(temp, path); renamed = true;
-        const directory = await open(dirname(path), 'r'); try { await directory.sync(); } finally { await directory.close(); }
+        await syncDirectory(dirname(path));
         expected = hashWire(raw);
       } catch (error) { if (renamed) uncertain = true; throw error; }
       finally { await unlink(temp).catch(error => { if (error.code !== 'ENOENT') throw error; }); }
@@ -97,7 +103,7 @@ export async function lockSyncState(filePath: string, key: Buffer, kdf: Encrypte
       const old = await wire(); ensure((old === undefined ? undefined : hashWire(old)) === expected, 'changed');
       if (old === undefined) return;
       await unlink(path); expected = undefined;
-      try { const directory = await open(dirname(path), 'r'); try { await directory.sync(); } finally { await directory.close(); } }
+      try { await syncDirectory(dirname(path)); }
       catch (error) { uncertain = true; throw error; } // The unlink may not be durable.
     },
     async close() { await lock.close(); await unlink(lockPath); },

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createDecipheriv, createHash, pbkdf2Sync } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,6 +13,7 @@ import { parseContainerRows } from '../../../src/main/containers/inventory-parse
 import { createSudoMarker } from '../../../src/main/containers/sudo';
 import { SudoRejections } from '../../../src/main/containers/sudo-rejections';
 import { SshSessionManager } from '../../../src/main/ssh/session';
+import { SHELL_CWD_SCRIPT, shellCwd } from '../../../src/main/ssh/shell-cwd';
 import { readKubeconfig } from '../../../src/main/kubernetes/access';
 import { execCommandLine, parseKubeconfig } from '../../../src/main/kubernetes/kubeconfig';
 import { openDirect } from '../../../src/main/kubernetes/direct';
@@ -28,7 +29,7 @@ import { DIAGNOSE_MAX_CHARS } from '../../../src/shared/kubernetes';
 import { deniedAccess } from '../../../src/shared/kube-access';
 import { streamChat } from '../../../src/main/ai/providers';
 import { SecretMasker } from '../../../src/main/ai/secret-mask';
-import { DOCKER_LOG_HEAD, dockerLogLine, dockerExecRef, dockerLogsRef, startSshd } from './sshd.mjs';
+import { DOCKER_LOG_HEAD, dockerLogLine, dockerExecRef, dockerLogsRef, isShellCwdCommand, resolveCd, startSshd } from './sshd.mjs';
 import { DEMO_TOTP, seedSftp } from './fixtures.mjs';
 import { findOpenssl, KUBE_REQUEST_LOG, KUBE_TOKEN, startKubeFake } from './kube-fake.mjs';
 import { HARBOR_DIGEST, HARBOR_HOST, KUBE_SECRETS } from './kube-fixtures.mjs';
@@ -54,6 +55,23 @@ describe('docker logs fake', () => {
     expect(lines.filter(line => line.startsWith('GET /api/orders 200 '))).toHaveLength(DOCKER_LOG_HEAD - DOCKER_LOG_HEAD / 10);
     expect(new Set(lines).size).toBe(DOCKER_LOG_HEAD);
     expect(lines.every(line => !/[\r\n]/.test(line))).toBe(true);
+  });
+});
+
+describe('cwd fake', () => {
+  it('recognises the real cwd lookup command and nothing else', () => {
+    expect(isShellCwdCommand(SHELL_CWD_SCRIPT)).toBe(true);
+    expect(isShellCwdCommand('uptime')).toBe(false);
+    expect(isShellCwdCommand("sh -c 'c=$SSH_CONNECTION; rm -rf /'")).toBe(false);
+  });
+
+  it('resolves cd targets as plain strings', () => {
+    expect(resolveCd('/etc', '')).toBe('/home/demo');
+    expect(resolveCd('/etc', '~')).toBe('/home/demo');
+    expect(resolveCd('/etc', '~/x')).toBe('/home/demo/x');
+    expect(resolveCd('/etc', '/var//log/../log')).toBe('/var/log');
+    expect(resolveCd('/etc', 'nginx')).toBe('/etc/nginx');
+    expect(resolveCd('/etc/nginx', '..')).toBe('/etc');
   });
 });
 
@@ -545,6 +563,23 @@ describe.runIf(process.platform === 'win32')('run-app fakes, driven by the real 
     await until('\x1b]8;;https://status.intranet.demo/\x1b\\https://intranet.demo/login\x1b]8;;\x1b\\');
   });
 
+  it('answers the cwd lookup with the cd target of each connection', async () => {
+    const { port } = await start('cwd');
+    const first = await sshClient(port);
+    const shell = await new Promise((resolve, reject) => first.shell((error, stream) => (error ? reject(error) : resolve(stream))));
+    let text = '';
+    shell.on('data', data => { text += data.toString(); });
+    const until = async (read, needle) => { for (const end = Date.now() + 5000; !read().includes(needle) && Date.now() < end; await new Promise(resolve => setTimeout(resolve, 20))); };
+    await until(() => text, 'demo@web-01:~$ ');
+    expect(await shellCwd(first, () => true, () => () => {})).toBe('/home/demo');
+    shell.write('cd /etc/nginx\r');
+    await until(() => text, 'cd /etc/nginx\r\n');
+    await until(() => text.slice(text.lastIndexOf('cd /etc/nginx')), 'demo@web-01:~$ ');
+    expect(await shellCwd(first, () => true, () => () => {})).toBe('/etc/nginx');
+    const second = await sshClient(port);
+    expect(await shellCwd(second, () => true, () => () => {})).toBe('/home/demo');
+  });
+
   // Demo user logged in with the password, for the tcpip and forward tests.
   async function sshClient(port) {
     const client = new ssh2.Client();
@@ -595,14 +630,44 @@ describe('import sources and the release route', { timeout: 20_000 }, () => {
     expect(winscp).toContain('"FSProtocol"=dword:00000005');
     expect(winscp).toContain('"Tunnel"=dword:00000001');
 
-    const conf = readFileSync(files.confCons, 'utf8');
-    expect(conf).toContain('FullFileEncryption="false"');
-    expect(conf).toContain('Type="Container"');
-    expect(conf).toContain('Protocol="SSH2"');
-    expect(conf).toContain('Protocol="RDP"');
-    expect(conf).toContain('Domain="KUNDE"');
-    expect(conf).toContain('Protocol="VNC"');
-    expect(conf).toContain('Password="not-imported"');
+    // mRemoteNG AES-GCM blob: salt[16] | nonce[16] | ciphertext | tag[16], key = PBKDF2-SHA1, AAD = salt
+    const decryptBlob = (b64, password) => {
+      const raw = Buffer.from(b64, 'base64');
+      const salt = raw.subarray(0, 16);
+      const key = pbkdf2Sync(password, salt, 1000, 32, 'sha1');
+      const d = createDecipheriv('aes-256-gcm', key, raw.subarray(16, 32), { authTagLength: 16 });
+      d.setAAD(salt);
+      d.setAuthTag(raw.subarray(raw.length - 16));
+      return Buffer.concat([d.update(raw.subarray(32, raw.length - 16)), d.final()]).toString('utf8');
+    };
+    const open = (file, password, protectedText) => {
+      const conf = readFileSync(file, 'utf8');
+      expect(conf).toContain('<mrng:Connections xmlns:mrng="http://mremoteng.org"');
+      expect(conf).toContain('EncryptionEngine="AES"');
+      expect(conf).toContain('BlockCipherMode="GCM"');
+      expect(conf).toContain('KdfIterations="1000"');
+      expect(conf).toContain('FullFileEncryption="true"');
+      expect(conf).toContain('ConfVersion="2.6"');
+      for (const plain of ['demo.', 'kunde', 'Type="Container"']) expect(conf).not.toContain(plain);
+      expect(decryptBlob(/ Protected="([^"]*)"/.exec(conf)[1], password)).toBe(protectedText);
+      expect(() => decryptBlob(/ Protected="([^"]*)"/.exec(conf)[1], 'wrong')).toThrow();
+      const body = conf.replace(/^[\s\S]*?ConfVersion="[^"]*">/, '').replace(/<\/mrng:Connections>\s*$/, '').trim();
+      return decryptBlob(body, password);
+    };
+
+    const inner = open(files.confCons, 'mR3m', 'ThisIsNotProtected');
+    expect(inner).toContain('Type="Container"');
+    expect(inner).toContain('Protocol="SSH2"');
+    expect(inner).toContain('Protocol="RDP"');
+    expect(inner).toContain('Domain="KUNDE"');
+    expect(inner).toContain('Protocol="VNC"');
+    expect(inner).not.toContain('not-imported');
+    const blobs = [...inner.matchAll(/ Password="([^"]+)"/g)].map(m => decryptBlob(m[1], 'mR3m'));
+    expect(blobs).toEqual(['demo-ssh-pw', 'demo-rdp-pw']);
+    expect(files.confConsMaster).toBe(join(dir, 'import', 'confCons-master.xml'));
+    const masterInner = open(files.confConsMaster, 'demo-master', 'ThisIsProtected');
+    expect(masterInner).toContain('Hostname="ssh.kunde.demo"');
+    expect(() => open(files.confConsMaster, 'mR3m', 'x')).toThrow();
   });
 
   it('offers the current version without the flag and the next minor version with it', async () => {

@@ -3,11 +3,10 @@ import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, it as linuxIt } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import { lockSyncState } from './vault-sync-state';
 import { sealDocument } from './vault-sync-crypto';
-const it = linuxIt.runIf(process.platform === 'linux');
 
 const directories: string[] = [];
 afterEach(async () => { await Promise.all(directories.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
@@ -65,7 +64,7 @@ async function plantLock(path: string, content: string, ageMs = 0) {
   const lock = `${path}.sync-state.lock`; await writeFile(lock, content, { mode: 0o600 });
   if (ageMs) { const t = new Date(Date.now() - ageMs); await utimes(lock, t, t); }
 }
-it('writes the lock as JSON with pid, boot id and time', async () => {
+it.runIf(process.platform !== 'win32')('writes the lock as JSON with pid, boot id and time', async () => {
   const { path, key } = await fixture(); const state = await lockSyncState(path, key, kdf, context, () => {});
   try { const lock = JSON.parse(await readFile(`${path}.sync-state.lock`, 'utf8')); expect(lock).toMatchObject({ pid: process.pid, boot: bootId() }); expect(Number.isSafeInteger(lock.at)).toBe(true); }
   finally { await state.close(); key.fill(0); }
@@ -75,7 +74,7 @@ it('takes over a lock of a dead foreign process', async () => {
   const state = await lockSyncState(path, key, kdf, context, () => {});
   try { expect(JSON.parse(await readFile(`${path}.sync-state.lock`, 'utf8')).pid).toBe(process.pid); } finally { await state.close(); key.fill(0); }
 });
-it('takes over a lock from another boot', async () => {
+it.runIf(process.platform !== 'win32')('takes over a lock from another boot', async () => {
   const { path, key } = await fixture(); await plantLock(path, JSON.stringify({ pid: process.pid + 1, boot: 'other-boot', at: Date.now() }));
   const state = await lockSyncState(path, key, kdf, context, () => {}); await state.close(); key.fill(0);
 });
@@ -92,6 +91,18 @@ it('keeps a fresh empty lock and takes over an 11 minute old one', async () => {
   const { path, key } = await fixture(); await plantLock(path, '');
   await expect(lockSyncState(path, key, kdf, context, () => {})).rejects.toMatchObject({ code: 'recovery' });
   await plantLock(path, '', 11 * 60_000); const state = await lockSyncState(path, key, kdf, context, () => {}); await state.close(); key.fill(0);
+});
+it('on win32 never reads a boot id: a lock with a dead pid is taken over, one with a live pid is kept', async () => {
+  const spy = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
+  try {
+    const { path, key } = await fixture();
+    await plantLock(path, JSON.stringify({ pid: deadPid(), boot: 'other-boot', at: Date.now() }));
+    const state = await lockSyncState(path, key, kdf, context, () => {});
+    try { expect(JSON.parse(await readFile(`${path}.sync-state.lock`, 'utf8'))).toMatchObject({ pid: process.pid, boot: '' }); } finally { await state.close(); }
+    // A different boot id must not matter without a platform boot id; the live parent keeps the lock.
+    await plantLock(path, JSON.stringify({ pid: process.ppid, boot: 'other-boot', at: Date.now() }));
+    await expect(lockSyncState(path, key, kdf, context, () => {})).rejects.toMatchObject({ code: 'recovery' }); key.fill(0);
+  } finally { spy.mockRestore(); }
 });
 it('reads a v2 checkpoint and reports otherServer before decrypting a v3 checkpoint of another context', async () => {
   const { path, key } = await fixture(); const state = await lockSyncState(path, key, kdf, context, () => {});

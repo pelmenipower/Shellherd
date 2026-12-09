@@ -1,8 +1,23 @@
 /* Settings dialog. */
 .settings-dialog, .known-hosts-dialog { width: min(640px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: var(--space-20); border-radius: var(--radius-lg); overflow: auto; }
 .settings-dialog h2, .known-hosts-dialog h2 { margin: 0 0 var(--space-12); font-size: var(--fs-xl); }
-.settings-section + .settings-section { margin-top: var(--space-16); padding-top: var(--space-16); border-top: 1px solid var(--color-border); }
-.settings-section h3 { margin: 0 0 var(--space-10); font-size: var(--fs-sm); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--color-text-muted); }
+.settings-tabs { display: flex; flex-wrap: wrap; gap: var(--space-4); margin: 0 0 var(--space-16); }
+.settings-tab { min-height: var(--control-sm); height: var(--control-sm); padding: 0 var(--space-10); border-radius: var(--radius-sm); color: var(--color-text-muted); font-size: var(--fs-md); }
+.settings-tab[aria-selected='true'] { background: var(--color-bg-hover); border-color: var(--color-border-strong); color: var(--color-accent); }
+/* View colours: swatch per colour, a crossed one for none. No motion. */
+.settings-views { display: grid; grid-template-columns: max-content 1fr; align-items: center; gap: var(--space-8) var(--space-12); color: var(--color-text); font-size: var(--fs-md); }
+.view-swatches { display: flex; flex-wrap: wrap; gap: var(--space-6); }
+.settings-dialog .view-swatch { width: var(--control-xs); height: var(--control-xs); min-height: var(--control-xs); padding: var(--space-4); border: 1px solid var(--color-border-control); border-radius: var(--radius-sm); background-color: transparent; background-clip: content-box; }
+.settings-dialog .view-swatch:hover:not(:disabled) { background-clip: content-box; }
+.settings-dialog .view-swatch[aria-disabled='true'] { opacity: .45; cursor: not-allowed; }
+.settings-dialog .view-swatch[aria-pressed='true'] { border-color: var(--color-accent); box-shadow: inset 0 0 0 1px var(--color-accent); }
+.settings-dialog .view-swatch[data-view-color='red'] { background-color: var(--color-view-red); }
+.settings-dialog .view-swatch[data-view-color='orange'] { background-color: var(--color-view-orange); }
+.settings-dialog .view-swatch[data-view-color='yellow'] { background-color: var(--color-view-yellow); }
+.settings-dialog .view-swatch[data-view-color='green'] { background-color: var(--color-view-green); }
+.settings-dialog .view-swatch[data-view-color='blue'] { background-color: var(--color-view-blue); }
+.settings-dialog .view-swatch[data-view-color='violet'] { background-color: var(--color-view-violet); }
+.settings-dialog .view-swatch[data-none] { background-image: linear-gradient(to top right, transparent calc(50% - 1px), var(--color-text-muted) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)); }
 .settings-stack { display: grid; gap: var(--space-8); }
 .settings-check { display: flex; align-items: center; gap: var(--space-8); color: var(--color-text); font-size: var(--fs-md); }
 .settings-hint { margin: var(--space-4) 0 0; font-size: var(--fs-sm); }
@@ -37,3 +52,6 @@
 /* Only the list scrolls; search, messages and the footer stay visible. The dialog keeps its max-height from line 2. */
 .known-hosts-dialog[open] { display: flex; flex-direction: column; overflow: hidden; }
 .known-hosts-dialog .form-actions { justify-content: space-between; align-items: center; margin-top: var(--space-16); }
+.settings-beta-sync, .settings-vault-sync { display: grid; gap: var(--space-4); padding: var(--space-12); border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+.settings-beta-sync h4, .settings-vault-sync h4 { margin: 0 0 var(--space-4); font-size: var(--fs-sm); font-weight: 600; color: var(--color-text-muted); }
+.settings-vault-sync-actions { display: flex; flex-wrap: wrap; gap: var(--space-8); }

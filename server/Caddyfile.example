@@ -1,3 +1,5 @@
+# Simplest setup: install-server.sh --https <host> starts Caddy as a second container and writes a Caddyfile for you.
+# This example is for a Caddy you run yourself on the same host.
 # Run Caddy on the same host. Replace this domain and provide DNS to this host.
 # Set SHELLHERD_SERVER_ORIGIN=https://<this domain> for the server: device proofs are bound to that exact origin.
 {

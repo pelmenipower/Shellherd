@@ -2,7 +2,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { DeviceNotices, EnrolledElsewhere, InviteCodeNotice, RotateConfirm, RemoveForeign, RecoveryCodeNotice, SyncDeviceList, SyncLabDialog } from './SyncLabDialog';
+import { DeviceNotices, EnrolledElsewhere, InviteCodeNotice, RotateConfirm, RemoveForeign, RecoveryCodeNotice, SyncDeviceList, SyncLabDialog, CertificateConfirm } from './SyncLabDialog';
 
 const CODE = '0123456789abcdef0123456789abcdef';
 const device = (over: Record<string, unknown>) => ({ id: 'x', name: 'Laptop', enrolledAt: 1, revokedAt: null, ephemeral: false, self: false, enrolledVia: 'password' as const, ...over });
@@ -99,5 +99,28 @@ describe('H4 enrollment codes and roster notices', () => {
   });
   it('renders nothing without notices', () => {
     expect(renderToStaticMarkup(createElement(DeviceNotices, { newDevices: [], revived: [], busy: false, onAcknowledge: () => {} }))).toBe('');
+  });
+});
+
+describe('CertificateConfirm', () => {
+  const FP = Array.from({ length: 32 }, (_, index) => index.toString(16).padStart(2, '0').toUpperCase()).join(':');
+  const view = (over: Record<string, unknown>, checked = false) => renderToStaticMarkup(createElement(CertificateConfirm,
+    { certificate: { hostname: 'sync.lan', fingerprint: FP, validTo: 0, ...over }, checked, busy: false, onChange: () => {}, onTrust: () => {} }));
+  it('shows the fingerprint with the host, a disabled trust button and no copy button', () => {
+    const markup = view({});
+    expect(markup).toContain('sync-cert-fingerprint');
+    expect(markup).toContain(FP);
+    expect(markup).toContain('sync.lan');
+    expect(markup).toContain('Der Fingerabdruck stimmt überein');
+    expect(markup).toMatch(/<button[^>]*disabled[^>]*>Zertifikat vertrauen/);
+    expect(markup.match(/<button/g)).toHaveLength(1);
+    expect(markup).not.toContain('Achtung');
+  });
+  it('enables the button after the checkbox and warns with the previous fingerprint on change', () => {
+    expect(view({}, true)).not.toMatch(/<button[^>]*disabled/);
+    const changed = view({ previous: FP.replace('00', 'FF') }, true);
+    expect(changed).toContain('Achtung: Der Fingerabdruck hat sich geändert');
+    expect(changed).toContain('Bisher bestätigt');
+    expect(changed.match(/sync-cert-fingerprint/g)).toHaveLength(2);
   });
 });

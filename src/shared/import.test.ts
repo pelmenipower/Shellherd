@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
-import { buildImportNodes, importDuplicates, importFolder, validImportHost } from './import';
+import { buildImportNodes, importDuplicates, importFolder, importPasswordMap, validImportHost } from './import';
 import type { ImportCandidate } from './import';
 import type { FolderNode, RdpConnectionNode, SftpConnectionNode, SshConnectionNode, VaultNode } from './vault/types';
 
@@ -48,6 +48,55 @@ describe('validImportHost', () => {
     expect(validImportHost('a\tb')).toBe(false);
     expect(validImportHost('a\x7f')).toBe(false);
     expect(validImportHost('a'.repeat(254))).toBe(false);
+  });
+});
+
+describe('buildImportNodes keys', () => {
+  it('maps every built connection id to its candidate key, not folders or invalid candidates', () => {
+    const list = [
+      candidate({ key: 'a', name: 'a', folder: ['Prod'] }),
+      candidate({ key: 'bad', name: 'bad', host: 'a b' }),
+      candidate({ key: 'r', name: 'r', protocol: 'rdp', port: 3389 }),
+    ];
+    const { nodes, keys } = buildImportNodes(list, all(list));
+    const folderNode = nodes[0] as FolderNode;
+    const conn = folderNode.children[0];
+    const rdp = nodes[1];
+    expect(keys.size).toBe(2);
+    expect(keys.get(conn.id)).toBe('a');
+    expect(keys.get(rdp.id)).toBe('r');
+    expect(keys.has(folderNode.id)).toBe(false);
+  });
+
+  it('keeps the id of a connection that gets a jump host', () => {
+    const list = [candidate({ key: 'j', name: 'j', host: 'jump.example.com' }), candidate({ key: 't', name: 't', jumpKey: 'j' })];
+    const { nodes, keys } = buildImportNodes(list, all(list));
+    expect(nodes).toHaveLength(2);
+    expect((nodes[1] as SshConnectionNode).jumpHost).toBe(nodes[0].id);
+    expect(keys.get(nodes[1].id)).toBe('t');
+    expect(keys.size).toBe(2);
+  });
+});
+
+describe('buildImportNodes comment', () => {
+  it('copies the comment for ssh, sftp and rdp', () => {
+    const list = [
+      candidate({ key: 's', protocol: 'ssh', comment: 'hello' }),
+      candidate({ key: 'f', protocol: 'sftp', comment: 'hello' }),
+      candidate({ key: 'r', protocol: 'rdp', port: 3389, comment: 'hello' }),
+      candidate({ key: 'n' }),
+    ];
+    const { nodes } = buildImportNodes(list, all(list));
+    expect(nodes.map(n => (n as SshConnectionNode).comment)).toEqual(['hello', 'hello', 'hello', undefined]);
+  });
+});
+
+describe('importPasswordMap', () => {
+  it('lists only built connections whose candidate has a password', () => {
+    const list = [candidate({ key: 'a', hasPassword: true }), candidate({ key: 'b' })];
+    const { keys } = buildImportNodes(list, all(list));
+    const idOfA = [...keys].find(([, key]) => key === 'a')![0];
+    expect(importPasswordMap(keys, list)).toEqual({ [idOfA]: 'a' });
   });
 });
 

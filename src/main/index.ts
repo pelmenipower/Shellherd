@@ -42,11 +42,19 @@ import { LANGUAGE_SETTINGS, LOCALE_ARG } from '../shared/locale';
 import { THEME_SETTINGS } from '../shared/theme';
 import { localeStore } from './locale';
 import { mainT, setMainLocale } from './i18n';
-import { localTestUrl, readImport } from './import-source';
+import { localTestUrl, readImport, unlockImport } from './import-source';
+import { ImportSession } from './import-session';
+import { commitImport } from './import-commit';
+import { toVaultAppError } from './vault/ipc-error';
 import { UPDATE_URL, UpdateChecker } from './update-check';
 import { UPDATE_VERSION, detectInstallKind, planUpdateLaunch } from './update-launch';
 import { RecentVaults } from './vault/recent-vaults';
 import type { SyncLabHost } from './sync-prototype/lab-host';
+import { registerSyncLabIpc } from './sync-prototype/lab-ipc';
+import { createSyncTransport } from './sync-prototype/transport';
+import { SyncCoordinator } from './sync-prototype/coordinator';
+import { registerSyncStatusIpc } from './sync-prototype/status-ipc';
+import { RemoteIdentityStore, safeStorageCipher } from './remote/identity';
 import { registerGlobalDeviceGuards, registerPermissionHandlers } from './permissions';
 import { SharingProtection } from './remote/sharing-protection';
 import type { MediaWindows } from './remote/media-window';
@@ -78,7 +86,9 @@ let syncLabHost: SyncLabHost | undefined;
 let remoteLabHost: RemoteLabHost | undefined;
 let lastFocusedId: number | undefined;
 /** Remote media windows (labs only); never part of the window registry. */
-let labs: { sync: SyncLabHost; remote: RemoteLabHost; media?: MediaWindows } | undefined;
+let labs: { remote: RemoteLabHost; media?: MediaWindows } | undefined;
+/** Server sync (beta): always in the bundle, switched by beta.serverSync; never decided by env or packaging. */
+let syncCoordinator: SyncCoordinator | undefined;
 let remoteSharing = false;
 const mainWindowTitle = (): string => mainT(remoteSharing ? 'window.mainSharing' : 'window.main');
 const protection = new SharingProtection({
@@ -277,9 +287,42 @@ if (__SHELLHERD_LABS__ && !app.isPackaged && process.env.SHELLHERD_REMOTE_LAB ==
 app.whenReady().then(async () => {
   if (!singleInstance) return;
   let syncVaultChanged: (snapshot: import('./vault/session').VaultSessionSnapshot) => void = () => {};
+  // Before anything reads userData (known hosts, last vault, identity, pins): take over the legacy profile files once.
+  migrateUserData(join(app.getPath('appData'), 'Terminus'), app.getPath('userData'));
+  const settingsFile = join(app.getPath('userData'), 'settings.json');
+  // One identity store (and file) for the sync and the remote lab; load() caches.
+  const identity = new RemoteIdentityStore(join(app.getPath('userData'), 'remote-identity.json'), safeStorageCipher());
+  const transport = createSyncTransport({ userData: app.getPath('userData') });
+  // The coordinator is created after the host; the host's hooks reach it through this reference.
+  let coordinator: SyncCoordinator | undefined;
+  const host = registerSyncLabIpc({
+    sessions: vaultSessionManager, identity, transport,
+    isEnabled: () => readAppSettings(settingsFile).beta?.serverSync === true,
+    onSynced: snapshot => syncVaultChanged(snapshot), // Manual runs only; the coordinator never applies incoming changes (R-SB-11).
+    onManualSynced: url => coordinator?.manualSynced(url),
+    beforeConnect: () => coordinator?.preempt() ?? Promise.resolve(),
+  });
+  syncLabHost = host;
+  coordinator = syncCoordinator = new SyncCoordinator({
+    host,
+    settings: {
+      read: () => { const { beta, vaultSync } = readAppSettings(settingsFile); return { beta, vaultSync }; },
+      write: patch => writeAppSettings(settingsFile, patch),
+    },
+    available: () => host.enabled && safeStorageCipher().available(),
+    vault: () => {
+      if (!vaultSessionManager.isUnlocked()) return undefined;
+      const { filePath, vault } = vaultSessionManager.getSnapshot();
+      return { filePath, vaultId: vault.id };
+    },
+    send: status => {
+      const main = windowRegistry.main();
+      if (main && !main.isDestroyed() && !main.webContents.isDestroyed()) main.webContents.send(IPC_CHANNELS.syncStatusChanged, status);
+    },
+  });
+  registerSyncStatusIpc({ coordinator, requireMain: event => windowRegistry.requireMain(event), onBetaChanged: on => { if (!on) host.reset(); } });
   // Labs are bundled only outside release builds (__SHELLHERD_LABS__); the dynamic import keeps them out of the release chunks.
-  labs = __SHELLHERD_LABS__ ? await (await import('./labs')).registerLabs({ sessions: vaultSessionManager, onSynced: snapshot => syncVaultChanged(snapshot), background: windowBackground }) : undefined;
-  syncLabHost = labs?.sync;
+  labs = __SHELLHERD_LABS__ ? await (await import('./labs')).registerLabs({ sessions: vaultSessionManager, identity, background: windowBackground }) : undefined;
   remoteLabHost = labs?.remote;
   registerGlobalDeviceGuards();
   registerPermissionHandlers(session.defaultSession, { remoteLabEnabled: false, captureGranted: () => false });
@@ -299,9 +342,6 @@ app.whenReady().then(async () => {
       created.on('closed', () => setTimeout(() => { if (!windowRegistry.main() && windowRegistry.secondaries().length === 0) media.destroyAll(); }, 0));
     });
   }
-  // Before anything reads userData (known hosts, last vault): take over the legacy profile files once.
-  migrateUserData(join(app.getPath('appData'), 'Terminus'), app.getPath('userData'));
-  const settingsFile = join(app.getPath('userData'), 'settings.json');
   const languageState = localeStore.init({
     settingsFile,
     systemLanguages: () => app.getPreferredSystemLanguages(),
@@ -425,7 +465,9 @@ app.whenReady().then(async () => {
   const protectWindows = (on: boolean): void => {
     protection.setLocked(on);
   };
+  const importSession = new ImportSession();
   syncVaultChanged = snapshot => {
+    importSession.clear();
     // Synced configuration never silently keeps sessions created with the previous configuration.
     authPrompts?.cancelAll(); sshSessionManager?.closeAll(); rdpSessionManager?.closeAll(); sftpSessionManager?.closeAll(); assistant?.cancelAll(); containerDiscovery?.closeAll(); kubeSessions?.closeAll();
     closeSecondaryWindows(); protectWindows(false); autoLock?.touch(); announce(IPC_CHANNELS.vaultUnlocked);
@@ -433,16 +475,17 @@ app.whenReady().then(async () => {
     const recent = new RecentVaults(join(app.getPath('userData'), 'settings.json'), join(app.getPath('userData'), 'last-vault.json'));
     void recent.touch(snapshot.filePath).catch(() => {});
   };
-  registerVaultIpcHandlers({
-    onSessionChange: () => { closeAllSessions(); closeSecondaryWindows(); protectWindows(false); },
-    onLock: () => { protectWindows(true); syncLabHost?.reset(); remoteLabHost?.reset('locked'); sshSessionManager?.stopToolbars(); authPrompts?.cancelAll(); announce(IPC_CHANNELS.vaultLocked, {} satisfies VaultLockedInfo); },
-    onUnlock: () => { protectWindows(false); autoLock?.touch(); announce(IPC_CHANNELS.vaultUnlocked); },
+  const vaultIpc = registerVaultIpcHandlers({
+    onSessionChange: () => { importSession.clear(); closeAllSessions(); closeSecondaryWindows(); protectWindows(false); syncCoordinator?.vaultSwitched(); },
+    onLock: () => { importSession.clear(); protectWindows(true); syncLabHost?.reset(); syncCoordinator?.locked(); remoteLabHost?.reset('locked'); sshSessionManager?.stopToolbars(); authPrompts?.cancelAll(); announce(IPC_CHANNELS.vaultLocked, {} satisfies VaultLockedInfo); },
+    onUnlock: () => { protectWindows(false); autoLock?.touch(); announce(IPC_CHANNELS.vaultUnlocked); syncCoordinator?.unlocked(); },
+    onSaved: () => syncCoordinator?.saved(),
     onVaultChange: () => { broadcastCatalog(); ai.broadcast(); rdpSessionManager.prewarm(); kubeSessions?.refreshStatus(); },
     guard: event => windowRegistry.requireMain(event),
   });
   autoLock = new AutoLock({
     minutes: () => vaultSessionManager.isUnlocked() ? vaultSessionManager.getSnapshot().vault.settings.autoLockMinutes : 0,
-    lock: minutes => { try { vaultSessionManager.lock(); } finally { protectWindows(true); syncLabHost?.reset(); remoteLabHost?.reset('locked'); sshSessionManager?.stopToolbars(); authPrompts?.cancelAll(); announce(IPC_CHANNELS.vaultLocked, { minutes } satisfies VaultLockedInfo); } },
+    lock: minutes => { try { vaultSessionManager.lock(); } finally { importSession.clear(); protectWindows(true); syncLabHost?.reset(); syncCoordinator?.locked(); remoteLabHost?.reset('locked'); sshSessionManager?.stopToolbars(); authPrompts?.cancelAll(); announce(IPC_CHANNELS.vaultLocked, { minutes } satisfies VaultLockedInfo); } },
     systemIdleSeconds: () => powerMonitor.getSystemIdleTime(),
     rdpConnected: () => rdpSessionManager.hasConnected(),
   });
@@ -458,7 +501,28 @@ app.whenReady().then(async () => {
     vaultSessionManager.getSnapshot();
     const parsed = z.enum(['openssh', 'putty', 'winscp', 'mremoteng']).safeParse(source);
     if (!parsed.success) throw new AppError('core.invalidRequest');
-    return readImport(parsed.data, BrowserWindow.fromWebContents(event.sender));
+    return readImport(parsed.data, BrowserWindow.fromWebContents(event.sender), importSession);
+  });
+  ipcMain.handle(IPC_CHANNELS.importUnlock, (event, password: unknown) => {
+    windowRegistry.requireMain(event);
+    vaultSessionManager.getSnapshot();
+    const parsed = z.string().min(1).max(1024).safeParse(password);
+    if (!parsed.success) throw new AppError('core.invalidRequest');
+    return unlockImport(importSession, parsed.data);
+  });
+  ipcMain.handle(IPC_CHANNELS.importCommit, async (event, request: unknown) => {
+    try {
+      windowRegistry.requireMain(event);
+      vaultSessionManager.getSnapshot();
+      return await commitImport(importSession, request, { current: () => vaultSessionManager.getSnapshot().vault, save: vaultIpc.saveCurrent });
+    } catch (error) {
+      throw toVaultAppError(error);
+    }
+  });
+  // Discarding never needs an unlocked vault.
+  ipcMain.handle(IPC_CHANNELS.importDiscard, event => {
+    windowRegistry.requireMain(event);
+    importSession.clear();
   });
 
   // Test hook for the update URL: only a local fake server is accepted.

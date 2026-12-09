@@ -11,7 +11,7 @@ import type { LocalOpenRequest, SftpChmodRequest, SftpEditFileRequest, SftpEditR
 import type { DirectoryListing, LocalDeleteRequest, LocalPathRequest, LocalPlaces, LocalRenameRequest, SftpConflictAnswer, SftpDeleteRequest, SftpEvent, SftpJobRequest,
   SftpOpenRequest, SftpPathRequest, SftpRenameRequest, SftpSessionRequest, SftpSessionState, SftpTransferRequest } from './sftp';
 import type { RdpActionRequest, RdpBoundsRequest, RdpEvent, RdpOpenRequest, RdpSessionRequest, RdpVisibleRequest } from './rdp';
-import type { ImportReadResult, ImportSource } from './import';
+import type { ImportCommitRequest, ImportCommitResult, ImportReadResult, ImportSource } from './import';
 import type { KubeActionRequest, KubeAccessRequest, KubeArgoRequest, KubeArgoState, KubeDiagnoseRequest, KubeDiagnosis, KubeOpenLinkRequest, KubeDetail, KubeDetailRequest, KubeEvent, KubeForwardStartRequest, KubeForwardStatus, KubeForwardStopRequest, KubeLogsStartRequest, KubeLogsStopRequest, KubeOpenRequest, KubeOpenResult, KubeProbeRequest, KubeProbeResult, KubeSubscribeRequest, KubeViewRequest } from './kubernetes';
 import type { KubeDenied } from './kube-access';
 import type { ThemeSetting } from './theme';
@@ -26,6 +26,10 @@ export const IPC_CHANNELS = {
   getVersion: 'app:get-version',
   remoteLabAction: 'remote-lab:action',
   syncLabAction: 'sync-lab:action',
+  syncStatus: 'sync:status',
+  syncSetBeta: 'sync:set-beta',
+  syncUnlink: 'sync:unlink',
+  syncStatusChanged: 'sync:status-changed',
   remoteLabEvent: 'remote-lab:event',
   readClipboardText: 'clipboard:read-text',
   writeClipboardText: 'clipboard:write-text',
@@ -40,6 +44,7 @@ export const IPC_CHANNELS = {
   vaultUnlocked: 'vault:unlocked',
   sshRemotePath: 'ssh:remote-path',
   sshToolbar: 'ssh:toolbar',
+  sshCwd: 'ssh:cwd',
   sshPrepare: 'ssh:prepare',
   sshConnect: 'ssh:connect',
   sshInput: 'ssh:input',
@@ -139,6 +144,9 @@ export const IPC_CHANNELS = {
   appLocaleChanged: 'app:locale-changed',
   openExternal: 'app:open-external',
   importRead: 'import:read',
+  importUnlock: 'import:unlock',
+  importCommit: 'import:commit',
+  importDiscard: 'import:discard',
   updateStatus: 'app:update-status',
   updateSetEnabled: 'app:update-set-enabled',
   updateSkip: 'app:update-skip',
@@ -217,21 +225,32 @@ export interface HelloStatus { available: boolean; enrolled: boolean }
 export interface HelloUnlockRequest { filePath: string }
 
 export interface DesktopApi {
-  /** Development-only sync lab, enabled by SHELLHERD_SYNC_LAB=1 in an unpackaged checkout. */
+  /** Dev flag only (`--shellherd-sync-lab`); the server sync itself is switched by beta.serverSync. */
   syncLabEnabled: boolean;
   syncLabAction: (request: import('./sync-lab').SyncLabRequest) => Promise<import('./sync-lab').SyncLabReply>;
+  syncStatus: () => Promise<import('./sync-status').SyncStatus>;
+  syncSetBeta: (enabled: boolean) => Promise<import('./sync-status').SyncStatus>;
+  syncUnlink: () => Promise<import('./sync-status').SyncStatus>;
+  onSyncStatus: (listener: (status: import('./sync-status').SyncStatus) => void) => () => void;
   /** Development-only remote view lab, enabled by SHELLHERD_REMOTE_LAB=1 independently of the sync lab. */
   remoteLabEnabled: boolean;
   remoteLabAction: (request: import('./remote-lab').RemoteLabRequest) => Promise<import('./remote-lab').RemoteLabReply>;
   onRemoteLabEvent: (listener: (event: import('./remote-lab').RemoteLabEvent) => void) => () => void;
   sshRemotePath: (request: import('./remote-path').RemotePathRequest) => Promise<import('./remote-path').RemotePathReply>;
   sshToolbar: (request: { sessionId: string; action: 'start' | 'stop' | 'check'; itemId?: string }) => Promise<void>;
+  sshCwd: (request: { sessionId: string }) => Promise<string | null>;
   readClipboardText: () => Promise<string>;
   writeClipboardText: (text: string) => Promise<void>;
   /** Opens an http(s) link in the default browser; main validates it again. */
   openExternal: (url: string) => Promise<void>;
   /** Opens the source after a click: file dialog (OpenSSH) or registry export (PuTTY). Main window, unlocked vault. */
   importRead: (source: ImportSource) => Promise<ImportReadResult>;
+  /** Retries the waiting mRemoteNG file with this master password; no new file dialog. */
+  importUnlock: (password: string) => Promise<ImportReadResult>;
+  /** Saves the vault and injects the passwords of the given new connections in main. */
+  importCommit: (request: ImportCommitRequest) => Promise<ImportCommitResult>;
+  /** Drops everything main holds for the current import. Never fails. */
+  importDiscard: () => Promise<void>;
   /** Runs the check when enabled and due (at most every 24 h), else returns the stored state. */
   updateStatus: () => Promise<UpdateStatus>;
   updateSetEnabled: (enabled: boolean) => Promise<UpdateStatus>;

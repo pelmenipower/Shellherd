@@ -4,6 +4,24 @@ Alle nennenswerten Änderungen an Shellherd (bis 0.9.0 unter dem Namen Terminus)
 MAJOR für inkompatible Änderungen (z. B. am Vault-Format), MINOR für neue Funktionen, PATCH für Fehlerbehebungen.
 Jede Version braucht hier einen Abschnitt `## [x.y.z] – JJJJ-MM-TT`; der Build bricht sonst ab.
 
+## [0.37.0] – 2026-12-09
+
+- Neu: SFTP öffnet im aktuellen Ordner des Terminals, wenn ein verbundenes SSH-Terminal derselben Verbindung aktiv ist (nur Linux-Server). Bei mehreren Bereichen zählt das Terminal des Bereichs, dessen Knopf du drückst. Ohne Terminal startet SFTP wie bisher im Home-Ordner.
+- Neu: Die Einstellungen sind in Tabs gegliedert (Allgemein, Vault, Verbindungen, Terminal, Ansichten, KI-Assistent); der zuletzt gewählte Tab bleibt beim nächsten Öffnen erhalten.
+- Neu: Im Tab „Ansichten“ lässt sich je Ansichtsart (Terminal, SFTP, Container, Kubernetes, Remotedesktop) eine Farbe wählen. Sie erscheint als Kante an Tab und Baum-Untereintrag; Vorgabe: SFTP rot, Container blau, Kubernetes gelb. Die Wahl gilt für den ganzen Vault.
+- Geändert: Der Baum ist kompakter. Die Untereinträge heißen „SFTP“, „Docker“ und „Podman“, „KI-CLI“ heißt jetzt „KI-Agent“, und der Leer-Hinweis bei Containern erscheint nur noch für Proxmox.
+
+## [0.36.0] – 2026-12-09
+
+- Neu (Beta): Vault-Sync mit eigenem Server in der Release-App: in den Einstellungen einschaltbar, pro Vault nur lokal oder mit Server, Zustand in der Kopfzeile, ohne unabhängigen Sicherheitsreview.
+- Neu: Server-Installer mit HTTPS über Caddy (Let's Encrypt oder internes Zertifikat mit Fingerabdruck) und Firewall-Anleitung.
+- Neu: Der Abgleich läuft jetzt auch unter Windows.
+
+## [0.35.0] – 2026-12-08
+
+- Neu: Der mRemoteNG-Import liest jetzt auch verschlüsselte Dateien (Ganzdatei-Verschlüsselung, AES-GCM und ältere Versionen). Shellherd probiert zuerst das Standardpasswort und fragt sonst nach dem Master-Passwort. Benutzer, Passwort, Domäne, Port und Protokoll werden aus den Ordnern übernommen, die Beschreibung wird zum Kommentar. Serpent, Twofish, die Modi CCM, EAX und OCB sowie eine Schlüsselableitung über 50 000 Durchläufe werden nicht unterstützt und mit Hinweis gemeldet.
+- Neu: Das Häkchen „Passwörter mit importieren“ (standardmäßig aus) übernimmt die Passwörter aus mRemoteNG verschlüsselt in den Vault. Passwörter von OpenSSH, PuTTY und WinSCP werden weiterhin nie importiert.
+
 ## [0.34.0] – 2026-12-08
 
 - Neu (Entwicklung): Der Storage- und Rendezvous-Server lässt sich auf einem Linux-Host mit Docker mit einem Befehl einrichten (install-server.sh, Schnelltest mit --local oder Betrieb hinter HTTPS mit --origin). Das Server-Image erscheint signiert in der GitHub Container Registry und ist über server-image.txt in den signierten Prüfsummen des Releases verankert. Neu ist außerdem init --generated für die Einrichtung ohne Terminal; das generierte Passwort liegt weiterhin nur in einer geschützten Datei.

@@ -21,7 +21,7 @@ import type { Vault } from '../../shared/vault/types';
 const FILE_EXTENSION = '.term';
 
 export interface VaultWriteOptions {
-  /** Sync transactions need the rename to be durable before finalizing their checkpoint. Linux only. */
+  /** Sync transactions need the rename to be durable before finalizing their checkpoint. Directory flush is skipped on Windows, where directories cannot be opened. */
   durable?: boolean;
   /** Called as soon as rename succeeded, even if the subsequent directory flush fails. */
   onCommitted?: (encryptedWire: string) => void;
@@ -68,7 +68,7 @@ export async function writeEncryptedVaultFile(
     await beforeCommit?.();
     await rename(temporaryPath, finalPath);
     options.onCommitted?.(serializedVault);
-    if (options.durable) {
+    if (options.durable && process.platform !== 'win32') {
       const directory = await open(dirname(finalPath), 'r');
       try { await directory.sync(); } finally { await directory.close(); }
     }

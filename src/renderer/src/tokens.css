@@ -55,6 +55,13 @@
   --color-source-2: #c4a5ff;
   --color-source-3: #5fd4d4;
   --color-source-4: #e59af0;
+  /* View colours: only the 3px edge of a tree sub-entry and a tab, and the swatch in Einstellungen → Ansichten; never text, a state or another surface. */
+  --color-view-red: #f05252;
+  --color-view-orange: #f97316;
+  --color-view-yellow: #e9c46a;
+  --color-view-green: #5fcf8a;
+  --color-view-blue: #60a5fa;
+  --color-view-violet: #b39afc;
   /* Search hits: a state ("found", "current"), not an accent; #RRGGBB because xterm takes them directly. Text stays --color-text-code. */
   --color-match-bg: #4a3f12;                  /* every search hit (terminal decoration, mark.is-match) */
   --color-match-current-bg: #7a5c08;          /* the current hit */
@@ -165,6 +172,12 @@
     --color-source-2: #6b3fb8;
     --color-source-3: #0f6f73;
     --color-source-4: #9a2f8f;
+    --color-view-red: #c1272d;
+    --color-view-orange: #b85000;
+    --color-view-yellow: #8a6a00;
+    --color-view-green: #1a7a3e;
+    --color-view-blue: #1d63c4;
+    --color-view-violet: #6e43c2;
     --color-match-bg: #fcd34d;
     --color-match-current-bg: #f59e0b;
     --color-match-current-border: #5c4500;

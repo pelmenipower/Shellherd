@@ -131,6 +131,7 @@ async function addAiProvider() {
   const dialog = 'dialog.ai-settings-dialog';
   await click('.settings-button');
   await waitFor(`document.querySelector('dialog.settings-dialog[open]')`);
+  await click('dialog.settings-dialog [role="tab"]:has-text("KI-Assistent")');
   await click('dialog.settings-dialog button:has-text("Anbieter verwalten")');
   await waitFor(`document.querySelector('${dialog}[open]')`);
   await click(`${dialog} .ai-add button:has-text("OpenAI-kompatibel")`);

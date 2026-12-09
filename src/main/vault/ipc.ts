@@ -18,6 +18,7 @@ import { readEncryptedVaultFile, saveVault } from './storage';
 import { HelloVaults } from './hello';
 import { createHelloSigner } from './hello-helper';
 
+import type { Vault } from '../../shared/vault/types';
 import type { LockedVault, VaultSessionSnapshot } from './session';
 import type {
   HelloUnlockRequest,
@@ -51,11 +52,15 @@ export interface VaultIpcOptions {
   onLock?: () => void;
   /** Called after the vault content changed (unlock or save). */
   onVaultChange?: () => void;
+  /** After a save by the user (not on unlock); drives the debounced auto sync. */
+  onSaved?: () => void;
   /** Rejects senders that may not use vault commands (e.g. detached windows). */
   guard?: (event: IpcMainInvokeEvent) => void;
 }
 
-export function registerVaultIpcHandlers({ onSessionChange = () => {}, onUnlock = () => {}, onLock = () => {}, onVaultChange = () => {}, guard = () => {} }: VaultIpcOptions = {}): void {
+export interface VaultIpcHandles { saveCurrent: (vault: Vault) => Promise<VaultSessionResult> }
+
+export function registerVaultIpcHandlers({ onSessionChange = () => {}, onUnlock = () => {}, onLock = () => {}, onVaultChange = () => {}, onSaved = () => {}, guard = () => {} }: VaultIpcOptions = {}): VaultIpcHandles {
   const handle = (channel: string, listener: (event: IpcMainInvokeEvent, ...args: never[]) => unknown): void => {
     ipcMain.handle(channel, async (event, ...args) => {
       try {
@@ -258,27 +263,25 @@ export function registerVaultIpcHandlers({ onSessionChange = () => {}, onUnlock 
     return finishUnlock(previous, snapshot);
   });
 
+  // Shared by the save handler and the import commit.
+  const saveCurrent = async (vault: Vault): Promise<VaultSessionResult> => {
+    let result: VaultSessionResult;
+    try {
+      result = await vaultSessionManager.save(vault);
+    } catch (error) {
+      // Coded cause without path or raw text; unknown errors go through the generic mapping.
+      const code = vaultWriteCode((error as NodeJS.ErrnoException)?.code);
+      throw code ? new AppError(code) : error;
+    }
+    // save may have renamed the file (extension added), so the stored path must follow.
+    await recent.touch(result.filePath);
+    onVaultChange();
+    onSaved();
+    return result;
+  };
   handle(
     IPC_CHANNELS.saveCurrentVault,
-    async (
-      _event,
-      request: SaveCurrentVaultRequest,
-    ): Promise<VaultSessionResult> => {
-      let result: VaultSessionResult;
-      try {
-        result = await vaultSessionManager.save(
-          request.vault,
-        );
-      } catch (error) {
-        // Coded cause without path or raw text; unknown errors go through the generic mapping.
-        const code = vaultWriteCode((error as NodeJS.ErrnoException)?.code);
-        throw code ? new AppError(code) : error;
-      }
-      // save may have renamed the file (extension added), so the stored path must follow.
-      await recent.touch(result.filePath);
-      onVaultChange();
-      return result;
-    },
+    (_event, request: SaveCurrentVaultRequest): Promise<VaultSessionResult> => saveCurrent(request.vault),
   );
 
   handle(
@@ -292,4 +295,5 @@ export function registerVaultIpcHandlers({ onSessionChange = () => {}, onUnlock 
       if (!disconnect) onLock();
     },
   );
+  return { saveCurrent };
 }

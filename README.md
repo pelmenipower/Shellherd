@@ -23,7 +23,7 @@ Shellherd keeps all your servers, desktops and clusters in one window. Connectio
 
 ## New in 0.33.0
 
-**Log search and file view entry:** container and pod logs get a search bar with match count, regex and highlighted matches, plus an auto-scroll switch. Every SSH host in the sidebar now has a **File view (SFTP)** entry, and the container shell opens as a tab straight from the dock.
+**Log search and SFTP entry:** container and pod logs get a search bar with match count, regex and highlighted matches, plus an auto-scroll switch. Every SSH host in the sidebar now has an **SFTP** entry, and the container shell opens as a tab straight from the dock.
 
 All windows now run under a Content Security Policy with deny-by-default permissions. For developers, the sync and remote-access lab gained device keys, key rotation, a Noise channel and an isolated screen-sharing window. See the [full changelog](CHANGELOG.en.md#0330--2026-11-16).
 
@@ -34,7 +34,7 @@ All windows now run under a Content Security Policy with deny-by-default permiss
 - **Root shell and start commands** – per SSH connection, become root with `sudo -i` after login and type start commands, one line each.
 - **Split views and workspaces** – drag tabs into up to four panes, rename tabs and views, and save the layout as a named workspace.
 - **Remote Desktop (RDP, Windows)** – embedded in a tab, no extra install, including shortcuts like Ctrl+Alt+Del.
-- **SFTP file browser** – two-pane, WinSCP style (go to path, filter, hide dotfiles), with a transfer queue, edit-and-upload for remote files and Auto-Upload that mirrors a local folder to the server while the view is open. Every SSH host in the sidebar has a **File view (SFTP)** entry that opens it without a terminal session. Transfers keep many requests in flight, resume where they stopped and can be verified by SHA-256 checksum. Edit remote files in a local text editor; remote scripts are opened as text.
+- **SFTP file browser** – two-pane, WinSCP style (go to path, filter, hide dotfiles), with a transfer queue, edit-and-upload for remote files and Auto-Upload that mirrors a local folder to the server while the view is open. Every SSH host in the sidebar has an **SFTP** entry that opens it without a terminal session. Transfers keep many requests in flight, resume where they stopped and can be verified by SHA-256 checksum. Edit remote files in a local text editor; remote scripts are opened as text.
 - **Docker and Podman** – a container view per SSH host or for the local machine: containers, images, volumes and networks with filters, logs, shell and inspect; logs and shell also open as tabs of their own.
 - **Proxmox** – LXC containers and VMs under their host, with shell, serial console and power actions.
 - **Kubernetes** – live nodes, workloads, pods and events through an existing SSH connection or directly from a pasted or local kubeconfig. Inspect YAML, describe resources, open shells, stream merged workload logs and forward pod or service ports to 127.0.0.1. RBAC pre-checks disable forbidden actions; production changes require typing the resource name.
@@ -45,8 +45,9 @@ All windows now run under a Content Security Policy with deny-by-default permiss
 - **SSH terminal toolbar** – customizable command buttons and JSON-driven dynamic displays, scoped to one connection or all SSH connections. Choose insert/execute mode, optional confirmation, icons, colors and exact value mappings. [CPU/RAM examples](#cpu-and-ram-toolbar-examples).
 - **Terminal comfort** – search in the terminal with `Ctrl+Shift+F`, links opened with Ctrl+click (http and https only), tab shortcuts, a mark on background tabs with new output, input to all panes, and font, scrollback and cursor settings.
 - **Log viewer** – search container and pod logs with match count, case, whole-word and regex options, and turn auto-scroll off per log with a checkbox.
+- **Vault sync with your own server (beta)** – switch it on in the settings, then keep each vault local or sync it with a server you run with one installer command (HTTPS through Caddy). A server vault keeps a local copy and works offline; no independent security review. See the [manual](docs/manual.md).
 - **Local shells** – PowerShell and CMD on Windows; automatically detected Bash, Zsh and Fish on Linux.
-- **Import** – connections from OpenSSH (`~/.ssh/config`), PuTTY, WinSCP and mRemoteNG, shown as a preview with checkboxes before anything is saved. Passwords are never imported; key files stay where they are and only their path is stored.
+- **Import** – connections from OpenSSH (`~/.ssh/config`), PuTTY, WinSCP and mRemoteNG, shown as a preview with checkboxes before anything is saved. mRemoteNG files can be encrypted (master password prompt, folder inheritance), and passwords are imported only on an explicit opt-in, stored encrypted in the vault; for the other sources they are never imported. Key files stay where they are and only their path is stored.
 - **AI assistant** (optional) – reads the terminal, explains output and suggests the next command. Nothing reaches the terminal until you click **Type in**, and nothing runs until you press Enter. Works with OpenAI-compatible endpoints (including Ollama and LM Studio), Azure AI Foundry, Anthropic and Google Gemini.
 
 ## Screenshots
@@ -374,7 +375,7 @@ The skill file lists every driver command and the known pitfalls. Claude Code lo
 
 Built with Electron, TypeScript, React, xterm.js, ssh2 and the Kubernetes JavaScript client. UI rules are documented in [`docs/design-system.md`](docs/design-system.md).
 
-### Selfhosted server (development)
+### Selfhosted server (beta)
 
 The optional [storage and rendezvous server](server/README.md) has a separate
 Docker Compose setup. It stores a password hash and encrypted vault versions,
@@ -383,14 +384,14 @@ explicit approval. Build and initialize it with the commands in the server guide
 `node server/smoke.mjs` demonstrates two synthetic peers; after building the image,
 `node scripts/check-server-container.mjs` checks container restart, backup/restore
 and account rotation using disposable volumes (requires Docker access).
-From 0.34.0 on, one command sets it up on a Linux host with Docker: `curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/install-server.sh | bash -s -- --local` (or `--origin https://your.host`); it pulls the signed image `ghcr.io/pelmenipower/shellherd-server`.
+One command sets it up on a Linux host with Docker: `curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/install-server.sh | bash -s -- --https your.host` (HTTPS through Caddy, from 0.36.0; `--local` and `--origin https://your.host` remain); it pulls the signed image `ghcr.io/pelmenipower/shellherd-server`. Vault sync with this server is a beta in the release app (Settings → General → Beta, off by default, no independent security review); see the [manual](docs/manual.md).
 
 A first remote-access milestone (view only) runs in unpacked development builds
 with `SHELLHERD_REMOTE_LAB=1`: after a fingerprint comparison and consent on the
 target, the screen is streamed directly over WebRTC between devices on the same
 network; the server only relays signaling. Remote input, a TURN relay, a system
 service and an independent review of the session protocol remain open. Packaged
-Shellherd releases enable neither the sync nor the remote-access development UI.
+Shellherd releases do not enable the remote-access development UI.
 
 ### Branches
 

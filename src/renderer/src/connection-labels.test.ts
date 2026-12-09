@@ -14,7 +14,7 @@ describe('connection labels', () => {
     expect(protocolShort('kubernetes')).toBe('K8s');
     await i18n.changeLanguage('en-US');
     expect(protocolLabel('rdp')).toBe('Remote Desktop (RDP)');
-    expect(protocolShort('aicli')).toBe('AI CLI');
+    expect(protocolShort('aicli')).toBe('AI agent');
   });
 
   it('formats addresses without secrets', () => {

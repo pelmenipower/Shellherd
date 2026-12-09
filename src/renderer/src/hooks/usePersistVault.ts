@@ -55,12 +55,12 @@ export async function persistVaultWith(deps: PersistDeps, inProgress: { current:
 }
 
 export function usePersistVault(vault: Vault | null, setters: Pick<PersistDeps, 'setVault' | 'setVaultPath' | 'setBusy' | 'setSaved' | 'epoch'>):
-  (updatedVault: Vault, failureTitle?: string) => Promise<boolean> {
+  (updatedVault: Vault, failureTitle?: string, save?: (vault: Vault) => Promise<VaultSessionResult>) => Promise<boolean> {
   const vaultRef = useRef(vault);
   vaultRef.current = vault;
   const inProgress = useRef(false);
   const { setVault, setVaultPath, setBusy, setSaved, epoch } = setters;
-  return useCallback((updatedVault, failureTitle) => persistVaultWith(
-    { vault: () => vaultRef.current, setVault, setVaultPath, setBusy, setSaved, epoch, save: next => window.desktopApi.saveCurrentVault({ vault: next }) },
+  return useCallback((updatedVault, failureTitle, save) => persistVaultWith(
+    { vault: () => vaultRef.current, setVault, setVaultPath, setBusy, setSaved, epoch, save: save ?? (next => window.desktopApi.saveCurrentVault({ vault: next })) },
     inProgress, updatedVault, failureTitle), [setVault, setVaultPath, setBusy, setSaved, epoch]);
 }

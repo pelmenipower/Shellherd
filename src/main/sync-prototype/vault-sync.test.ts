@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { afterEach, expect, it as linuxIt, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import type { KeyObject } from 'node:crypto';
 import { VaultSessionManager } from '../vault/session';
@@ -17,7 +17,6 @@ import type { SyncContext, SyncDevice } from './vault-sync-crypto';
 import { backupVaultFile } from '../vault/storage';
 import { lockSyncState } from './vault-sync-state';
 import { splitVaultForSync } from './vault-merge';
-const it = linuxIt.runIf(process.platform === 'linux');
 vi.mock('../vault/storage', async original => {
   const actual = await original<typeof import('../vault/storage')>();
   return { ...actual, backupVaultFile: vi.fn(actual.backupVaultFile), writeEncryptedVaultFile: vi.fn(actual.writeEncryptedVaultFile) };
@@ -944,14 +943,54 @@ it('ignores an unverified author.at when picking the import vault (N1)', async (
   const r = await importSyncedVault(target, f.remote, ctx, { recoveryCode: f.code! }, newPassword, signal(), async () => join(f.directory, 'n1.term'));
   expect(r!.snapshot!.vault.name).not.toBe('Second');
 }, 60000);
-it('reports platform instead of limit on a non-linux platform (A2)', async () => {
-  const f = await fixture(password, true); const spy = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
+// ---- Automatic runs (R-SB-11): never bootstrap, never replace a keybox, never commit the local vault ----
+const bytesOf = (f: Fixture) => readFile(join(f.directory, 'a.term'));
+it('automatic without checkpoint and with an empty account asks for interaction and writes nothing', async () => {
+  const f = await fixture(password, true);
+  await expect(synchronizeVault(f.a, f.remote, context, signal(), { automatic: true })).rejects.toMatchObject({ code: 'interactive' });
+  expect(f.data.size).toBe(0); expect(await readdir(f.directory)).not.toContain('a.term.sync-state'); expect(await readdir(f.directory)).not.toContain('a.term.sync-state.lock');
+});
+it('automatic with a pending keybox marker asks for interaction and keeps the marker', async () => {
+  const f = await fixture(password, true); await publish(f);
+  // Simulate a crash after the bootstrap upload: the marker is back, the code was never shown.
+  const lease = await f.a.captureForSync(); const keybox = keyboxes(f.data)[0][0];
   try {
-    await expect(synchronizeVault(f.a, f.remote, context, signal())).rejects.toMatchObject({ code: 'platform' });
-    await expect(rotateSyncKey(f.a, f.remote, context, signal())).rejects.toMatchObject({ code: 'platform' });
-    await expect(removeForeignObjects(f.a, f.remote, context, [], signal())).rejects.toMatchObject({ code: 'platform' });
-    await expect(importSyncedVault(f.b, f.remote, context, { recoveryCode: 'a'.repeat(32) }, newPassword, signal(), async () => undefined)).rejects.toMatchObject({ code: 'platform' });
-  } finally { spy.mockRestore(); }
+    const state = await lockSyncState(lease.snapshot.filePath, lease.key, lease.kdf, context, () => {});
+    try { const raw = await state.read() as Record<string, unknown>; await state.write({ ...raw, keybox }); } finally { await state.close(); }
+  } finally { lease.key.fill(0); }
+  const before = new Map(f.data);
+  await expect(synchronizeVault(f.a, f.remote, context, signal(), { automatic: true })).rejects.toMatchObject({ code: 'interactive' });
+  expect((await checkpointOf(f.a))?.keybox).toBe(keybox); expect(f.data).toEqual(before);
+});
+it('automatic with a code or a keep-local consent is interactive', async () => {
+  const f = await fixture(password, true); await publish(f);
+  await expect(synchronizeVault(f.a, f.remote, context, signal(), { automatic: true, recoveryCode: f.code! })).rejects.toMatchObject({ code: 'interactive' });
+  await expect(synchronizeVault(f.a, f.remote, context, signal(), { automatic: true, inviteCode: 'x' })).rejects.toMatchObject({ code: 'interactive' });
+  await expect(synchronizeVault(f.a, f.remote, context, signal(), { automatic: true, keepLocalRevision: 'x' })).rejects.toMatchObject({ code: 'interactive' });
+});
+it('automatic with an incoming change uploads local edits, leaves the file untouched and a manual run applies it', async () => {
+  const f = await fixture(password, true); await publish(f); await importB(f);
+  await f.b.save({ ...f.b.getSnapshot().vault, name: 'From B' }); await synchronizeVault(f.b, f.remote, context, signal());
+  const av = f.a.getSnapshot().vault; const first = av.nodes[0]; if (first.type !== 'folder') throw Error('Fixture');
+  await f.a.save({ ...av, nodes: [{ ...first, name: 'Local edit A' }, ...av.nodes.slice(1)] });
+  const file = await bytesOf(f); const stored = new Set(f.data.keys());
+  // Spy on the lease commit: the automatic run must never reach it (R-SB-11), the following manual run exactly once.
+  const commit = vi.fn(); const capture = f.a.captureForSync.bind(f.a);
+  f.a.captureForSync = (async () => { const lease = await capture(); const real = lease.commit.bind(lease); lease.commit = ((...args: Parameters<typeof real>) => { commit(); return real(...args); }) as typeof real; return lease; }) as typeof f.a.captureForSync;
+  const result = await synchronizeVault(f.a, f.remote, context, signal(), { automatic: true });
+  expect(commit).toHaveBeenCalledTimes(0);
+  expect(result).toMatchObject({ status: 'synced', incoming: true }); expect(result.snapshot).toBeUndefined(); expect(result.recoveryCode).toBeUndefined();
+  expect((await bytesOf(f)).equals(file)).toBe(true); expect(f.data.size).toBeGreaterThan(stored.size);
+  expect((await checkpointOf(f.a))?.pending).toBeUndefined();
+  const manual = await synchronizeVault(f.a, f.remote, context, signal());
+  expect(commit).toHaveBeenCalledTimes(1);
+  expect(manual.incoming).toBeUndefined(); expect(manual.snapshot).toBeDefined(); expect(f.a.getSnapshot().vault.name).toBe('From B');
+  expect((await bytesOf(f)).equals(file)).toBe(false);
+});
+it('automatic without an incoming change is a plain synced result', async () => {
+  const f = await fixture(password, true); await publish(f);
+  const result = await synchronizeVault(f.a, f.remote, context, signal(), { automatic: true });
+  expect(result).toMatchObject({ status: 'synced' }); expect(result.incoming).toBeUndefined(); expect(result.recoveryCode).toBeUndefined();
 });
 
 // ---- M1: a new epoch is adopted only if a known, active device made it ----

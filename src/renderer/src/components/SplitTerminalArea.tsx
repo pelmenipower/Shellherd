@@ -19,6 +19,8 @@ import { liveSessions } from '../session-registry';
 import type { ExternalDragHover } from '../../../shared/windows';
 import { isWelcomeTab, tabLabel } from '../terminal-tabs';
 import type { ViewControls } from '../terminal-views';
+import type { ViewKind } from '../../../shared/view-kind';
+import type { ViewColor } from '../../../shared/vault/view-colors';
 import { RDP_ACTIONS } from '../../../shared/rdp';
 import { TerminalTabs } from './TerminalTabs';
 import { ConnectionPicker } from './ConnectionPicker';
@@ -32,7 +34,9 @@ import { notify } from '../notice-store';
 import '../terminal-ui.css';
 
 interface Props {
-  nodes: VaultNode[]; onConnect: (connectionId: string, paneId: string, asFiles?: boolean) => void;
+  nodes: VaultNode[]; onConnect: (connectionId: string, paneId: string, asFiles?: boolean, sourceTabId?: string | null) => void;
+  /** Colour per view kind for the tab edges; none without it. */
+  viewColors?: Record<ViewKind, ViewColor>;
   tabs: TerminalTab[]; selected: string | null; layout: LiveLayout; focused: string; busy: boolean;
   onLayout: (layout: LiveLayout) => void; onFocus: (id: string) => void; onSelect: (id: string | null) => void;
   onStatus: (id: string, status: SshStatus) => void; onClose: (id: string) => void;
@@ -80,7 +84,7 @@ interface DockTarget {
   marker?: { left: number; top: number };
 }
 export function SplitTerminalArea({ nodes, onConnect, tabs, selected, layout, focused, busy, onLayout, onFocus, onSelect, onStatus, onClose, onRename, draggedTabId, onDrag, visible = true,
-  externalHover = null, pendingDock = null, onDockHandled, onTearOff, viewControls, onPopout, onSnapshot, onSaveAutoUpload, welcomePanel, onWelcome }: Props) {
+  externalHover = null, pendingDock = null, onDockHandled, onTearOff, viewControls, onPopout, onSnapshot, onSaveAutoUpload, welcomePanel, onWelcome, viewColors }: Props) {
   const { t } = useT();
   const [viewDrop, setViewDrop] = useState<string | null>(null);
   const viewDropRef = useRef<string | null>(null);
@@ -409,7 +413,7 @@ export function SplitTerminalArea({ nodes, onConnect, tabs, selected, layout, fo
           onFocus(region.pane.id);
           if (region.pane.activeTabId && !(event.target as HTMLElement).closest('button, input, select')) beginTabDrag(region.pane.activeTabId, event);
         }}>
-          {region.pane.tabIds.length ? <TerminalTabs appearance={appearance} tabs={region.pane.tabIds.flatMap(id => tabs.find(tab => tab.id === id) ?? [])} allTabs={tabs}
+          {region.pane.tabIds.length ? <TerminalTabs appearance={appearance} tabs={region.pane.tabIds.flatMap(id => tabs.find(tab => tab.id === id) ?? [])} allTabs={tabs} viewColors={viewColors}
             activeTabId={region.pane.activeTabId} showEditor={false} label={t('terminal:area.sessionsLabel', { number: index + 1 })} disabled={busy}
             onSelect={id => selectTab(region.pane.id, id)} onClose={onClose} onTabPointerDown={beginTabDrag}
             renamingId={renamingTab} onRename={(id, title) => { setRenamingTab(null); if (title !== null) onRename(id, title); }}
@@ -427,7 +431,7 @@ export function SplitTerminalArea({ nodes, onConnect, tabs, selected, layout, fo
             aria-label={t('terminal:broadcast.chipTitle', { number: members.length })} onClick={() => setBroadcast(false)}>{t('terminal:broadcast.chip')}</button>}
           {/* i18n-ignore: arrow functions, not text */}{tabs.find(tab => tab.id === region.pane.activeTabId)?.connection.protocol === 'ssh' && tabs.find(tab => tab.id === region.pane.activeTabId)?.connection.view !== 'containers' && <button type="button" className="pane-action" disabled={busy || tabs.length >= MAX_SSH_SESSIONS}
             aria-label={t('terminal:area.openFilesAria', { number: index + 1 })} title={t('terminal:area.openFilesTitle')}
-            onClick={() => onConnect(tabs.find(tab => tab.id === region.pane.activeTabId)!.connection.id, region.pane.id, true)}>
+            onClick={() => onConnect(tabs.find(tab => tab.id === region.pane.activeTabId)!.connection.id, region.pane.id, true, region.pane.activeTabId)}>
             <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM12 10v6m-3-3 3 3 3-3"/></svg>
           </button>}
           {/* i18n-ignore: arrow function, not text */}{tabs.find(tab => tab.id === region.pane.activeTabId)?.connection.protocol === 'rdp' && <button type="button" className="pane-action" disabled={busy}
@@ -487,7 +491,7 @@ export function SplitTerminalArea({ nodes, onConnect, tabs, selected, layout, fo
           aria-labelledby={`tab-${tab.id}`} hidden={!panel.visible} style={panel.style} onPointerDown={panel.onFocus}>{welcomePanel}</section>;
         if (tab.connection.view === 'containers') return <ContainerView key={tab.id} tabId={tab.id} connection={tab.connection} visible={panel.visible}
           focused={panel.focused} style={panel.style} onFocus={panel.onFocus} onStatusChange={onStatus} onPopout={onPopout} />;
-        if (tab.connection.protocol === 'sftp') return <FilesPanel key={tab.id} {...panel} bindings={bindingsOf(nodes, tab.connection.id)}
+        if (tab.connection.protocol === 'sftp') return <FilesPanel key={tab.id} {...panel} cwdFrom={tab.cwdFrom} bindings={bindingsOf(nodes, tab.connection.id)}
           onSaveAutoUpload={onSaveAutoUpload ? list => onSaveAutoUpload(tab.connection.id, list) : undefined} />;
         if (tab.connection.protocol === 'kubernetes' && !tab.connection.kube) {
           return <ClusterView key={tab.id} tabId={tab.id} connection={tab.connection} visible={panel.visible} focused={panel.focused} style={panel.style}

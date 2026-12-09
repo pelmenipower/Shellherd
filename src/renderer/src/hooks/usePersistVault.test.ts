@@ -75,4 +75,12 @@ describe('persistVaultWith', () => {
     expect(await persistVaultWith(setup(save, null).deps, { current: false }, vaultOf('new'))).toBe(false);
     expect(save).not.toHaveBeenCalled();
   });
+
+  it('applies the vault and path of a custom save result', async () => {
+    const extra = { filePath: 'b.vault', vault: vaultOf('committed'), passwordsImported: 2, passwordsFailed: 0 };
+    const { deps, calls } = setup(async () => extra);
+    expect(await persistVaultWith(deps, { current: false }, vaultOf('new'))).toBe(true);
+    expect(calls).toContain('vault:committed');
+    expect(calls).toContain('path:b.vault');
+  });
 });

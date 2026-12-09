@@ -342,3 +342,22 @@ describe('TerminalSettingsSchema', () => {
         expect(VaultSettingsSchema.safeParse({ ...settings, terminal: { ...DEFAULT_TERMINAL_SETTINGS, fontSize: 7 } }).success).toBe(false);
     });
 });
+
+describe('VaultSettingsSchema viewColors', () => {
+    const base = { theme: 'dark', autoLockMinutes: 5, confirmBeforeClosingSession: true };
+    it('accepts all seven colors', () => {
+        for (const c of ['none', 'red', 'orange', 'yellow', 'green', 'blue', 'violet']) {
+            expect(VaultSettingsSchema.safeParse({ ...base, viewColors: { files: c } }).success).toBe(true);
+        }
+    });
+    it('rejects an unknown color', () => {
+        expect(VaultSettingsSchema.safeParse({ ...base, viewColors: { files: 'pink' } }).success).toBe(false);
+    });
+    it('drops an unknown kind instead of failing', () => {
+        const parsed = VaultSettingsSchema.parse({ ...base, viewColors: { files: 'red', future: 'blue' } });
+        expect(parsed.viewColors).toEqual({ files: 'red' });
+    });
+    it('is valid without the block', () => {
+        expect(VaultSettingsSchema.safeParse(base).success).toBe(true);
+    });
+});

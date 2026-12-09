@@ -21,8 +21,8 @@
       "short": "cmd"
     },
     "aicli": {
-      "label": "AI CLI (Claude Code, Codex, Gemini)",
-      "short": "AI CLI"
+      "label": "AI agent",
+      "short": "AI agent"
     },
     "kubernetes": {
       "label": "Kubernetes cluster",
@@ -69,11 +69,11 @@
     "openLocalView": "Open local container view",
     "connectAll": "Connect all",
     "connectAllHint": "opens every connection as a tab",
-    "openFiles": "Open files (SFTP)",
-    "filesEntry": "File view (SFTP)",
+    "openFiles": "Open SFTP",
+    "filesEntry": "SFTP",
     "filesEntryTitle": "Files on {{host}} over SFTP, without a terminal",
-    "filesMenuLabel": "Actions for file view",
-    "filesOpenNew": "Open file view",
+    "filesMenuLabel": "Actions for SFTP",
+    "filesOpenNew": "Open SFTP",
     "openAccessHost": "Open access host via SSH",
     "noAccessHost": "No active access host.",
     "setupCluster": "Set up as Kubernetes cluster…",
@@ -84,8 +84,8 @@
     "disableHint": "grey out, no longer open",
     "expand": "Expand {{name}}",
     "collapse": "Collapse {{name}}",
-    "runtimesCollapse": "Collapse file view and runtimes of {{name}}",
-    "runtimesShow": "Show file view and runtimes of {{name}}",
+    "runtimesCollapse": "Collapse views of {{name}}",
+    "runtimesShow": "Show views of {{name}}",
     "renameFolder": "Rename folder",
     "renameConnection": "Rename connection",
     "ok": "OK",
@@ -205,7 +205,22 @@
       "winscp": "WinSCP import",
       "mremoteng": "mRemoteNG import"
     },
-    "hint": "Passwords are never imported. Key files stay where they are; Shellherd only stores the path. Forwards start only on click.",
+    "hint": "Key files stay where they are; Shellherd only stores the path. Forwards start only on click.",
+    "hintNoPasswords": "Passwords are never imported.",
+    "passwords": {
+      "toggle": "Import passwords too",
+      "hint": "Off by default. Passwords go only into this vault and are stored encrypted like all others; the preview never shows them.",
+      "badge": "with password"
+    },
+    "master": {
+      "intro": "The file is protected with a custom master password.",
+      "label": "Master password",
+      "submit": "Unlock"
+    },
+    "resultPasswords_one": "{{count}} password imported.",
+    "resultPasswords_other": "{{count}} passwords imported.",
+    "resultPasswordsFailed_one": "{{count}} password could not be decrypted.",
+    "resultPasswordsFailed_other": "{{count}} passwords could not be decrypted.",
     "submit_one": "Import {{count}} connection",
     "submit_other": "Import {{count}} connections",
     "done_one": "{{count}} connection imported",

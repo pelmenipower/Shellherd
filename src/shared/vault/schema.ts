@@ -2,6 +2,7 @@ import { ToolbarConfigSchema } from '../toolbar';
 import { z } from 'zod';
 import { CONNECTION_ICONS } from './appearance';
 import { TIMEOUT_LIMITS } from './timeouts';
+import { VIEW_COLORS } from './view-colors';
 import { FONT_FAMILY_MAX, FONT_FAMILY_PATTERN, TERMINAL_LIMITS } from './terminal-settings';
 import type {
   FolderNode,
@@ -248,6 +249,8 @@ export const TerminalSettingsSchema: z.ZodType<TerminalSettings> = z.object({
     cursorBlink: z.boolean(),
 });
 
+const ViewColorSchema = z.enum(VIEW_COLORS);
+
 export const VaultSettingsSchema: z.ZodType<VaultSettings> = z.object({
     theme: z.enum(['dark', 'light', 'system']),
 
@@ -257,6 +260,10 @@ export const VaultSettingsSchema: z.ZodType<VaultSettings> = z.object({
     confirmBeforeClosingSession: z.boolean(),
     timeouts: ConnectionTimeoutsSchema.optional(),
     terminal: TerminalSettingsSchema.optional(),
+    viewColors: z.object({
+        terminal: ViewColorSchema.optional(), files: ViewColorSchema.optional(), containers: ViewColorSchema.optional(),
+        kubernetes: ViewColorSchema.optional(), rdp: ViewColorSchema.optional(),
+    }).optional(), // not .strict(): see line 63
 });
 
 export const AiProviderSchema = z.object({

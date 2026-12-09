@@ -9,6 +9,7 @@ import { WorkspaceLayoutSchema, WorkspaceViewsSchema } from '../shared/vault/sch
 import { TerminalTargetSchema } from '../shared/containers-schema';
 import { redactSecrets } from '../shared/vault/connections';
 import { effectiveTerminalSettings } from '../shared/vault/terminal-settings';
+import { effectiveViewColors } from '../shared/vault/view-colors';
 import type { ConnectionCatalog, IncomingTab, IncomingView, TransferLayout, WindowLayoutReport, WorkspaceWindowState } from '../shared/windows';
 import { requireSshSender } from './ssh/ipc';
 import type { SshSessionManager } from './ssh/session';
@@ -81,7 +82,7 @@ export function moveSession(owners: Pick<WindowIpcDependencies, 'ssh' | 'rdp' | 
 
 export function catalog(): ConnectionCatalog {
   const { vault } = vaultSessionManager.getSnapshot();
-  return { toolbar: vault.toolbar, nodes: redactSecrets(vault.nodes), confirmBeforeClosingSession: vault.settings.confirmBeforeClosingSession, terminal: effectiveTerminalSettings(vault.settings) };
+  return { toolbar: vault.toolbar, nodes: redactSecrets(vault.nodes), confirmBeforeClosingSession: vault.settings.confirmBeforeClosingSession, terminal: effectiveTerminalSettings(vault.settings), viewColors: effectiveViewColors(vault.settings) };
 }
 
 export function registerWindowIpcHandlers({ registry, ssh, rdp, sftp, createSecondary, closeOwnerSessions }: WindowIpcDependencies): {

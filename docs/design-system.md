@@ -10,7 +10,7 @@ Dunkel ist der Standard. Das helle Theme tauscht nur Werte, nie Rollen: dieselbe
 
 1. **Drei Flächenstufen, eine Linie.** Bühne `#0b1018` (Terminal, Code, Manifest), App-Grund `#0e141e` (Hintergrund, View-Leiste), Panel `#151d2a` (Leisten, Seitenleiste, Dialoge, Menüs), erhöht `#1c2635` (Controls, Zeilen-Hover), Hover `#253043`. Eine Linienfarbe `#2e3a4c`, eine stärkere `#4d5b70` für Hover-Ränder und aktive Tabs.
 2. **Kupfer ist das einzige Signal.** `#e8935a` steht für Fokus, aktive Tabs, Links, Auswahl-Rand, Fortschritt und Primärbutton. Ausgewählt (dauerhaft, Zeilen) ist **ein** opakes dunkles Kupfer `#2e2620`. Aktiv in View-Tabs, Menüfokus und Badges ist **eine** Tönung `rgb(232 147 90 / 14%)`. Hover auf Buttons, Tabs und Chips ist `--color-bg-hover`. Ein einzelnes Drop-Ziel bekommt 22 %, eine ganze Ablagefläche 6 %. Mehr Stufen gibt es nicht.
-3. **Ampel nur für Zustände.** Ein Grün `#4ade80`, ein Gelb `#facc15`, ein Rot `#fb7185` für Punkte und Icons. Gefahr-Text ist `#fda4af`, die Gefahr-Fläche `#341c25`, der Gefahr-Rand `#713442`. Nie dekorativ. **Kupfer ist nie ein Zustand, Gelb ist nie ein Akzent**: Kupfer bedeutet „hier bist du oder hier kannst du handeln“, Gelb bedeutet „Achtung, Zustand“. Ein Zustand steht nie auf einer Kupferfläche (Kontrast); deshalb behält der Punkt im „Gespeichert“-Label `currentColor`, und der Text trägt den Zustand. Zustandsflächen: Warnung `--color-warn-bg` `#2a2614`, Erfolg `--color-ok-bg` `#16261f`. Einzige Ausnahme sind die vier Quellenfarben `--color-source-1` bis `-4`: Sie unterscheiden nur die Herkunft einer Logzeile in „Logs aller Pods“ und sind nie Zustand, Fläche oder Rand.
+3. **Ampel nur für Zustände.** Ein Grün `#4ade80`, ein Gelb `#facc15`, ein Rot `#fb7185` für Punkte und Icons. Gefahr-Text ist `#fda4af`, die Gefahr-Fläche `#341c25`, der Gefahr-Rand `#713442`. Nie dekorativ. **Kupfer ist nie ein Zustand, Gelb ist nie ein Akzent**: Kupfer bedeutet „hier bist du oder hier kannst du handeln“, Gelb bedeutet „Achtung, Zustand“. Ein Zustand steht nie auf einer Kupferfläche (Kontrast); deshalb behält der Punkt im „Gespeichert“-Label `currentColor`, und der Text trägt den Zustand. Zustandsflächen: Warnung `--color-warn-bg` `#2a2614`, Erfolg `--color-ok-bg` `#16261f`. Einzige Ausnahme sind die vier Quellenfarben `--color-source-1` bis `-4`: Sie unterscheiden nur die Herkunft einer Logzeile in „Logs aller Pods“ und sind nie Zustand, Fläche oder Rand. Zweite Ausnahme sind die Ansichtsfarben `--color-view-*`: nur 3-px-Kante an Baum-Untereintrag und Tab sowie das Farbfeld in Einstellungen → Ansichten; nie Text, Zustand oder andere Fläche. Rot und Gelb sind dort Kategorie, kein Zustand (Nutzerentscheidung), und haben eigene Werte.
 4. **Zwei Textstufen.** Text `#ebe7e2`, gedämpft `#aeb3bc`, dazu Code-Text `#e6e2dc`. Dunklere Grautöne gibt es nicht.
 5. **Vier Control-Höhen.** 24 in Tabellen und Chip-Leisten, 28 in Leisten und Menüs, 32 Standard, 36 für Formulareingaben und Suche, 32 für die Inline-Eingaben im Datei-Prompt und im Rechte-Dialog. Die Umbenennen-Eingabe der View-Tabs und die Pfad-Eingabe im Dateibrowser sind 24 hoch. Leisten sind 32 hoch (Pane, View, Datei, Dock, Transfer, Editor- und Assistent-Kopf), der App-Kopf 44, die Statusleiste 24.
 6. **Drei Radien.** 4 innen (Tabs, Zeilen, Menüeinträge, Icon-Knöpfe in Leisten), 5 Standard (Buttons, Eingaben, Popover, Menüs), 8 für Dialoge und Karten. Pillen nutzen `999px` (Chips, Badges). Ausnahme: Das Layout-Menü hat 4.
@@ -69,10 +69,16 @@ Maße stehen seit Stufe 2 nur noch als Token im CSS. Erlaubte Literale: 0, 1 px,
 | `--color-source-2` | Herkunft einer Logzeile (nur Text): Violett | `#c4a5ff` | `.kube-logs-src-1` |
 | `--color-source-3` | Herkunft einer Logzeile (nur Text): Türkis | `#5fd4d4` | `.kube-logs-src-2` |
 | `--color-source-4` | Herkunft einer Logzeile (nur Text): Magenta | `#e59af0` | `.kube-logs-src-3` |
+| `--color-view-red` | Ansichtsfarbe Rot (nur 3-px-Kante, Farbfeld) | `#f05252` | `[data-view-color='red']` |
+| `--color-view-orange` | Ansichtsfarbe Orange (nur 3-px-Kante, Farbfeld) | `#f97316` | `[data-view-color='orange']` |
+| `--color-view-yellow` | Ansichtsfarbe Gelb (nur 3-px-Kante, Farbfeld) | `#e9c46a` | `[data-view-color='yellow']` |
+| `--color-view-green` | Ansichtsfarbe Grün (nur 3-px-Kante, Farbfeld) | `#5fcf8a` | `[data-view-color='green']` |
+| `--color-view-blue` | Ansichtsfarbe Blau (nur 3-px-Kante, Farbfeld) | `#60a5fa` | `[data-view-color='blue']` |
+| `--color-view-violet` | Ansichtsfarbe Violett (nur 3-px-Kante, Farbfeld) | `#b39afc` | `[data-view-color='violet']` |
 
 ### Helles Theme
 
-Main setzt `nativeTheme.themeSource` aus `settings.json`. Der Renderer liest das über `prefers-color-scheme`; der Block `@media (prefers-color-scheme: light)` in `tokens.css` setzt die hellen Werte, dunkel bleibt der Standard in `:root`. Die Tabelle nennt jeden hellen Wert mit seiner Begründung. Kontraste sind nach WCAG 2.x berechnet, gemischte Tönungen über `--color-bg-panel`. AA heißt 4,5:1 für Text und 3:1 für Punkte, Fokusring und Ränder von Controls.
+Main setzt `nativeTheme.themeSource` aus `settings.json`. Der Renderer liest das über `prefers-color-scheme`; der Block `@media (prefers-color-scheme: light)` in `tokens.css` setzt die hellen Werte, dunkel bleibt der Standard in `:root`. Die Tabelle nennt jeden hellen Wert mit seiner Begründung. Kontraste sind nach WCAG 2.x berechnet, gemischte Tönungen über `--color-bg-panel`. AA heißt 4,5:1 für Text und 3:1 für Punkte, Fokusring und Ränder von Controls. Hinweis: Das helle Orange `--color-view-orange` (`#b85000`) und der helle Akzent `#94461a` sind verwandt. Sie bleiben unterscheidbar, weil die Ansichtskante links sitzt und die Akzentkante unten.
 
 | Name | hell | Kontrast |
 |---|---|---|
@@ -117,6 +123,12 @@ Main setzt `nativeTheme.themeSource` aus `settings.json`. Der Renderer liest das
 | `--color-source-2` | `#6b3fb8` | Herkunft (nur Text): 6,93 Bühne, 6,43 Panel, 5,63 erhöht; dunkel 9,24 / 8,20 / 7,38 |
 | `--color-source-3` | `#0f6f73` | Herkunft (nur Text): 5,93 Bühne, 5,50 Panel, 4,81 erhöht; dunkel 10,76 / 9,55 / 8,60 |
 | `--color-source-4` | `#9a2f8f` | Herkunft (nur Text): 6,61 Bühne, 6,13 Panel, 5,37 erhöht; dunkel 9,27 / 8,23 / 7,41 |
+| `--color-view-red` | `#c1272d` | Ansichtskante: 5,41 Panel, 4,74 erhöht, 4,41 Hover, 5,84 Bühne; dunkel `#f05252`: 4,86 / 4,38 / 3,81 / 5,48 |
+| `--color-view-orange` | `#b85000` | Ansichtskante: 4,65 Panel, 4,07 erhöht, 3,79 Hover, 5,02 Bühne; dunkel `#f97316`: 6,04 / 5,44 / 4,73 / 6,80 |
+| `--color-view-yellow` | `#8a6a00` | Ansichtskante: 4,70 Panel, 4,12 erhöht, 3,83 Hover, 5,07 Bühne; dunkel `#e9c46a`: 10,13 / 9,12 / 7,94 / 11,41 |
+| `--color-view-green` | `#1a7a3e` | Ansichtskante: 5,00 Panel, 4,37 erhöht, 4,07 Hover, 5,39 Bühne; dunkel `#5fcf8a`: 8,69 / 7,82 / 6,81 / 9,79 |
+| `--color-view-blue` | `#1d63c4` | Ansichtskante: 5,36 Panel, 4,69 erhöht, 4,36 Hover, 5,78 Bühne; dunkel `#60a5fa`: 6,66 / 5,99 / 5,22 / 7,50 |
+| `--color-view-violet` | `#6e43c2` | Ansichtskante: 6,00 Panel, 5,25 erhöht, 4,88 Hover, 6,47 Bühne; dunkel `#b39afc`: 7,21 / 6,49 / 5,65 / 8,12 |
 | `--shadow-overlay` | `0 10px 28px rgb(40 30 20 / 18%)` | 45 % Schwarz wäre auf Hell ein Fleck |
 
 ### Abstände (`--space-*`)
@@ -249,8 +261,9 @@ Aliase: entfernt in Stufe 2; die Namen `--ui-*`, `--surface*`, `--border`, `--te
 | Hover Menüeintrag `[role=menuitem]` | `--color-bg-active` |
 | Hover Zeile | Baum und Kube-Tabelle `--color-bg-raised`, Dateizeile `--color-overlay` |
 | Aktiv/an | View-Tab `--color-bg-active`. Kube-Art, Chip und Dock-Tab `--color-bg-hover` + `--color-border-strong` + Akzenttext. Terminal-Tab `--color-bg-stage` + `--color-border-strong` + Akzent-Unterkante |
+| Einstellungs-Tab | `--color-bg-hover` + `--color-border-strong` + Akzenttext (wie Dock-Tab) |
 | Ausgewählt (dauerhaft) | `--color-bg-selected`, Cursor `box-shadow: var(--focus-inset)` |
-| Gedrückt (`aria-pressed`) | Icon-Wahl: Rand `--color-accent` + `--color-bg-selected`. `.assistant-toggle` bekommt zusätzlich `background: var(--color-bg-selected)`. `.root-row` hat nur `--color-bg-selected`. Der Dock-Format-Umschalter behält `--color-accent` + `--color-on-accent`. Quellen-Chip (`.kube-logs-chip`): an = Quellenfarbe, aus = `--color-text-muted` und durchgestrichen. Suchoptionen `.terminal-search-option`: Rand `--color-accent` + `--color-bg-selected`. |
+| Gedrückt (`aria-pressed`) | Icon-Wahl: Rand `--color-accent` + `--color-bg-selected`. `.assistant-toggle` bekommt zusätzlich `background: var(--color-bg-selected)`. `.root-row` hat nur `--color-bg-selected`. Der Dock-Format-Umschalter behält `--color-accent` + `--color-on-accent`. Quellen-Chip (`.kube-logs-chip`): an = Quellenfarbe, aus = `--color-text-muted` und durchgestrichen. Suchoptionen `.terminal-search-option`: Rand `--color-accent` + `--color-bg-selected`. Farbfeld `.view-swatch`: Rand `--color-accent` plus `inset 0 0 0 1px var(--color-accent)`. |
 | Suchtreffer | Gelb ist hier Zustand („gefunden“, „aktuell“), nie Akzent; Kupfer bleibt bei Fokus, gedrückten Optionen und Auswahl. Alle Treffer: `--color-match-bg`. Aktueller Treffer: `--color-match-current-bg` plus Rand `--color-match-current-border`; Text bleibt `--color-text-code`. Im Terminal liegt beim aktuellen Treffer die xterm-Auswahl (`--color-selection-bg`) über der Fläche, weil das Addon den Treffer per `select()` auswählt; erkennbar ist er dort am Rand (Kontrast Rand gegen Auswahl dunkel ≈ 8,4, hell ≈ 6,2). `--color-match-current-bg` sieht man nur in der Liste „Logs aller Pods“. Kontrast dunkel / hell: Text auf alle Treffer 8,09 / 11,48, Text auf aktuellen Treffer 4,84 / 7,71, Rand gegen aktuellen Treffer 4,08 / 4,24, Rand gegen Bühne 12,45 / 9,11, alle Treffer gegen Bühne 1,83 / 1,44, aktueller gegen übrigen Treffer 1,67 / 1,49. Den aktuellen Treffer unterscheidet der Rand (≥ 3:1), die Fläche ist zusätzlich. Neue Farben greifen bei der nächsten Suchaktion, es gibt kein Live-Umfärben. |
 | Drop-Ziel | einzelnes Ziel (Zeile, Tab, Pane-Vorschau, Ordner) `--color-bg-drop`, ganze Fläche (Dateiliste) `--color-bg-tint` + Akzent-Inset |
 | Disabled | `.45` global, Menüeintrag und deaktivierte Baumzeile `.5` |
@@ -289,6 +302,8 @@ Neue Bewegung braucht einen Eintrag in dieser Tabelle. Maßstab sind Häufigkeit
 | Statustext unten | häufig | nicht | Textwechsel, keine Bewegung | – | – |
 | Sperrbildschirm (`.lock-screen`) | Timer oder Klick, Entsperren per Enter | nicht | Sicherheitsfläche erscheint sofort, Tastatur schließt sie | – | – |
 | Willkommens-Tab (`.welcome-panel`) | Tab | nicht | wie Tabs | – | – |
+| Einstellungs-Tabs: Wechsel | gelegentlich, Tastatur | nicht | Tastatur bewegt nicht | – | – |
+| Ansichtskanten (Baum, Tab) | ständig | nicht | Kategorie, kein Ereignis | – | – |
 | Tabs: Wechsel, Hinzufügen, Schließen | 100+/Tag, Tastatur | nicht | Tastatur, Layout-Eigenschaften | – | – |
 | Tab-Drag: `.dock-preview`, `.tab-drop-marker`, `.is-dragging-tab` | Geste | nicht | folgt dem Zeiger | – | – |
 | Dock auf/zu (`.kube-dock`) | Strg+J | nicht | Tastatur, Höhe ist Layout, xterm fittet neu | – | – |

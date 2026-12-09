@@ -8,6 +8,7 @@
 // SSHD_LATENCY_MS (default 0) delays every READ, WRITE and CLOSE reply, in order, to simulate the ping to a real server.
 // `docker logs -f --tail 500 <name>` (exec with pty, CRLF): 60 synthetic lines, then one more per second until the stream closes.
 // `docker exec -it <name> sh -c '…'` (also behind PATH=… and `sudo -n`): echo shell `root@<name>:/# ` for running containers only.
+// The fixed cwd lookup of the app (SHELL_CWD_SCRIPT, matched by isShellCwdCommand) answers with the folder of the last `cd` of this connection's login shell (string only, no file system access).
 // The sha256sum exec only hashes a file that `local()` maps into the SFTP root; the path is never executed.
 import { createHash } from 'node:crypto';
 import { chmodSync, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmdirSync, statSync, unlinkSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
@@ -39,6 +40,15 @@ const outputs = {
 const LISTS = { containers: CONTAINERS, images: IMAGES, volumes: VOLUMES, networks: NETWORKS };
 const HOME = '/home/demo';
 const LATENCY = Number(process.env.SSHD_LATENCY_MS ?? 0);
+/** True for the app's fixed side-channel command that looks up the terminal's working folder (never executed). */
+export const isShellCwdCommand = command => command.startsWith("sh -c 'c=$SSH_CONNECTION;") && command.includes('/proc/[0-9]*') && command.endsWith("exit 4'");
+/** New working folder after `cd arg`, as pure string work. */
+export const resolveCd = (cwd, arg) => {
+  if (arg === '' || arg === '~') return HOME;
+  if (arg.startsWith('~/')) return path.posix.join(HOME, arg.slice(2));
+  if (arg.startsWith('/')) return path.posix.normalize(arg);
+  return path.posix.join(cwd, arg);
+};
 const later = run => (LATENCY ? setTimeout(run, LATENCY) : run());
 
 const enoent = () => Object.assign(new Error('outside root'), { code: 'ENOENT' });
@@ -166,7 +176,7 @@ function sftpHandler(sftp, root) {
 }
 
 /** Echoing shell emulation; pending = bytes that arrived with the previous step and belong to this shell. */
-function serveShell(stream, { prompt, banner }, pending = '') {
+function serveShell(stream, { prompt, banner, onCd }, pending = '') {
   let line = '';
   const feed = data => {
     for (const char of data.toString()) {
@@ -183,6 +193,7 @@ function serveShell(stream, { prompt, banner }, pending = '') {
         // Delayed reply: the prompt comes back only after the output, like a slow command.
         if (command === 'sleep 3; echo fertig') { setTimeout(() => { if (stream.writable) stream.write(`fertig\r\n${prompt}`); }, 3000); continue; }
         // cd prints nothing in a real shell; the fake keeps its prompt.
+        if (/^cd(\s|$)/.test(command)) onCd?.(command.slice(2).trim());
         if (command &&!/^cd(\s|$)/.test(command)) stream.write(`${outputs[command] ?? `${command.split(' ')[0]}: command not found`}\r\n`);
         stream.write(prompt);
       } else if (char === '\x7f') {
@@ -254,6 +265,7 @@ export async function startSshd({ port = 2222, dir = RUN_DIR, sftpRoot = path.jo
   });
   const server = new Server({ hostKeys: [hostKey] }, client => {
     clients.add(client);
+    const shell = { cwd: HOME };
     client.on('close', () => clients.delete(client));
     client.on('authentication', context => {
       if (context.username === 'mfa') {
@@ -299,6 +311,7 @@ export async function startSshd({ port = 2222, dir = RUN_DIR, sftpRoot = path.jo
       session.on('sftp', acceptSftp => sftpHandler(acceptSftp(), sftpRoot));
       session.on('exec', (acceptExec, _reject, { command }) => {
         const stream = acceptExec();
+        if (isShellCwdCommand(command)) { stream.write(`${shell.cwd}\n`); stream.exit(0); stream.end(); return; }
         if (/\[terminus-sudo-[0-9a-f]{16}\]/.test(command) && /\[terminus-ready-[0-9a-f]{16}\]/.test(command) && command.includes('sudo -n -i')) { serveRootShell(stream, command); return; }
         const logsOf = dockerLogsRef(command);
         if (logsOf !== undefined) { serveDockerLogs(stream, logsOf); return; }
@@ -310,7 +323,7 @@ export async function startSshd({ port = 2222, dir = RUN_DIR, sftpRoot = path.jo
         stream.exit(code);
         stream.end();
       });
-      session.on('shell', acceptShell => serveShell(acceptShell(), { prompt, banner: motd }));
+      session.on('shell', acceptShell => serveShell(acceptShell(), { prompt, banner: motd, onCd: arg => { shell.cwd = resolveCd(shell.cwd, arg); } }));
     })).on('error', () => {});
   });
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
