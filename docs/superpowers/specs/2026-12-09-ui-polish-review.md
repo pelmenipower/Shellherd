@@ -92,3 +92,33 @@ Gegenprüfung: gezielte Suites (`shell-cwd`, `shell-cwd-integration`, `session`,
 ## 6. Bekannte Grenzen (K4, unverändert akzeptiert)
 
 tmux/screen, `sudo -i` (es kommt der Ordner der Login-Shell), Nicht-Linux, kein `/proc`, Dropbear ohne `SSH_CONNECTION`, `ForceCommand`. Bei `ForceCommand` läuft auf dem Server statt des Skripts der erzwungene Befehl. Das gilt genauso für Toolbar und `remotePath`, die Ausgabe scheitert am Parser.
+
+---
+
+## 7. Nachprüfung (2026-12-09, Fix-Welle `87d6dbc`, `786afbd`, `git diff a4b4012..HEAD`)
+
+**Urteil: approve.** 9 Befunde: 8 ADDRESSED, 1 ACCEPTED (m5, Deckkraft als Literal). Keine neuen Fehler, ein neuer Hinweis (n1, optional).
+
+Gegenprüfung: `shell-cwd`, `shell-cwd-integration`, `design-tokens` und `.claude/skills/run-app/fakes.test.mjs` laufen grün (87 Tests, 1 übersprungen). Typecheck und die gesamte Suite (3840) hat der Auftraggeber als grün gemeldet. Ich habe sie nicht wiederholt.
+
+| Befund | Status | Beleg |
+|---|---|---|
+| M1 Fork pro Prozess | ADDRESSED | `src/main/ssh/shell-cwd.ts:9`: `[ -r "$p/environ" ] \|\| continue;` steht direkt nach `[ "$pid" = "$$" ] && continue;` und vor `tr`. Das entspricht wörtlich RR4. Der goldene String `shell-cwd.test.ts:31` ist angepasst. Die Tests für ASCII, eine Zeile und zwei `'` bleiben und sind grün. `isShellCwdCommand` erkennt das neue Skript weiter (`fakes.test.mjs:63` grün). Sonst ist das Skript unverändert, es gibt keine Interpolation und kein Pty. |
+| m1 Handbuch, Menüpunkt | ADDRESSED | `docs/handbuch.md:476` lautet jetzt „`SFTP öffnen` im Kontextmenü der Verbindung fragt nur einmal“. `docs/manual.md:455` hat den Satz zur Parität bekommen: „…connections with a code prompt ask twice; `Open SFTP` in the connection's context menu asks only once.“ |
+| m2 README „a SFTP“ | ADDRESSED | `README.md:26` und `:37` lauten „an **SFTP** entry“. |
+| m3 Changelog „organised“ | ADDRESSED | `CHANGELOG.en.md:10` lautet „organized“. Zusätzlich ist 0.28.0 vereinheitlicht („colored“, „grayed“), ebenso `docs/manual.md` („colors“, „grayed“). Das ist nur Rechtschreibung, der Inhalt bleibt gleich. |
+| m4 Hover-Fläche des Farbfelds | ADDRESSED | `settings-ui.css:11`: `.settings-dialog .view-swatch:hover:not(:disabled) { background-clip: content-box; }`. Die Spezifität ist (0,4,0) und schlägt damit `button:hover:not(:disabled)` mit (0,2,1). Der Innenrand bleibt beim Hover frei. Für „Keine“ bleibt die Hover-Fläche erhalten (optionaler Teil des Fixes nicht umgesetzt). Das ist zulässig, weil sie nur im Inhaltsfeld liegt und dort als Hover-Rückmeldung dient. |
+| m5 `aria-disabled` ohne Zustand | ACCEPTED (Abweichung angenommen, RR6) | `settings-ui.css:12`: `[aria-disabled='true'] { opacity: .45; cursor: not-allowed; }`. Das Literal statt eines Tokens weicht vom Fix-Vorschlag ab. Angenommen, weil `.45` die dokumentierte globale Disabled-Deckkraft ist (`docs/design-system.md:269` „Disabled `.45` global“, `styles.css:13` `button:disabled`) und `design-tokens.test.ts` es zulässt. Ein eigenes Token nur für diese Stelle würde den globalen Wert doppeln. Sobald die globale Deckkraft ein Token wird, ziehen beide Stellen gemeinsam um. |
+| m6 Design-System, Farbfeld und Hinweis | ADDRESSED | `docs/design-system.md:266`: „Farbfeld `.view-swatch`: Rand `--color-accent` plus `inset 0 0 0 1px var(--color-accent)`“. `:81` (Abschnitt „Helles Theme“): Der Hinweis auf `#b85000` und `#94461a` nennt die Kante links und die Akzentkante unten. |
+| m7 `sync-scene.mjs`, Wettlauf | ADDRESSED | `.claude/skills/run-app/sync-scene.mjs:95`: `await side.waitFor('Einstellungsdialog', has('dialog.settings-dialog[open]'))` steht vor der bedingten Tab-Wahl. |
+| m8 Formatierung | ADDRESSED | `src/shared/vault/schema.ts:254` `VaultSettingsSchema: z.ZodType`, `src/renderer/src/design-tokens.test.ts:68` `'view-violet', 'match-bg'`. |
+
+### Prüfer-Ruling
+
+- **RR6 Disabled-Deckkraft des Farbfelds als Literal `.45`.** Angenommen, siehe m5. Der Wert stammt aus der globalen Disabled-Regel und ist kein neuer Einzelwert.
+
+### Neue Befunde im Fix-Diff
+
+- **n1 (Hinweis, optional, kein Blocker):** `settings-ui.css:11-12`. Ein Farbfeld mit `aria-disabled='true'` ist nicht `:disabled`. Es bekommt deshalb beim Hover weiter die Hover-Fläche und `background-clip: content-box`. Wegen `opacity: .45` und `cursor: not-allowed` ist der Zustand trotzdem klar erkennbar. Wer das ändern will, ergänzt in der Hover-Regel `:not([aria-disabled='true'])`. Außerdem könnte die Zeile „Disabled“ in `docs/design-system.md:269` das Farbfeld (`aria-disabled`, `.45`) mit aufführen.
+
+Sicherheit im Fix-Diff: Die einzige Änderung im Main ist der Builtin-Vortest im festen Skript (nur lesend, kein Fork, keine Interpolation). Es gibt keine neuen IPC-Wege, keine Secrets und keine Berührung mit der kubeconfig.
