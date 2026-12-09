@@ -37,10 +37,10 @@ function setup(blobs: Record<string, string>) {
 function deps(current: Vault, saved: Vault[] = [], fail = false): ImportCommitDeps {
   return {
     current: () => current,
-    save: async (vault): Promise<VaultSessionResult> => {
+    save: async (vault, base): Promise<VaultSessionResult> => {
       if (fail) throw new AppError('core.invalidRequest');
       saved.push(vault);
-      return { filePath: 'v.term', vault };
+      return { filePath: 'v.term', vault, revision: base + 1 };
     },
   };
 }
@@ -57,7 +57,7 @@ describe('commitImport', () => {
     const a = ssh({ authentication: { method: 'agent' } }); const b = sftp(); const c = rdp();
     const session = setup({ ka: 'pa', kb: 'pb', kc: 'pc' });
     const saved: Vault[] = [];
-    const result = await commitImport(session, { vault: vaultWith([a, b, c]), passwords: { [a.id]: 'ka', [b.id]: 'kb', [c.id]: 'kc' } }, deps(vaultWith([]), saved));
+    const result = await commitImport(session, { vault: vaultWith([a, b, c]), passwords: { [a.id]: 'ka', [b.id]: 'kb', [c.id]: 'kc' }, baseRevision: 1 }, deps(vaultWith([]), saved));
     expect(result).toMatchObject({ filePath: 'v.term', passwordsImported: 3, passwordsFailed: 0 });
     const v = saved[0];
     expect((find(v, a.id) as SshConnectionNode).authentication).toEqual({ method: 'password', password: 'pa' });
@@ -74,7 +74,7 @@ describe('commitImport', () => {
     const gen = session.begin('f', 't');
     session.keep(gen, { params: LEGACY, blobs: new Map([['ka', encryptLegacy('pa', PW)], ['kb', 'AAAA']]) }, PW);
     const saved: Vault[] = [];
-    const result = await commitImport(session, { vault: vaultWith([a, b]), passwords: { [a.id]: 'ka', [b.id]: 'kb' } }, deps(vaultWith([]), saved));
+    const result = await commitImport(session, { vault: vaultWith([a, b]), passwords: { [a.id]: 'ka', [b.id]: 'kb' }, baseRevision: 1 }, deps(vaultWith([]), saved));
     expect(result.passwordsImported).toBe(1);
     expect(result.passwordsFailed).toBe(1);
     expect((find(saved[0], b.id) as SshConnectionNode).authentication).toEqual({ method: 'agent' });
@@ -89,16 +89,18 @@ describe('commitImport', () => {
     const cyclic: Record<string, unknown> = {}; cyclic.self = cyclic;
     const many = Object.fromEntries(Array.from({ length: 501 }, (_, i) => [randomUUID(), `k${i}`]));
     const cases: Array<[string, unknown]> = [
-      ['unknown id', { vault: vaultWith([a]), passwords: { [randomUUID()]: 'ka' } }],
-      ['folder id', { vault: vaultWith([a, folder]), passwords: { [folder.id]: 'ka' } }],
-      ['local shell id', { vault: vaultWith([a, local]), passwords: { [local.id]: 'ka' } }],
-      ['existing id', { vault: vaultWith([existing]), passwords: { [existing.id]: 'ka' } }],
-      ['duplicate key', { vault: vaultWith([a, b]), passwords: { [a.id]: 'ka', [b.id]: 'ka' } }],
-      ['too many', { vault: vaultWith([a]), passwords: many }],
-      ['broken vault', { vault: { nope: true }, passwords: { [a.id]: 'ka' } }],
-      ['cyclic vault', { vault: cyclic, passwords: { [a.id]: 'ka' } }],
+      ['unknown id', { vault: vaultWith([a]), passwords: { [randomUUID()]: 'ka' }, baseRevision: 1 }],
+      ['folder id', { vault: vaultWith([a, folder]), passwords: { [folder.id]: 'ka' }, baseRevision: 1 }],
+      ['local shell id', { vault: vaultWith([a, local]), passwords: { [local.id]: 'ka' }, baseRevision: 1 }],
+      ['existing id', { vault: vaultWith([existing]), passwords: { [existing.id]: 'ka' }, baseRevision: 1 }],
+      ['duplicate key', { vault: vaultWith([a, b]), passwords: { [a.id]: 'ka', [b.id]: 'ka' }, baseRevision: 1 }],
+      ['too many', { vault: vaultWith([a]), passwords: many, baseRevision: 1 }],
+      ['broken vault', { vault: { nope: true }, passwords: { [a.id]: 'ka' }, baseRevision: 1 }],
+      ['cyclic vault', { vault: cyclic, passwords: { [a.id]: 'ka' }, baseRevision: 1 }],
       ['not an object', 'x'],
-      ['bad id', { vault: vaultWith([a]), passwords: { notauuid: 'ka' } }],
+      ['missing baseRevision', { vault: vaultWith([a]), passwords: { [a.id]: 'ka' } }],
+      ['zero baseRevision', { vault: vaultWith([a]), passwords: { [a.id]: 'ka' }, baseRevision: 0 }],
+      ['bad id', { vault: vaultWith([a]), passwords: { notauuid: 'ka' }, baseRevision: 1 }],
     ];
     for (const [label, request] of cases) {
       const session = setup({ ka: 'pa' });
@@ -115,24 +117,33 @@ describe('commitImport', () => {
     const original = session.takePasswords.bind(session);
     session.takePasswords = async keys => { const r = await original(keys); session.clear(); return r; };
     const saved: Vault[] = [];
-    expect(await codeOf(commitImport(session, { vault: vaultWith([a]), passwords: { [a.id]: 'ka' } }, deps(vaultWith([]), saved)))).toBe('core.invalidRequest');
+    expect(await codeOf(commitImport(session, { vault: vaultWith([a]), passwords: { [a.id]: 'ka' }, baseRevision: 1 }, deps(vaultWith([]), saved)))).toBe('core.invalidRequest');
     expect(saved).toHaveLength(0);
   });
 
   it('keeps the slot when saving fails and clears it on success', async () => {
     const a = ssh();
     const session = setup({ ka: 'pa' });
-    const request = { vault: vaultWith([a]), passwords: { [a.id]: 'ka' } };
+    const request = { vault: vaultWith([a]), passwords: { [a.id]: 'ka' }, baseRevision: 1 };
     expect(await codeOf(commitImport(session, request, deps(vaultWith([]), [], true)))).toBe('core.invalidRequest');
     const retry = await commitImport(session, request, deps(vaultWith([])));
     expect(retry.passwordsImported).toBe(1);
     expect(await codeOf(commitImport(session, request, deps(vaultWith([]))))).toBe('core.invalidRequest');
   });
 
+  it('passes baseRevision to save and returns the new revision', async () => {
+    const a = ssh();
+    const bases: number[] = [];
+    const d = deps(vaultWith([]));
+    const result = await commitImport(setup({ ka: 'pa' }), { vault: vaultWith([a]), passwords: { [a.id]: 'ka' }, baseRevision: 4 }, { ...d, save: async (v, b) => { bases.push(b); return d.save(v, b); } });
+    expect(bases).toEqual([4]);
+    expect(result.revision).toBe(5);
+  });
+
   it('works without passwords and without secrets', async () => {
     const a = ssh();
     const session = new ImportSession();
-    const result = await commitImport(session, { vault: vaultWith([a]), passwords: {} }, deps(vaultWith([])));
+    const result = await commitImport(session, { vault: vaultWith([a]), passwords: {}, baseRevision: 1 }, deps(vaultWith([])));
     expect(result).toMatchObject({ passwordsImported: 0, passwordsFailed: 0 });
   });
 });

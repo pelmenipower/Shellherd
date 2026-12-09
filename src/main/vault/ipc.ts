@@ -7,6 +7,7 @@ import {
 import { basename, join } from 'node:path';
 import { RecentVaults } from './recent-vaults';
 
+import { z } from 'zod';
 import { AppError } from '../../shared/errors';
 import { IPC_CHANNELS } from '../../shared/ipc';
 import { mainT } from '../i18n';
@@ -56,11 +57,15 @@ export interface VaultIpcOptions {
   onSaved?: () => void;
   /** Rejects senders that may not use vault commands (e.g. detached windows). */
   guard?: (event: IpcMainInvokeEvent) => void;
+  /** A save was rejected as outdated: the renderer may be on an old revision and needs the current state pushed. */
+  onOutdated?: () => void;
 }
 
-export interface VaultIpcHandles { saveCurrent: (vault: Vault) => Promise<VaultSessionResult> }
+export interface VaultIpcHandles { saveCurrent: (vault: Vault, baseRevision: number) => Promise<VaultSessionResult> }
 
-export function registerVaultIpcHandlers({ onSessionChange = () => {}, onUnlock = () => {}, onLock = () => {}, onVaultChange = () => {}, onSaved = () => {}, guard = () => {} }: VaultIpcOptions = {}): VaultIpcHandles {
+const SaveCurrentSchema = z.object({ vault: z.unknown(), baseRevision: z.number().int().min(1) });
+
+export function registerVaultIpcHandlers({ onSessionChange = () => {}, onUnlock = () => {}, onLock = () => {}, onVaultChange = () => {}, onSaved = () => {}, guard = () => {}, onOutdated = () => {} }: VaultIpcOptions = {}): VaultIpcHandles {
   const handle = (channel: string, listener: (event: IpcMainInvokeEvent, ...args: never[]) => unknown): void => {
     ipcMain.handle(channel, async (event, ...args) => {
       try {
@@ -88,7 +93,7 @@ export function registerVaultIpcHandlers({ onSessionChange = () => {}, onUnlock 
     if (!resumesLocked(previous, snapshot)) onSessionChange();
     onUnlock();
     onVaultChange();
-    return { filePath: snapshot.filePath, vault: snapshot.vault };
+    return { filePath: snapshot.filePath, vault: snapshot.vault, revision: snapshot.revision };
   };
   handle(IPC_CHANNELS.lastVaultFile, () => recent.latest());
   handle(IPC_CHANNELS.recentVaults, () => recent.list());
@@ -154,7 +159,7 @@ export function registerVaultIpcHandlers({ onSessionChange = () => {}, onUnlock 
       // A new vault file has a new salt: a stored Hello key for this path can never fit.
       hello.forgetQuietly(filePath);
 
-      await vaultSessionManager.unlock(
+      const snapshot = await vaultSessionManager.unlock(
         filePath,
         request.password,
       );
@@ -165,6 +170,7 @@ export function registerVaultIpcHandlers({ onSessionChange = () => {}, onUnlock 
       return {
         canceled: false,
         filePath,
+        revision: snapshot.revision,
       };
     },
   );
@@ -264,11 +270,15 @@ export function registerVaultIpcHandlers({ onSessionChange = () => {}, onUnlock 
   });
 
   // Shared by the save handler and the import commit.
-  const saveCurrent = async (vault: Vault): Promise<VaultSessionResult> => {
+  const saveCurrent = async (vault: Vault, baseRevision: number): Promise<VaultSessionResult> => {
     let result: VaultSessionResult;
     try {
-      result = await vaultSessionManager.save(vault);
+      result = await vaultSessionManager.save(vault, baseRevision);
     } catch (error) {
+      if (error instanceof AppError && error.code === 'core.vaultOutdated') {
+        onOutdated();
+        throw error;
+      }
       // Coded cause without path or raw text; unknown errors go through the generic mapping.
       const code = vaultWriteCode((error as NodeJS.ErrnoException)?.code);
       throw code ? new AppError(code) : error;
@@ -281,7 +291,11 @@ export function registerVaultIpcHandlers({ onSessionChange = () => {}, onUnlock 
   };
   handle(
     IPC_CHANNELS.saveCurrentVault,
-    (_event, request: SaveCurrentVaultRequest): Promise<VaultSessionResult> => saveCurrent(request.vault),
+    (_event, request: SaveCurrentVaultRequest): Promise<VaultSessionResult> => {
+      const parsed = SaveCurrentSchema.safeParse(request);
+      if (!parsed.success) throw new AppError('core.invalidRequest');
+      return saveCurrent(parsed.data.vault as Vault, parsed.data.baseRevision);
+    },
   );
 
   handle(

@@ -46,8 +46,9 @@ describe('vault format migration', () => {
     const original = await readFile(filePath);
     const manager = new VaultSessionManager();
     const { vault } = await manager.unlock(filePath, password);
-    await manager.save({ ...vault, name: 'Renamed' });
-    await manager.save({ ...vault, name: 'Renamed again' });
+    // Each save must build on the last saved state (revision and updatedAt), as the renderer does.
+    const first = await manager.save({ ...vault, name: 'Renamed' }, 1);
+    await manager.save({ ...first.vault, name: 'Renamed again' }, first.revision!);
     const files = (await readdir(directory)).sort();
     expect(files).toHaveLength(2);
     const backup = files.find(file => file.startsWith('legacy.v1-backup-'))!;
@@ -64,7 +65,7 @@ describe('vault format migration', () => {
     const manager = new VaultSessionManager();
     const { vault } = await manager.unlock(filePath, password);
     await rm(filePath);
-    await expect(manager.save({ ...vault, name: 'Lost' })).rejects.toThrow();
+    await expect(manager.save({ ...vault, name: 'Lost' }, 1)).rejects.toThrow();
     await expect(readFile(filePath)).rejects.toThrow();
     manager.lock();
   });
