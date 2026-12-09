@@ -214,6 +214,8 @@ export class SshSessionManager {
     const local = request.connectionId === LOCAL_CONTAINER_HOST;
     if (local && !request.target) throw new AppError('ssh.connectionNotFound');
     const connection = local ? undefined : this.dependencies.getConnection(request.connectionId);
+    // Enforced here, not only in the UI: a synced connection may arrive disabled and must not run its commands.
+    if (connection?.disabled) throw new AppError('core.connectionDisabled');
     if (connection?.protocol === 'rdp' || connection?.protocol === 'sftp') throw new AppError('ssh.notTerminal');
     if (connection?.protocol === 'kubernetes' && !request.kube) throw new AppError('ssh.clusterInTab');
     if (request.kube) this.checkKubeRequest(request.kube, connection);
@@ -259,6 +261,7 @@ export class SshSessionManager {
     try {
       if (session.connectionId === LOCAL_CONTAINER_HOST) { await this.startLocalContainer(session); return; }
       const connection = this.dependencies.getConnection(session.connectionId);
+      if (connection.disabled) throw new AppError('core.connectionDisabled');
       // Local shells never ask: they have no network to save and no idle limit.
       const timeoutsOf = (): ConnectionTimeouts => (this.dependencies.getTimeouts ?? (() => DEFAULT_TIMEOUTS))(connection);
       if (session.kube) {
