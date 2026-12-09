@@ -251,7 +251,7 @@ export const TerminalSettingsSchema: z.ZodType<TerminalSettings> = z.object({
 
 const ViewColorSchema = z.enum(VIEW_COLORS);
 
-export const VaultSettingsSchema:z.ZodType<VaultSettings> = z.object({
+export const VaultSettingsSchema: z.ZodType<VaultSettings> = z.object({
     theme: z.enum(['dark', 'light', 'system']),
 
     // 0 deaktiviert die automatische Sperre.

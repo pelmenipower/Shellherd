@@ -6,7 +6,7 @@ import type { Client, ClientChannel } from 'ssh2';
  * It finds the interactive shell of this SSH connection (same SSH_CONNECTION, session leader with a tty) and prints the
  * cwd of its foreground process group, else of the shell.
  */
-export const SHELL_CWD_SCRIPT = 'sh -c \'c=$SSH_CONNECTION; [ -n "$c" ] || exit 3; for p in /proc/[0-9]*; do pid=${p#/proc/}; [ "$pid" = "$$" ] && continue; tr "\\0" "\\n" < "$p/environ" 2>/dev/null | grep -qxF "SSH_CONNECTION=$c" || continue; set -- $(sed "s/^.*) //" "$p/stat" 2>/dev/null); [ "$5" != 0 ] && [ "$4" = "$pid" ] || continue; d=$(readlink "/proc/$6/cwd" 2>/dev/null) || d=$(readlink "$p/cwd" 2>/dev/null) || continue; printf "%s\\n" "$d"; exit 0; done; exit 4\'';
+export const SHELL_CWD_SCRIPT = 'sh -c \'c=$SSH_CONNECTION; [ -n "$c" ] || exit 3; for p in /proc/[0-9]*; do pid=${p#/proc/}; [ "$pid" = "$$" ] && continue; [ -r "$p/environ" ] || continue; tr "\\0" "\\n" < "$p/environ" 2>/dev/null | grep -qxF "SSH_CONNECTION=$c" || continue; set -- $(sed "s/^.*) //" "$p/stat" 2>/dev/null); [ "$5" != 0 ] && [ "$4" = "$pid" ] || continue; d=$(readlink "/proc/$6/cwd" 2>/dev/null) || d=$(readlink "$p/cwd" 2>/dev/null) || continue; printf "%s\\n" "$d"; exit 0; done; exit 4\'';
 /** Bytes of stdout accepted before the lookup is abandoned. */
 export const SHELL_CWD_OUTPUT_LIMIT = 4096;
 

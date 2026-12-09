@@ -65,7 +65,7 @@ const COLORS = ['bg-stage', 'bg-app', 'bg-panel', 'bg-raised', 'bg-hover', 'bg-i
   'overlay', 'backdrop', 'border', 'border-strong', 'text', 'text-muted', 'text-code', 'accent', 'accent-hover', 'on-accent',
   'selection-bg', 'selection-text', 'ok', 'warn', 'warn-border', 'warn-bg', 'ok-bg', 'danger', 'danger-strong', 'danger-text', 'danger-bg',
   'danger-bg-hover', 'danger-border', 'source-1', 'source-2', 'source-3', 'source-4',
-  'view-red', 'view-orange', 'view-yellow', 'view-green', 'view-blue', 'view-violet','match-bg', 'match-current-bg', 'match-current-border'].map(name => `--color-${name}`);
+  'view-red', 'view-orange', 'view-yellow', 'view-green', 'view-blue', 'view-violet', 'match-bg', 'match-current-bg', 'match-current-border'].map(name => `--color-${name}`);
 
 const SPACES = [2, 4, 6, 8, 10, 12, 16, 20, 24, 32];
 // TSX couples to these: ROW_HEIGHT 24 (ResourceTable/ContainerTable), pane header 32 (SplitTerminalArea), sidebar 44/24.

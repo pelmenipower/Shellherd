@@ -28,7 +28,7 @@ describe('parseShellCwd', () => {
 
 describe('SHELL_CWD_SCRIPT', () => {
   it('is the fixed one-line command', () => {
-    expect(SHELL_CWD_SCRIPT).toBe('sh -c \'c=$SSH_CONNECTION; [ -n "$c" ] || exit 3; for p in /proc/[0-9]*; do pid=${p#/proc/}; [ "$pid" = "$$" ] && continue; tr "\\0" "\\n" < "$p/environ" 2>/dev/null | grep -qxF "SSH_CONNECTION=$c" || continue; set -- $(sed "s/^.*) //" "$p/stat" 2>/dev/null); [ "$5" != 0 ] && [ "$4" = "$pid" ] || continue; d=$(readlink "/proc/$6/cwd" 2>/dev/null) || d=$(readlink "$p/cwd" 2>/dev/null) || continue; printf "%s\\n" "$d"; exit 0; done; exit 4\'');
+    expect(SHELL_CWD_SCRIPT).toBe('sh -c \'c=$SSH_CONNECTION; [ -n "$c" ] || exit 3; for p in /proc/[0-9]*; do pid=${p#/proc/}; [ "$pid" = "$$" ] && continue; [ -r "$p/environ" ] || continue; tr "\\0" "\\n" < "$p/environ" 2>/dev/null | grep -qxF "SSH_CONNECTION=$c" || continue; set -- $(sed "s/^.*) //" "$p/stat" 2>/dev/null); [ "$5" != 0 ] && [ "$4" = "$pid" ] || continue; d=$(readlink "/proc/$6/cwd" 2>/dev/null) || d=$(readlink "$p/cwd" 2>/dev/null) || continue; printf "%s\\n" "$d"; exit 0; done; exit 4\'');
   });
   it('is printable ASCII on one line with exactly two single quotes', () => {
     expect(SHELL_CWD_SCRIPT).toMatch(/^[\x20-\x7e]+$/);

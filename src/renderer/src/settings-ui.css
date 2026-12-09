@@ -8,6 +8,8 @@
 .settings-views { display: grid; grid-template-columns: max-content 1fr; align-items: center; gap: var(--space-8) var(--space-12); color: var(--color-text); font-size: var(--fs-md); }
 .view-swatches { display: flex; flex-wrap: wrap; gap: var(--space-6); }
 .settings-dialog .view-swatch { width: var(--control-xs); height: var(--control-xs); min-height: var(--control-xs); padding: var(--space-4); border: 1px solid var(--color-border-control); border-radius: var(--radius-sm); background-color: transparent; background-clip: content-box; }
+.settings-dialog .view-swatch:hover:not(:disabled) { background-clip: content-box; }
+.settings-dialog .view-swatch[aria-disabled='true'] { opacity: .45; cursor: not-allowed; }
 .settings-dialog .view-swatch[aria-pressed='true'] { border-color: var(--color-accent); box-shadow: inset 0 0 0 1px var(--color-accent); }
 .settings-dialog .view-swatch[data-view-color='red'] { background-color: var(--color-view-red); }
 .settings-dialog .view-swatch[data-view-color='orange'] { background-color: var(--color-view-orange); }
