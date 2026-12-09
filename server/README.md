@@ -1,9 +1,10 @@
 # Shellherd Storage- und Rendezvous-Server
 
 Separater Node-Server ohne Electron oder npm-Laufzeitabhängigkeiten. Er speichert
-einen Konto-Hash und verschlüsselte Vault-Versionen dauerhaft und vermittelt
+die Konto-Hashes mehrerer Benutzer und deren verschlüsselte Vault-Versionen (je Benutzer ein eigener Speicherbereich) dauerhaft und vermittelt
 explizit freigegebene Sitzungen mit verschlüsselten Signalisierungsnachrichten.
 Der Vault-Sync der Desktop-App (Beta, ohne unabhängigen Sicherheitsreview) kann denselben Server verwenden.
+Mehrere Benutzer pro Server gibt es ab Shellherd 0.38 (siehe „Mehrere Benutzer“).
 
 Die Desktop-Fernsteuerung ist noch nicht implementiert: Dieser Server erfasst
 keine Bildschirme und führt keine Tastatur-/Mauseingaben aus. Der Referenzclient
@@ -12,7 +13,7 @@ ein unabhängiges Review des E2EE-Sitzungsprotokolls stehen noch aus.
 
 ## Mit einem Befehl einrichten
 
-Auf einem Linux-Host mit Docker Engine und Compose v2. Der Installer holt das veröffentlichte Image, prüft es gegen das signierte Release, legt `/opt/shellherd-server` (als normaler Benutzer: `~/shellherd-server`) mit `compose.yaml` und `shellherd-server.conf` an, erzeugt das Serverkonto mit generiertem Passwort und startet den Server. Er fragt nie nach einem Passwort und gibt keines aus.
+Auf einem Linux-Host mit Docker Engine und Compose v2. Der Installer holt das veröffentlichte Image, prüft es gegen das signierte Release, legt `/opt/shellherd-server` (als normaler Benutzer: `~/shellherd-server`) mit `compose.yaml` und `shellherd-server.conf` an, erzeugt beim ersten Lauf einen **einmaligen Einrichtungscode** (24 Stunden gültig, genau einmal verwendbar) und startet den Server. Er fragt nie nach einem Passwort und gibt keines aus. Das erste Konto legst du anschließend in Shellherd an („Neuen Zugang anlegen“, Einrichtungscode eingeben; die App schlägt das Passwort vor). Dieses erste Konto ist Admin.
 
 ```sh
 # Empfohlen: HTTPS mit Caddy als zweitem Container. DNS-Name: Let's Encrypt, automatisch erneuert
@@ -27,7 +28,13 @@ curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/in
 
 Voraussetzung: Docker Engine ab Version 28 und Docker Compose v2 oder neuer; ältere Engines lehnt der Installer ab. Verfügbar ab Shellherd 0.34.0.
 
-Am Ende nennt der Installer die Adresse, den Befehl zum Lesen des Serverpassworts (`/data/initial-password.txt`, verschwindet nach der ersten Einschreibung; in den Modi `--local` und `--origin` `docker compose -f <Ordner>/compose.yaml run --rm -T --entrypoint cat server /data/initial-password.txt`, im HTTPS-Modus `docker compose -f <Ordner>/compose.yaml exec -T server cat /data/initial-password.txt`, weil ein `run`-Container die feste Adresse des laufenden Servers nicht teilen kann), die Schritte zum Anmelden des ersten Geräts und zum Sperren der Einschreibung. Erneut ausführen aktualisiert auf das neueste Release und behält Konto, Geräte und Daten. Ein Wechsel der Origin (z. B. von `--local` zu `--origin`) bindet eingeschriebene Geräte neu: `unlock-enrollment` ausführen, bei gelöschter Passwortdatei mit `rotate-password` ein neues Serverpasswort setzen, Geräte neu einschreiben und wieder `lock-enrollment`. Für einen Schnelltest neben einer echten Installation eigenen Ordner und Port wählen: `--local --dir ~/shellherd-test --port 8788`. Weitere Optionen: `--port`, `--user`, `--dir`, `--version`, `--help`. Entfernen: `docker compose -f <Ordner>/compose.yaml down -v` (Ordner `/opt/shellherd-server` oder `~/shellherd-server`; das löscht Daten und Konto).
+Am Ende nennt der Installer die Adresse, den Einrichtungscode (`Einrichtungscode (24 Stunden gültig, genau einmal): …`; er steht in keiner Datei und in keinem Prozessargument) und die nächsten Schritte: Sync in der App einschalten, mit „Neuen Zugang anlegen“ den ersten Zugang (Admin) anlegen, danach unter Einstellungen → Team einen Einladungslink für Kollegen erzeugen. Ist der Code abgelaufen oder verbraucht, erzeugt ein Befehl einen neuen (Server stoppen, weil der Befehl direkt auf den Daten arbeitet):
+
+```sh
+docker compose -f <Ordner>/compose.yaml stop server && docker compose -f <Ordner>/compose.yaml run --rm -T server setup-code && docker compose -f <Ordner>/compose.yaml up -d
+```
+
+Bei einer vorhandenen Installation nennt der Installer immer diesen `setup-code`-Befehl statt einer Passwortdatei. Erneut ausführen aktualisiert auf das neueste Release und behält Konten, Geräte und Daten; ein vorhandenes Einzelkonto wird beim ersten Start des neuen Servers zum Admin (siehe „Mehrere Benutzer“, Migration). Ein Wechsel der Origin (z. B. von `--local` zu `--origin`) bindet eingeschriebene Geräte neu: Jeder Zugang meldet seine Geräte mit Benutzername und Passwort neu an (bei gesperrter Einschreibung vorher `unlock-enrollment`, danach wieder `lock-enrollment`). Vergessene Passwörter setzt `rotate-password <benutzer>` bei gestopptem Server neu. Für einen Schnelltest neben einer echten Installation eigenen Ordner und Port wählen: `--local --dir ~/shellherd-test --port 8788`. Weitere Optionen: `--port`, `--dir`, `--version`, `--help`. `--user` wird noch angenommen, aber ignoriert (`--user wird nicht mehr gebraucht und ignoriert: Zugänge legst du in Shellherd an (Einrichtungscode).`), damit gespeicherte Befehle weiter laufen. Entfernen: `docker compose -f <Ordner>/compose.yaml down -v` (Ordner `/opt/shellherd-server` oder `~/shellherd-server`; das löscht Daten und alle Konten).
 
 Die App verbindet sich mit genau der Origin (bei `--local`: `http://127.0.0.1:8787/`, nicht `localhost`). Der Sync ist eine Beta ohne unabhängigen Sicherheitsreview und in den Einstellungen der App einschaltbar (Einstellungen → Allgemein → „Vault-Sync mit eigenem Server (Beta)“). Der Installer prüft `server-image.txt` gegen `SHA256SUMS` des Releases und zieht das Image nur per Digest. Ist `cosign` installiert, prüft er zusätzlich die Sigstore-Signaturen von `SHA256SUMS` und Image; ohne `cosign` bleibt es bei den Prüfsummen.
 
@@ -84,43 +91,44 @@ nicht, und Compose bricht schon beim Parsen ab (auch bei `build`). Die frühere
 Variable `SHELLHERD_SERVER_PUBLIC_URL` wird abgelehnt. Klartext-`http://` ist nur
 für Loopback und private Adressen zulässig (siehe „Privates Netz“).
 
-**Einrichtungsreihenfolge (empfohlen):** (1) `init`, (2) `up -d`, (3) das erste Gerät mit dem
-Serverpasswort einschreiben, (4) **`lock-enrollment`** ausführen (Server kurz stoppen, siehe
-„Einschreibung sperren“), (5) weitere Geräte nur noch mit einem Anmeldecode vom ersten Gerät
-einschreiben. Danach gibt es im Normalbetrieb keinen Request mehr, den man mit Passwortraten
-beantwortet bekommt. Solange mindestens ein Gerät eingeschrieben und die Einschreibung noch
+**Einrichtungsreihenfolge (empfohlen):** (1) `init` (druckt genau eine Zeile: den
+einmaligen Einrichtungscode), (2) `up -d`, (3) in Shellherd mit „Neuen Zugang anlegen“
+und dem Einrichtungscode den ersten Zugang anlegen (Admin), (4) unter Einstellungen → Team
+einen Einladungslink für weitere Personen erzeugen. Jede Person legt damit ihren eigenen
+Zugang an; Anmeldecodes vom eigenen Gerät schreiben später weitere Geräte desselben Zugangs
+ein. Bei Bedarf sperrt **`lock-enrollment`** die Einschreibung mit Passwort (Server kurz
+stoppen, siehe „Einschreibung sperren“); Zugänge legt man dann weiter per Einrichtungscode
+bzw. Einladungslink an. Solange mindestens ein Gerät eingeschrieben und die Einschreibung noch
 mit Passwort offen ist, schreibt `serve` beim Start die Warnung `Warning: password enrollment
 is open although devices are enrolled; run lock-enrollment to accept new devices only with
 an enrollment code.`
 
-`init` benötigt ein interaktives Terminal und fragt Benutzername sowie wahlweise
-ein generiertes Serverpasswort (24 Zeichen) oder ein eigenes verdecktes Passwort
-mit **mindestens 20 Zeichen** und Wiederholung ab. Ein generiertes Passwort
-erscheint nie im Terminal oder Container-Log: Es liegt in `/data/initial-password.txt`
-(Modus 0600) und wird nach der ersten erfolgreichen Geräteanmeldung vom Server
-gelöscht. Lesen, solange die Datei existiert (nur mit `--rm`, damit kein Container
-zurückbleibt):
+`init` (gleichbedeutend `init --setup`) braucht kein Terminal und fragt nichts ab. Es legt
+`users.json` und `server.json` an und gibt auf stdout genau eine Zeile aus, den
+Einrichtungscode (`xxxx-xxxx-xxxx-xxxx-xxxx-xxxx-xxxx-xxxx`, 8 Gruppen aus 4 Hexzeichen). Der Code
+gilt 24 Stunden und genau einmal; der Server speichert nur seinen SHA-256-Digest. Das
+Passwort des ersten Zugangs wählt die App (sie schlägt eines mit 24 Zeichen vor, **mindestens
+20 Zeichen**); es geht nie über die Kommandozeile und liegt auf dem Server nur als
+scrypt-Hash. Ein erneutes `init` überschreibt keine bestehende Konfiguration.
+Ein neuer Code, falls er abgelaufen ist (bei gestopptem Server):
 
 ```sh
-docker compose -f server/compose.yaml run --rm --entrypoint cat server /data/initial-password.txt
+docker compose -f server/compose.yaml stop server
+docker compose -f server/compose.yaml run --rm -T server setup-code
+docker compose -f server/compose.yaml up -d
 ```
 
-Ohne Terminal (Skripte, cloud-init, der Installer) erzeugt `init --generated <benutzername>` das Konto mit generiertem Passwort in derselben Datei; ein eigenes Passwort ist in diesem Modus nicht möglich.
-
-Kein Passwort in Kommandozeile, Compose-Datei oder Umgebungsvariable. Das
-Vault-Passwort bleibt ein separates, ausschließlich lokal verwendetes Geheimnis.
-Ein erneutes `init` überschreibt keine bestehende Konfiguration. `server.json`
-trägt `passwordPolicy` (`generated` oder `custom`). Konten ohne dieses Feld
-stammen aus der Zeit vor H3.1; `serve` warnt dann bei jedem Start, dass das
-Passwort kürzer als 20 Zeichen sein kann, und empfiehlt `rotate-password`.
+Ausgabe: `Setup code (valid for 24 hours, single use): <code>`. Ein neuer Code ersetzt den
+bisherigen. Das Vault-Passwort bleibt ein separates, ausschließlich lokal verwendetes
+Geheimnis; kein Passwort steht in Kommandozeile, Compose-Datei oder Umgebungsvariable.
 
 Das benannte Volume `server-data` enthält `/data/server.json` (Modus 0600 mit
-gesalzenem scrypt-Hash, Server-ID, Namespace) und `/data/objects` (0700 mit
-verschlüsselten unveränderlichen Objekten). Kontozugang ist ein einzelnes
-gemeinsames Serverkonto, keine Mehrbenutzerverwaltung. Dazu kommt `devices.json`
-(0600) im Objektverzeichnis mit dem Geräteverzeichnis, siehe „Geräte“. Sitzungen
+Server-ID, Namespace und Einschreibemodus), `/data/users.json` (0600, Benutzer mit
+gesalzenem scrypt-Hash, Rolle, Einladungslinks und Einrichtungscode als Digest) und
+`/data/users/<namespace>/` (0700 je Benutzer, mit den verschlüsselten unveränderlichen Objekten
+und `devices.json`, dem Geräteverzeichnis des Benutzers, siehe „Geräte“). Sitzungen
 und Sitzungstoken sowie temporäre Geräte bleiben im RAM. Neustart verwirft
-diese; Konto-Hash, Vault-Versionen und persistente Geräte bleiben erhalten.
+diese; Konto-Hashes, Vault-Versionen und persistente Geräte bleiben erhalten.
 
 Der Container läuft als UID/GID 1000 ohne zusätzliche Capabilities, mit
 schreibgeschütztem Root-Dateisystem und Ressourcenlimits. Neue benannte Volumes
@@ -148,13 +156,113 @@ Podman: Das Dockerfile ist ein normales OCI-Buildrezept. Mit einer vorhandenen
 Compose-Implementierung können dieselben Dateien verwendet werden. Eine
 Podman-Freigabe muss gesondert mit der jeweiligen Installation geprüft werden.
 
+## Hinter einem vorhandenen nginx
+
+Läuft auf dem Host schon ein nginx (auch als Container mit Host-Netz) auf 80/443, bekommt Shellherd einen eigenen Port, hier 8443, und ein eigenes Zertifikat. Das Beispiel stammt aus einem echten Aufbau: ein nginx-Container mit Host-Netz, Server im `--origin`-Modus, selbstsigniertes Zertifikat. Vorlage: [nginx.example.conf](nginx.example.conf).
+
+**1. Server im `--origin`-Modus.** Die Origin enthält den Port und ist genau die Adresse, die die Clients eintippen:
+
+```sh
+curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/install-server.sh | bash -s -- --origin https://192.168.1.20:8443
+```
+
+Der Server lauscht dann nur auf `127.0.0.1:8787`. Der Installer gibt den Einrichtungscode aus.
+
+**2. Zertifikat.** Ein selbstsigniertes Zertifikat braucht `subjectAltName` (Namen und IP-Adresse), sonst lehnen moderne Clients es ab. Zielverzeichnis ist das, das der nginx-Container unter `/etc/nginx/certs` sieht (Pfad anpassen):
+
+```sh
+umask 077
+openssl req -x509 -newkey rsa:3072 -nodes -days 1095 -keyout shellherd.key -out shellherd.crt \
+  -subj "/CN=sync.example.org" -addext "subjectAltName=DNS:sync.example.org,IP:192.168.1.20"
+openssl x509 -in shellherd.crt -noout -fingerprint -sha256
+```
+
+Den Fingerabdruck notieren: Shellherd zeigt ihn beim ersten Verbinden, und du bestätigst ihn nur, wenn er genau übereinstimmt. Ein Zertifikat einer eigenen CA oder von Let's Encrypt geht ebenso; dann entfällt die Bestätigung.
+
+**3. Block einbinden.** `nginx.example.conf` anpassen (`server_name`, Zertifikatspfade) und per `include` in der `http`-Ebene einbinden, nicht in einen fremden `server`-Block. Die Beispieldatei enthält:
+
+- `gzip off;` **ist Pflicht.** Viele nginx-Installationen haben `gzip on;` global. Shellherd lehnt Antworten mit `Content-Encoding` ab und meldet dann, dass der Server nicht bestätigt werden konnte, bzw. den Fehlertext zu komprimierten Antworten. Hat dein nginx das Brotli-Modul, ergänze `brotli off;` (die Zeile im Beispiel ist auskommentiert, weil die Direktive ohne Modul unbekannt ist).
+- Nur `location /v1/` wird weitergereicht, alles andere ergibt 404. `client_max_body_size 2m;` (Marge über dem 1-MiB-Objekt; der Server prüft selbst), Timeouts, `proxy_buffering off;`, `access_log off;` (keine Authorization-Header oder Pfade im Log).
+- `proxy_set_header X-Forwarded-For $remote_addr;` setzt nur die Clientadresse und hängt nichts an. Das passt zu `SHELLHERD_SERVER_TRUSTED_PROXY: "172.31.87.1"`, das der Proxy-Modus setzt (siehe „Limits pro Quelle“). Kein `http2 on;`: Der Client spricht HTTP/1.1, und die Direktive braucht nginx ab 1.25.1.
+
+**4. Konfiguration ändern, prüfen, neu laden.** Immer mit Sicherung, `nginx -t` vor dem Reload und Rückfall bei einem Fehler. **Ist `nginx.conf` als einzelne Datei in den Container eingehängt, bearbeite sie nicht mit `sed -i`:** `sed -i` legt eine neue Datei (neuer Inode) an, und der Container sieht weiter die alte. Schreibe stattdessen in dieselbe Datei zurück:
+
+```sh
+cd /pfad/zur/nginx-konfiguration
+cp -p nginx.conf nginx.conf.bak
+cp nginx.conf nginx.conf.new
+# in nginx.conf.new im http { … }-Block eintragen:  include /etc/nginx/shellherd.conf;
+# (ist nur nginx.conf eingehängt und kein Verzeichnis für Zusatzdateien, den Block aus der
+#  Beispieldatei direkt in den http-Block kopieren; ein neuer Mount würde den Container ersetzen)
+cat nginx.conf.new > nginx.conf
+docker exec <nginx-container> nginx -t \
+  && docker exec <nginx-container> nginx -s reload \
+  || { cat nginx.conf.bak > nginx.conf; echo 'Fehler: Sicherung zurückgespielt, nginx unverändert'; }
+```
+
+Gilt dein nginx `conf.d/*.conf` schon als eingebunden, genügt es, die angepasste Datei dort abzulegen. Nach dem Rückfall `nginx -t` noch einmal ausführen, bevor du es erneut versuchst.
+
+**5. Firewall.** Der Port 8443 muss eingehend offen sein. Ein nginx mit Host-Netz unterliegt den Host-Regeln, `ufw` greift also:
+
+```sh
+sudo ufw allow 8443/tcp && sudo ufw status
+```
+
+Cloud-Security-Group: TCP 8443 erlauben. 8787 bleibt zu.
+
+**6. Prüfen.** Von einem anderen Rechner (`--insecure` nur für diesen Test, nie mit einem Geheimnis):
+
+```sh
+curl -sSI --insecure -H 'Accept-Encoding: gzip, br' https://192.168.1.20:8443/v1/info
+```
+
+Die Antwort muss `200` sein und darf **keinen** `content-encoding`-Header haben. Danach in Shellherd die Server-URL `https://192.168.1.20:8443/` eintragen, den Fingerabdruck vergleichen und den Einrichtungscode verwenden. Shellherd merkt sich Fingerabdrücke pro Hostname ohne Port (siehe „Firewall und Netz“, Punkt 7).
+
+## Mehrere Benutzer
+
+Ab Shellherd 0.38 hat ein Server mehrere Benutzer. Jeder Benutzer hat einen eigenen, getrennten Speicherbereich mit eigenen Objekten, eigenem Geräteverzeichnis, eigenen Anmeldecodes und eigenem Rendezvous; der Server sieht weiter nur verschlüsselte Daten. Die Trennung setzt der Server über die Sitzung durch (ein Gerät kann nur in genau einem Benutzer aktiv sein). Wer nur einen Zugang braucht, merkt von alledem nichts.
+
+- **Rollen:** `admin` und `member`. Der erste Zugang (Einrichtungscode) und ein migriertes Konto sind Admin. Admins verwalten in Shellherd unter Einstellungen → Team Benutzer und Einladungslinks. Der Server prüft die Rolle bei jeder Admin-Anfrage mit einer signierten Anfrage; die App-Oberfläche ist nur Komfort.
+- **Zugang anlegen:** Der Einrichtungscode legt genau einen Zugang an (den ersten, Admin). Weitere Personen legen ihren Zugang über einen **Einladungslink** an, den ein Admin erzeugt. Der Benutzername folgt `^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}$` und ist ohne Beachtung der Groß-/Kleinschreibung eindeutig. Das Passwort hat 20 bis 1024 Zeichen; die App schlägt eines vor.
+- **Einladungslink:** `shellherd://join?server=<origin>&code=<32 Hex>[&cert=<Fingerabdruck>]`. Er gilt 1 bis 30 Tage (Standard 7), optional mit Höchstzahl 1 bis 100 Beitritten, ist widerrufbar, und der Admin sieht, wer beigetreten ist. Das Geheimnis (128 Bit) speichert der Server nur als SHA-256-Digest. Es geht nur im JSON-Body von `POST /v1/users` an den Server, nie in einen Pfad, eine Query oder ein Log. Der Link ist ein Teilformat, keine HTTP-URL; teile ihn nur intern, denn wer ihn besitzt, kann Zugänge anlegen, solange er gilt. Der enthaltene Fingerabdruck ersetzt nur den Vergleich beim ersten Verbinden; bestätigt wird in Shellherd weiterhin per Klick.
+- **Sperren und Entfernen:** Ein gesperrter Zugang verliert sofort alle Sitzungen, offene Anmeldecodes und die Einladungslinks (bei Admins). `POST /v1/session` antwortet 403, Passwort und Anmeldecode 401; Geräte und Daten bleiben und kommen mit dem Entsperren zurück. Beim Entfernen wird der Speicherbereich gelöscht. Der letzte aktive Admin und der eigene Zugang lassen sich nicht sperren oder entfernen.
+- **Limits je Benutzer:** 100 Objekte, 32 MiB, 16 aktive persistente Geräte (plus 8 temporäre). Je Server höchstens 100 Benutzer, 8 offene Einladungslinks (höchstens 32 insgesamt, ältere geschlossene fallen weg), 100 Beitritte je Link. Das Fenster für falsche Passwörter gilt je angegebenem Benutzernamen (10 je 10 Minuten, auch für unbekannte Namen, damit sich nicht ablesen lässt, welche Namen existieren) und global 60 je 10 Minuten (siehe „Limits pro Quelle“).
+
+### Migration vom Einzelkonto
+
+Ein Server vor 0.38 mit einem Konto wird beim ersten Start des neuen Images automatisch migriert; es ist nichts zu tun, außer eine Sicherung des Volumes anzulegen. Das alte Konto wird Admin, behält Benutzernamen und Passwort, Geräte und Daten. Es gibt keine neue Einschreibung, und alte Clients arbeiten für diesen Zugang unverändert.
+
+Ablauf (jeder Schritt prüft seinen Vorzustand und ist wiederholbar, ein Abbruch mittendrin heilt beim nächsten Start):
+
+1. `users.json` wird aus dem `account` der alten `server.json` angelegt (Rolle `admin`, `createdVia: migrated`).
+2. `objects/` wird zu `users/<namespace>/` verschoben (ein `rename`, byte-gleiche Dateien, `devices.json` bleibt gültig).
+3. `server.json.pre-users` wird als Kopie der alten `server.json` geschrieben (0600, wird nie automatisch gelöscht), danach verliert `server.json` die Schlüssel `account` und `passwordPolicy`.
+
+Der Server **bricht den Start ab**, statt zu raten, wenn `objects/` und `users/<namespace>/` beide existieren (ein älterer Server lief nach der Migration: `objects/` in eine Sicherung verschieben und neu starten) oder wenn `users.json` fehlt und `server.json` kein `account` hat (Sicherung zurückspielen oder `init` ausführen). Hatte das Konto ein Passwort aus der Zeit vor H3.1 (ohne `passwordPolicy`), warnt der Start je Konto: `Warning: account "<u>" predates the H3.1 password policy; its password may be shorter than 20 characters. Run rotate-password <u>.` Die Datei `initial-password.txt` einer Altinstallation löscht der Server weiter nach der ersten Geräteeinschreibung des migrierten Admins; der Installer gibt keinen Befehl zum Lesen mehr aus (bei Bedarf `setup-code`).
+
+**Rückweg** (nur sinnvoll, solange keine weiteren Benutzer angelegt wurden; deren Daten kennt der alte Server nicht). Server stoppen, Volume sichern, dann in einem Einmal-Container:
+
+```sh
+docker compose -f server/compose.yaml stop server
+docker compose -f server/compose.yaml run --rm --entrypoint sh server -c \
+  'cd /data && cp server.json.pre-users server.json && mv users/* objects && rmdir users && rm users.json'
+```
+
+`users/*` ist dann der einzige Benutzerordner (der Namespace des Altkontos); passt das nicht, den Ordner einzeln mit `mv users/<namespace> objects` verschieben. Danach das alte Image starten. Es gilt wieder das Passwort aus der Sicherung `server.json.pre-users`; ein danach mit `rotate-password` gesetztes Passwort ist weg.
+
+### Kompatibilität
+
+- **Clients ab 0.38** werden für alle neuen Zugänge, den Einrichtungscode und den Einladungslink gebraucht. Ältere Clients funktionieren weiter für den migrierten Admin (und für Konten, die vor der Migration bestanden). Ein gesperrter Zugang erscheint dort als Verbindungsfehler.
+- **Neuer Client, alter Server:** Fehlt `users` in `/v1/info`, blendet Shellherd „Neuen Zugang anlegen“ und den Tab „Team“ aus; die Anmeldung mit Benutzername und Passwort bleibt.
+- `GET /v1/devices` und `/v1/info` haben nur zusätzliche Felder (`users`, `setupOpen`); bestehende Schlüssel sind unverändert.
+
 ## Limits pro Quelle
 
 Der Server begrenzt Anfragen, Einschreibungen, Sitzungen und Verbindungen pro
 Quelladresse (IPv6 je /64) und bremst fehlgeschlagene Passwort- und
 Signaturprüfungen mit wachsendem Backoff (Antwort 429 mit `retry-after`).
 Einzelne Budgets pro Minute und Quelle: `challenge` 30 (`GET /v1/challenge`),
-`enroll` wie `login` (`POST /v1/devices`), `session` 20 (`POST /v1/session`).
+`enroll` wie `login` (`POST /v1/devices` und `POST /v1/users`), `session` 20 (`POST /v1/session`).
 Zusätzlich gilt `deviceWrites` 60 pro Minute und Gerät für `PUT` und `DELETE`
 (auch der Widerruf `DELETE /v1/devices/<id>`) auf Vault-Objekten und Geräten.
 
@@ -163,20 +271,31 @@ Zusätzlich gilt `deviceWrites` 60 pro Minute und Gerät für `PUT` und `DELETE`
   Sekunden. Er ist vom Passwort-Backoff getrennt.
 - **Passwort-Backoff je Quelle:** Ab dem dritten Fehlschlag in Folge 1, 2, 4 … bis
   60 Sekunden.
-- **Globale Passwortsperre:** Höchstens 20 falsche Passwörter (nur echte
+- **Passwortsperre je Benutzername:** Höchstens 10 falsche Passwörter je
+  angegebenem Benutzernamen und festem Fenster von 10 Minuten, danach 429 bis
+  zum Fensterende. Sie gilt für **jeden** übergebenen Namen, ob er existiert
+  oder nicht, damit sich an der Antwort nicht ablesen lässt, welche Namen es gibt.
+  Auch unbekannte und gesperrte Zugänge kosten genau eine scrypt-Rechnung und
+  antworten identisch mit 401.
+- **Globale Passwortsperre:** Höchstens 60 falsche Passwörter (nur echte
   Fehlvergleiche, keine fehlerhaften Requests) je festem Fenster von 10 Minuten.
   Danach antwortet der Server **allen** Quellen mit 429 bis zum Fensterende,
   bevor er scrypt rechnet. Der Zähler liegt nur im RAM: Ein Neustart hebt die
-  Sperre auf. Das heißt auch, dass jemand mit 20 Requests je 10 Minuten den
-  Besitzer an der Neueinschreibung hindern kann. Bereits eingeschriebene Geräte
-  sind nicht betroffen.
+  Sperre auf. Das heißt auch, dass jemand mit 60 Requests je 10 Minuten andere an
+  der Neueinschreibung mit Passwort hindern kann. Bereits eingeschriebene Geräte
+  sind nicht betroffen. Die Reihenfolge vor scrypt: Backoff je Quelle, Fenster je
+  Name, globales Fenster, höchstens ein scrypt gleichzeitig (sonst 429 mit
+  `retry-after: 1`).
+- **Einrichtungscode und Einladungslink** (`POST /v1/users`) rechnen scrypt erst
+  nach einem gültigen Geheimnis. Fehlversuche zählen für Budget und Sitzungs-Backoff
+  der Quelle, nie für die Passwortsperre.
 - **Challenges** sind zustandslos: Die Nonce enthält Zeitstempel und eine
   HMAC-Signatur mit einem Schlüssel, der nur im RAM des Prozesses liegt. Sie gilt
   30 Sekunden und genau einmal. Verbrauchte Nonces merkt sich der Server bis zum
   Ablauf (höchstens 4096; ist die Menge voll und noch gültig, antwortet der
   einlösende Request mit 429, es wird nie eine verbrauchte Nonce verdrängt). Es
   gibt keine Deckel für ausgegebene Challenges mehr.
-- **Sitzungen:** höchstens 4 je Gerät (die älteste fällt weg) und 64 insgesamt.
+- **Sitzungen:** höchstens 4 je Gerät (die älteste fällt weg), 16 je Benutzer und 512 insgesamt (sonst 429).
 - **Verbindungen und Nebenläufigkeit:** höchstens 256 gleichzeitige Verbindungen,
   Header-Frist 5 s, Request-Frist 15 s, Header höchstens 8 KiB. Bodies von
   `POST /v1/devices` und `POST /v1/session` müssen binnen 3 Sekunden vollständig
@@ -218,6 +337,8 @@ seinem Ed25519-Schlüssel aus. `POST /v1/login` gibt es nicht mehr (404).
 `enrollment`. Clients und Server der Vorstufe H2 lehnen sich
 gegenseitig sichtbar ab (`unavailable`); es gibt keinen Rückfall. Alle Geräte
 und der Server werden gemeinsam aktualisiert.
+
+**Geräte gehören zu einem Benutzer (ab 0.38).** Jeder Benutzer hat sein eigenes Geräteverzeichnis (`users/<namespace>/devices.json`). Eine Geräte-ID ist serverweit in höchstens einem Benutzer aktiv: Dasselbe Gerät kann nicht in einem zweiten Zugang stehen (`POST /v1/devices` ergibt 409, `POST /v1/users` 412). `GET /v1/devices` zeigt nur die eigenen Geräte, `DELETE /v1/devices/<id>` auf ein fremdes Gerät ergibt 404, Anmeldecodes und Rendezvous gelten je Benutzer. Die Sitzung findet ihren Benutzer über die aktive Geräte-ID. Alles Weitere in diesem Abschnitt gilt unverändert je Benutzer.
 
 **Einschreiben mit Passwort.** `POST /v1/devices` mit Benutzername, Passwort und einem
 selbstsignierten Einschreibedokument. Es bindet Signaturschlüssel, Noise-Schlüssel
@@ -265,9 +386,11 @@ docker compose -f server/compose.yaml run --rm server lock-enrollment
 docker compose -f server/compose.yaml up -d
 ```
 
-`unlock-enrollment` stellt `"password"` wieder her. `init` setzt den Schalter nicht
-(der Bootstrap braucht das Passwort), `rotate-password` ändert ihn nicht. `/v1/info`
-meldet `enrollment: "password" | "invite-only"`. Wer **alle** Geräte verliert, ruft
+`unlock-enrollment` stellt `"password"` wieder her. `init` setzt den Schalter nicht,
+`rotate-password` ändert ihn nicht. `/v1/info`
+meldet `enrollment: "password" | "invite-only"`. Die Sperre betrifft nur die Passwortform
+von `POST /v1/devices` (zusätzliche Geräte eines Zugangs); neue Zugänge entstehen weiter
+über Einrichtungscode oder Einladungslink. Wer **alle** Geräte seines Zugangs verliert, ruft
 `unlock-enrollment` auf, schreibt ein Gerät mit dem Passwort ein und sperrt wieder;
 für den Inhalt braucht er weiter den Wiederherstellungscode.
 
@@ -325,11 +448,11 @@ höchstens 8 temporäre Geräte im RAM. `devices.json` ist höchstens 64 KiB gro
 Eine v2-Datei liest der Server, setzt `enrolledBy: null` und legt sie beim nächsten
 Schreiben als v3 ab; Geräte müssen sich nicht neu einschreiben.
 
-**Passwortwechsel ist kein Widerruf.** `rotate-password` ändert nur, wer sich
-einschreiben darf. Bereits eingeschriebene Geräte und ihre Sitzungen bleiben
-unberührt; ein Widerruf ist eine eigene Aktion. Wer das Serverpasswort kennt,
-kann ein neues Gerät einschreiben und danach alle anderen widerrufen. Ausweg:
-`rotate-password` ausführen und die rechtmäßigen Geräte neu einschreiben.
+**Passwortwechsel ist kein Widerruf.** `rotate-password <benutzer>` ändert nur, wer sich
+in diesem Zugang einschreiben darf. Bereits eingeschriebene Geräte und ihre Sitzungen bleiben
+unberührt; ein Widerruf ist eine eigene Aktion. Wer das Passwort eines Zugangs kennt,
+kann ein neues Gerät einschreiben und danach alle anderen Geräte dieses Zugangs widerrufen.
+Ausweg: `rotate-password` ausführen und die rechtmäßigen Geräte neu einschreiben.
 
 **Alte H2-Objekte.** Vault-Objekte im Format `terminus-encrypted-vault` bleiben
 auf der Platte lesbar, der Server startet damit. Ein `PUT` in diesem Format wird
@@ -456,12 +579,11 @@ Maintainer: Nach dem ersten Release das GHCR-Paket einmalig auf „public“ ste
 ## Lokal ohne Container
 
 ```sh
-node server/main.mjs init
-node server/main.mjs init --generated <benutzername>   # ohne Terminal, nur generiertes Passwort
+node server/main.mjs init          # druckt den einmaligen Einrichtungscode
 node server/main.mjs serve
 ```
 
-`init --generated <benutzername>` nimmt nie ein Passwort entgegen; es erzeugt eines und legt es in der geschützten Passwortdatei ab.
+`init` fragt nichts ab und nimmt nie ein Passwort entgegen; das erste Konto entsteht in Shellherd mit dem Einrichtungscode.
 
 Standard: privates `./server-data`, Listener `127.0.0.1:8787`. Umgebungsvariablen:
 
@@ -491,8 +613,9 @@ Test der Fernsteuerung oder einen Sicherheitstest durch unabhängige Prüfer.
 
 ## Geräte offline verwalten
 
-Vier Befehle arbeiten direkt auf `objects/devices.json` (`list-devices`,
-`revoke-device`) und `server.json` (`lock-enrollment`, `unlock-enrollment`). **Nur bei
+Diese Befehle arbeiten direkt auf `users/<namespace>/devices.json` (`list-devices`,
+`revoke-device`), `server.json` (`lock-enrollment`, `unlock-enrollment`) und `users.json`
+(`setup-code`, `rotate-password`). **Nur bei
 gestopptem Server** ausführen. Sie nutzen denselben atomaren Schreibpfad wie der Server.
 Läuft der Server trotzdem, bemerkt er beim nächsten Schreiben die fremde Änderung,
 überschreibt sie nie und antwortet 503, bis er neu gestartet wird.
@@ -504,19 +627,30 @@ docker compose -f server/compose.yaml run --rm server revoke-device <64 Hex-Zeic
 docker compose -f server/compose.yaml up -d
 ```
 
-`list-devices` gibt je Gerät eine tabulatorgetrennte Zeile aus: Id, Name,
+`list-devices` gibt je Gerät eine tabulatorgetrennte Zeile aus: Benutzername, Id, Name,
 `enrolledAt` (ISO), `revokedAt` (ISO oder `-`), Einschreibeart (`password` oder
-`invite:<Id des Ausstellers>`) und bei temporären Geräten `ephemeral`. Eine unbekannte Id bricht
-`revoke-device` mit Exit-Code 1 ab. `lock-enrollment` schreibt `enrollment: "invite-only"`
-in `server.json`, `unlock-enrollment` stellt `"password"` her (atomar wie `rotate-password`);
+`invite:<Id des Ausstellers>`) und bei temporären Geräten `ephemeral`. `revoke-device <id>`
+findet den Benutzer über die Id; eine unbekannte Id bricht mit Exit-Code 1 ab
+(Ausgabe bei Erfolg: `Device revoked.`). `lock-enrollment` schreibt `enrollment: "invite-only"`
+in `server.json`, `unlock-enrollment` stellt `"password"` her (atomar);
 beide wirken nach dem nächsten Start.
+
+`setup-code` erzeugt einen neuen Einrichtungscode (`Setup code (valid for 24 hours, single use): <code>`) und
+ersetzt den bisherigen. `rotate-password [benutzer]` fragt nur **interaktiv** (Terminal, zweimal stumm)
+nach einem neuen Passwort mit mindestens 20 Zeichen und ersetzt den Hash dieses Zugangs;
+bei genau einem Benutzer darf der Name fehlen, sonst `Usage: rotate-password <username>`. Ohne Terminal
+bricht der Befehl mit `Interactive terminal required` ab. Es gibt keinen generierten Modus und keine
+Passwortdatei. Ausgabe: `Password replaced. Start the server; enrolled devices keep working.`
 
 ### Nach einem Passwortleck
 
 1. Server stoppen.
-2. `rotate-password` ausführen (neues Passwort, ab 20 Zeichen oder generiert).
+2. `rotate-password <benutzer>` für den betroffenen Zugang ausführen (neues Passwort, ab 20 Zeichen,
+   interaktiv). Ist der Einrichtungscode oder ein Einladungslink geleakt, stattdessen den Link in
+   Einstellungen → Team widerrufen bzw. mit `setup-code` einen neuen Code erzeugen (der alte ist dann ungültig)
+   und `list-devices` auf unbekannte Zugänge prüfen; fremde Zugänge entfernt ein Admin in Einstellungen → Team.
 3. `list-devices`: unbekannte Geräte erkennen (Spalte Einschreibeart: `password` bei
-   Einschreibung mit dem Passwort).
+   Einschreibung mit dem Passwort; erste Spalte ist der Benutzer).
 4. Unbekannte Geräte mit `revoke-device <id>` widerrufen.
 5. `lock-enrollment` ausführen, damit das Passwort keine neuen Geräte mehr einschreiben
    kann. Server starten und die rechtmäßigen Geräte prüfen.
@@ -549,32 +683,41 @@ alle Geräte neu einzuschreiben. Danach `SHELLHERD_SERVER_ORIGIN` setzen (siehe 
 Alte Konten ohne `passwordPolicy` werden bis zur nächsten `rotate-password` mit einer
 Warnung gestartet.
 
+### Upgrade auf Mehrbenutzer (0.38)
+
+Automatische Migration beim ersten Start, siehe „Mehrere Benutzer“. Einige Befehle haben sich
+geändert: `init --generated <benutzername>` und die Passwortdatei `initial-password.txt` für neue Installationen entfallen,
+`init` gibt stattdessen einen Einrichtungscode aus, und `list-devices` hat die Benutzerspalte vorn.
+`rotate-password` bleibt (interaktiv, optional mit Benutzername). Nach dem Upgrade ist ein
+Zurückspielen des alten Image nur über den Rückweg in „Migration vom Einzelkonto“ möglich.
+
 ## Passwort wechseln
 
-Server stoppen, vollständiges Backup anlegen, interaktiv einen neuen Kontozugang
-einrichten und wieder starten (ein generiertes Passwort liegt danach in
-`initial-password.txt`, siehe oben):
+Server stoppen, vollständiges Backup anlegen, interaktiv ein neues Passwort für den Zugang
+setzen und wieder starten:
 
 ```sh
 docker compose -f server/compose.yaml stop server
-docker compose -f server/compose.yaml run --rm server rotate-password
+docker compose -f server/compose.yaml run --rm server rotate-password <benutzer>
 docker compose -f server/compose.yaml up -d
 ```
 
-Die Rotation widerruft keine Geräte (siehe „Geräte“). Sie ersetzt die Kontokonfiguration atomar und erhält Server-ID,
-Namespace und Objekte. Der abgefragte Benutzername kann gleich bleiben. Erst
-beim folgenden Start gilt der neue Zugang. Alte RAM-Sitzungen sind durch den
+Bei genau einem Benutzer darf `<benutzer>` fehlen. Die Rotation widerruft keine Geräte (siehe „Geräte“). Sie ersetzt nur den Passwort-Hash
+dieses Zugangs in `users.json` atomar und erhält Namespace, Objekte und Geräte. Erst
+beim folgenden Start gilt das neue Passwort. Alte RAM-Sitzungen sind durch den
 Stop verworfen. Auch lokal `rotate-password` ausschließlich bei gestopptem
-Server ausführen. Ohne Zugriff auf das Host-Volume gibt es kein Passwort-Reset.
+Server ausführen. Ein Mitglied mit vergessenem Passwort kann sich an einem eingeschriebenen
+Gerät weiter anmelden (das Passwort braucht nur die Einschreibung neuer Geräte). Ohne Zugriff auf das Host-Volume gibt es kein Passwort-Reset.
 Eine Kontoänderung ändert oder entschlüsselt keinen Vault und widerruft keine
 bereits heruntergeladenen Daten.
 
 ## Backup und Wiederherstellung
 
 Server stoppen und das **gesamte** Datenvolume mit privaten Dateirechten sichern.
-Die Sicherung enthält den Konto-Hash, das Geräteverzeichnis `devices.json`
+Die Sicherung enthält `users.json` (Konto-Hashes, Rollen, Digests der Einladungslinks), je Benutzer das Geräteverzeichnis
+`users/<namespace>/devices.json`
 (öffentliche Schlüssel, Namen, Widerrufsstände, keine privaten Schlüssel) und
-verschlüsselte Vaults; sie bleibt schutzbedürftig. Temporäre Geräte stehen nicht
+verschlüsselte Vaults, nach einer Migration außerdem `server.json.pre-users`; sie bleibt schutzbedürftig. Temporäre Geräte stehen nicht
 darin. Nach einer Wiederherstellung gelten Einschreibungen und Widerrufe des
 Sicherungsstands: Ein inzwischen widerrufenes Gerät ist dann wieder aktiv, bis
 der Widerruf wiederholt wird. Beispiel aus einem Container in dasselbe benannte Volume:
@@ -603,7 +746,7 @@ Ein alter Serverbackupstand beweist gegenüber Clients keinen neuesten Stand.
 `POST /v1/login` entfällt (404). Die Anmeldung läuft über Einschreibung und
 signierte Sitzung (siehe „Geräte“). `/v1/info` meldet zusätzlich `rendezvous: true` und `rendezvousNoise: true` (Noise-Frames,
 siehe unten). Clients lehnen Server ohne `rendezvousNoise` ab; es gibt keinen
-Rückfall auf ein älteres Protokoll. `DELETE /v1/vaults/<namespace>/objects/<id>`
+Rückfall auf ein älteres Protokoll. `/v1/info` meldet bei Datei-Register zusätzlich `users: true` und `setupOpen`. `DELETE /v1/vaults/<namespace>/objects/<id>`
 (64 Hex-Zeichen) entfernt ein Vault-Objekt mit einer Gerätesitzung (im alten
 Gerätemodus 405); Antwort `{removed: true}`, unbekannte ID 404. Objekte haben die
 Hülle `shellherd-sync-object` (Version 2 mit `epoch`, `kind` `version` oder `keybox`,
@@ -614,15 +757,21 @@ außer den ersten drei Zeilen verlangen `Authorization: Bearer …` aus einer Si
 | Methode und Pfad | Funktion |
 | --- | --- |
 | `GET /v1/challenge` | Ohne Token; zustandslose einmalige Nonce (64 Hex-Zeichen), 30 Sekunden gültig |
-| `POST /v1/devices` | Ohne Token; `{username, password, enrollment, ephemeral?}` oder (H4) `{invite, enrollment, ephemeral?}` schreibt ein Gerät ein, Antwort 201 (neu) oder 200 (bekannt), ohne Token; die Einladungsform antwortet zusätzlich mit dem Kontonamen. Unter `invite-only` ergibt die Passwortform 403 |
+| `POST /v1/users` | Ohne Token; Geheimnis im Body: `{setup \| team: <32 Hex>, username, password, enrollment, ephemeral?}` legt einen Zugang samt erstem Gerät an; Antwort `{username, namespace, role, device}`, 201 neu, 200 idempotent (dasselbe Gerät, schon angelegt), 401 Geheimnis falsch, abgelaufen, widerrufen oder aufgebraucht, 409 Name vergeben, 412 Gerät in anderem Zugang aktiv, 429 Limit |
+| `POST /v1/devices` | Ohne Token; `{username, password, enrollment, ephemeral?}` oder (H4) `{invite, enrollment, ephemeral?}` schreibt ein Gerät ein, Antwort 201 (neu) oder 200 (bekannt), ohne Token; beide Formen antworten zusätzlich mit `username`, `namespace` und `role`. Unter `invite-only` ergibt die Passwortform 403; 409, wenn die Geräte-ID in einem anderen Zugang aktiv ist |
 | `POST /v1/invites` | Token und signierte `x-shellherd-*`-Header (Body-Digest); `{secret, object}`, Antwort `201 {expiresAt}`; zehn Minuten, einmal gültig, nur im RAM |
-| `POST /v1/session` | Ohne Token; `{device, nonce, signature}`, Antwort `{token, expiresAt, device}` |
+| `POST /v1/session` | Ohne Token; `{device, nonce, signature}`, Antwort `{token, expiresAt, device, username, namespace, role}`; gesperrter Zugang: 403 |
 | `POST /v1/logout` | Beendet die eigene Sitzung |
 | `GET /v1/devices` | Geräteliste mit `self` |
 | `DELETE /v1/devices/<id>` | Gerät widerrufen; zusätzlich signierte `x-shellherd-*`-Header, Body leer; Antwort `{revoked: true}`, unbekannt 404 |
 | `POST /v1/refresh` | Leerer Body; verlängert die Anmeldung um 15 Minuten, höchstens 12 Stunden ab Sitzungsbeginn. Token bleibt gleich. |
 | `PUT /v1/rendezvous/devices` | `{name, publicKey}` registrieren/Präsenz erneuern; `publicKey` muss der eingeschriebene Noise-Schlüssel des Sitzungsgeräts sein (sonst 403) |
-| `GET /v1/rendezvous/devices` | Aktive Geräte des gemeinsamen Serverkontos |
+| `GET /v1/rendezvous/devices` | Aktive Geräte des eigenen Zugangs |
+| `GET /v1/admin/users` | Nur Admin; Benutzer mit Rolle, Geräteanzahl und Belegung, ohne Gerätenamen oder Inhalte |
+| `POST /v1/admin/users/action` | Nur Admin, signiert (v4); `{username, action: disable \| enable \| remove}` (der Name steht im Body, nie im Pfad); 404 unbekannt, 409 selbst oder letzter Admin |
+| `GET /v1/admin/team-links` | Nur Admin; Einladungslinks ohne Digest, mit Beitritten |
+| `POST /v1/admin/team-links` | Nur Admin, signiert (v4); `{expiresInDays: 1…30, maxUses: null \| 1…100}`, Antwort `{id, secret, expiresAt}` einmalig; 429 bei 8 offenen |
+| `DELETE /v1/admin/team-links/<16 Hex>` | Nur Admin, signiert (v4, Body leer); `{revoked: true}` |
 | `DELETE /v1/rendezvous/devices` | Eigenes Gerät und dessen Sitzungen entfernen |
 | `POST /v1/rendezvous/sessions` | `{target, scope, nonce}`; `view` oder `control` anfragen, frische 256-Bit-Client-Nonce als Hex |
 | `GET /v1/rendezvous/sessions` | Nur eigene eingehende/ausgehende Anfragen |
@@ -665,7 +814,7 @@ nach erfolgreichem Sync:
   von `compacts`, dass fehlende Vorgänger gewollt fehlen, und löschen übrig
   gebliebene Objekte bei ihrem nächsten Sync nach. Ein Abbruch mittendrin ist
   folgenlos: der nächste Lauf setzt fort.
-- Ein Serverkonto enthält genau einen Vault. Der Client löscht nie Objekte, die er
+- Ein Zugang enthält genau einen Vault. Der Client löscht nie Objekte, die er
   als Teil derselben Historie lesen kann, außer durch diese Kompaktierung.
   Objekte, die sich mit dem Sync-Schlüssel nicht öffnen lassen
   (anderer Vault im selben Konto, auch Objekte im Altformat von H2), löscht er nur auf ausdrücklichen Auftrag des

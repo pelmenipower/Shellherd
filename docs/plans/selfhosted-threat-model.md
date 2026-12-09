@@ -1,6 +1,6 @@
 # Block 0: Bedrohungsmodell und Sicherheitsabnahme
 
-Stand: 2026-11-10 (H5). Arbeitsentwurf; Anforderungen, keine bereits implementierten Garantien. Der aktuelle Umsetzungsstand steht in den Abschnitten „Stand der Befunde“ bis „Stand H5“; die Sicherheitsregeln und Abnahmetests weiter unten sind Anforderungen, keine Zusagen.
+Stand: 2026-12-09 (H6). Arbeitsentwurf; Anforderungen, keine bereits implementierten Garantien. Der aktuelle Umsetzungsstand steht in den Abschnitten „Stand der Befunde“ bis „Stand H6“; die Sicherheitsregeln und Abnahmetests weiter unten sind Anforderungen, keine Zusagen.
 Übergeordneter [Arbeitsplan](selfhosted-e2ee.md).
 
 Ergänzung aus Block 1: [Protokoll- und Offline-Sync-Entwurf](selfhosted-protocol.md). Die lokale Datei bleibt offline führend; Clients konsolidieren konkurrierende Änderungen nach Wiederverbindung. Prototypbeschränkungen zu Recovery, Verwaltungsautorität und Publikationsfreigaben stehen im Block-1-Entwurf.
@@ -163,6 +163,34 @@ Härtung H5 (Spec `docs/superpowers/specs/2026-11-10-remote-isolation-design.md`
 - Laufzeittest V6 unter Windows.
 - A11 (gemeinsamer `DeviceSessionClient`, H6).
 - Inspect- und asar-Fuses (brauchen den Windows-Signaturtest).
+
+## Stand H6 (Mehrere Benutzer pro Sync-Server)
+
+Spec `docs/superpowers/specs/2026-12-09-server-multi-user-design.md`, Validierungs-Anhang `…-validation.md` geht vor (R-MU-1 bis R-MU-19). Leitsatz: **Der Server bleibt für Inhalte unvertraut. Mehrere Benutzer ändern, wer ihm Verschlüsseltes anvertraut, nicht, was er sehen darf.** Betrieb und Migration: [server/README.md](../../server/README.md), „Mehrere Benutzer“.
+
+| Gegenstand | Stand |
+| --- | --- |
+| Trennung der Benutzer | **Umgesetzt (Server):** Jeder Benutzer hat einen eigenen Speicher-Namespace mit eigenen Objekten, Geräteverzeichnis, Anmeldecodes und Rendezvous. Die Sitzung trägt `{username, device}`, der Pfad-Namespace wird nie aus dem Request übernommen: Für `/v1/vaults/…` wird zuerst autorisiert (401), danach der Namespace verglichen (404), damit keine unauthentifizierte Unterscheidung von Namespaces möglich ist. `GET /v1/devices` und der Widerruf gelten nur im eigenen Roster (fremde ID: 404). `authorize` prüft bei **jedem** Aufruf Existenz, Nicht-Sperre und aktives Gerät, auch für laufende Anfragen nach dem Lesen des Bodys. |
+| Eine Geräte-ID, ein Benutzer | **Umgesetzt:** Die Einschreibung per Passwort, Anmeldecode oder `POST /v1/users` läuft durch eine serverweite serielle Warteschlange, die die Invariante „höchstens ein Benutzer je aktiver Geräte-ID“ erneut prüft (409 bzw. 412). Ohne sie ließe sich eine Sitzung dem falschen Konto zuordnen. Die Client-Identität ist je Server dieselbe; die App legt je Server höchstens einen Zugang an. |
+| Namen-Enumeration | **Begrenzt:** Das Fehlerfenster der Passwortprüfung ist nach dem **übergebenen** Namen geschlüsselt (10 je 10 Minuten, global 60), für bekannte, unbekannte und gesperrte Namen gleich. Jeder Fehlschlag kostet genau einen scrypt und antwortet 401. **Akzeptiert:** `POST /v1/users` antwortet erst nach einem gültigen Geheimnis mit 409 (Name vergeben) bzw. 412; wer Einrichtungscode oder Link hat, kann Namen testen. `/v1/info` nennt keine Namen. |
+| Einrichtungscode und Team-Link | 128 Bit (`randomBytes(16)`), nur als SHA-256-Digest gespeichert, Vergleich in konstanter Zeit über alle Kandidaten ohne frühes Ende. Budget je Quelle (5 je Minute) plus Sitzungs-Backoff, kein scrypt vor einem gültigen Geheimnis. Verbrauch erst im Commit: eine synchrone Reservierung hält das Geheimnis fest, `users.json` ist der Commit-Punkt, jeder Fehler davor gibt es frei. Der Aufruf ist für dasselbe Gerät idempotent (200). Der Einrichtungscode gilt 24 Stunden, der Link 1 bis 30 Tage (Standard 7) mit Höchstzahl, widerrufbar; höchstens 8 offene Links, 100 Benutzer. |
+| Admin-Rechte | Der Server prüft bei jeder Admin-Anfrage die Rolle aus dem Register und eine signierte Anfrage (Nachweis v4 über Methode, Pfad, Nonce, Gerät und Body-Digest). Der Benutzername steht im signierten Body, nie im Pfad (`.`/`..` würden Proxys normalisieren). Die Prüfung im Main-Prozess der App ist nur Komfort. Der letzte aktive Admin und der eigene Zugang lassen sich nicht sperren oder entfernen. |
+| Sperren und Entfernen | Wirken sofort: Sitzungen, Broker, offene Anmeldecodes und (bei Admins) deren Einladungslinks werden verworfen. Gesperrt heißt: Sitzung 403 nach gültiger Signatur, Passwort und Anmeldecode 401, Daten und Geräte bleiben. Entfernen benennt das Verzeichnis um, schreibt `users.json` neu und löscht erst dann. |
+| Migration | Idempotent, jeder Schritt prüft seinen Vorzustand, Commit über `rename`. Sicherung `server.json.pre-users`. Startabbruch bei Doppelzustand (`objects/` und `users/<ns>/`) oder fehlendem Konto. Unbekannte Verzeichnisse unter `users/` werden weder geladen noch gelöscht, sondern gemeldet. |
+| Passwortgenerator | Die App schlägt das Passwort vor (24 Zeichen, Rejection-Sampling, nur im Renderer); der Server erzeugt keine Passwörter mehr und schreibt für neue Installationen keine Passwortdatei. `rotate-password [benutzer]` bleibt interaktiv (≥ 20 Zeichen). |
+| Link-Fingerabdruck | Ein `cert` im Einladungslink ersetzt nur den **Vergleich** beim ersten Verbinden: gleich, dann ist der Haken vorgesetzt und der Klick „Zertifikat vertrauen“ bleibt; ungleich, dann `certificateMismatch` ohne Pin und ohne Knopf; bei CA-Zertifikat oder vorhandenem Pin geht der lokale Pin vor. |
+
+**Restrisiken (H6):**
+
+- **Admin-Kompromittierung:** Wer ein Admin-Gerät (oder dessen Sitzung samt Geräteschlüssel) übernimmt, kann Zugänge sperren und entfernen und Einladungslinks erzeugen oder widerrufen. Das ist ein Verfügbarkeitsrisiko (entfernte Serverdaten sind weg, siehe Backup), kein Zugriff auf Inhalte: Die Vault-Versionen bleiben unter Sync-Schlüsseln, die der Server und die Admin-Rolle nicht kennen. Ein Admin sieht Benutzernamen, Geräteanzahl, Belegung und Zeiten, keine Gerätenamen oder Inhalte. Wer root auf dem Host ist, kann wie bisher alles auf dem Server verändern oder löschen.
+- **Link-Leck:** Wer einen gültigen Einladungslink besitzt, kann bis zu Ablauf, Höchstzahl oder Widerruf Zugänge anlegen. Das belegt Plätze (100 Benutzer, je Benutzer 100 Objekte, 32 MiB, 16 Geräte); fremde Daten erreicht er nicht, denn jeder Zugang hat einen getrennten Namespace und eigene Geräte. Gegenmittel: kurze Laufzeit, Höchstzahl, Widerruf, Beitritte in der Team-Ansicht prüfen, fremde Zugänge entfernen. Ein geleakter Einrichtungscode ist bis zur ersten Nutzung gleichwertig und wird durch `setup-code` ersetzt.
+- **E6, keine Origin-Bindung der Geheimnisse:** Einrichtungscode und Team-Geheimnis sind (anders als Anmeldecodes) nicht an die Origin gebunden. Ein Relay an einen anderen Server setzt voraus, dass ein Angreifer den Link manipuliert oder die URL fälscht. Das entspricht einem Link-Leck.
+- **SEC-08, Geheimnisse in URLs (K16):** Der Team-Link ist ein Teilformat (`shellherd://join?server=…&code=…`), keine HTTP-URL. Das Geheimnis geht nur im JSON-Body von `POST /v1/users` an den Server, nie in einen Request-Pfad, eine Query, ein Server-Log oder `argv`. Der Main-Prozess loggt weder Link noch Geheimnisse und hält den Token nur im RAM (nach Gebrauch genullt). Für eine spätere Stufe festgehalten: Ein Deep-Link über `argv` verletzt SEC-08 (Prozessliste) und braucht einen eigenen Weg, etwa die Zwischenablage oder ein einmaliges `second-instance`-Token ohne Geheimnis.
+- **Sperre je Name:** Wer einen Benutzernamen kennt, kann dessen Passwortanmeldung für neue Geräte mit 10 Fehlversuchen je 10 Minuten blockieren (bekannte wie unbekannte Namen gleich). Bereits eingeschriebene Geräte sind nicht betroffen (Anmeldung mit Geräteschlüssel). Gleiches gilt global für 60 Fehlversuche.
+- **Schwache Passwörter:** Der App-Vorschlag ist zufällig, ein eigenes Passwort braucht 20 Zeichen. Konten aus der Zeit vor H3.1 können kürzere Passwörter haben (Startwarnung, `rotate-password <benutzer>`).
+- **Gemeinsamer Host:** Alle Benutzer teilen Prozess, Datenträger und Server-Quoten; ein Fehler im Server träfe alle. Das ist ein gemeinsamer Betrieb für ein Firmennetz, kein Mandantenbetrieb mit Isolation gegen einen kompromittierten Server-Prozess.
+- **Kompression am Proxy:** Antworten mit `Content-Encoding` lehnt die App ab (`encoded`); nginx braucht `gzip off;` (siehe `server/nginx.example.conf`).
+- **Review:** Wie bisher kein unabhängiger Sicherheitsreview. Der Sync bleibt Beta.
 
 ## Umfang der ersten Ausbaustufe
 
