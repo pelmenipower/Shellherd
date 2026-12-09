@@ -49,8 +49,9 @@ describe('experimental real Vault three-way adapter', () => {
     const view = materializeVault(result.portable, splitVaultForSync(b).local);
     expect(ssh(view.vault!).authentication).toEqual({ method: 'password', password: 'FIXTURE_LEFT' });
     expect(ssh(view.vault!, 'db').authentication).toEqual({ method: 'password', password: 'FIXTURE_RIGHT' });
-    expect(ssh(view.vault!).disabled).toBe(true);
-    expect(view.needsApproval.sort()).toEqual(['connection-dev-api', 'db']);
+    // A password change does not move the target (R-KS-4): no hold, the local fields stay.
+    expect(ssh(view.vault!).disabled).toBeUndefined();
+    expect(view.needsApproval).toEqual([]);
     expect(result.portable!.document.updatedAt).toBe(b.updatedAt);
   });
 
@@ -170,10 +171,11 @@ describe('device-specific binding projection', () => {
     const renamed = structuredClone(b); ssh(renamed).name = 'Renamed';
     expect(materializeVault(portable(renamed), split.local).needsApproval).toEqual([]);
     const moved = structuredClone(b); const node = (moved.nodes[0] as FolderNode).children.shift()!; (moved.nodes[1] as FolderNode).children.push(node);
-    expect(materializeVault(portable(moved), split.local).needsApproval).toEqual([node.id]);
+    expect(materializeVault(portable(moved), split.local).needsApproval).toEqual([]); // Folder position is not part of the target.
     const changed = structuredClone(b); ssh(changed).host = 'different.internal';
     expect(ssh(materializeVault(portable(changed), split.local).vault!).disabled).toBe(true);
-    expect(ssh(materializeVault(portable(changed), split.local).vault!).login).toBeUndefined();
+    expect(ssh(materializeVault(portable(changed), split.local).vault!).login).toEqual({ commands: ['echo LOCAL_ONLY_START'] }); // Kept, but held until released.
+    expect(materializeVault(portable(changed), split.local).needsApproval).toEqual([ssh(changed).id]);
     expect(materializeVault(portable(b)).vault!.nodes).toBeDefined();
     expect(ssh(materializeVault(portable(b)).vault!).disabled).toBe(true);
   });
@@ -209,12 +211,14 @@ describe('device-specific binding projection', () => {
     expect(materializeVault(split.portable, split.local).vault!.ai).toEqual(v.ai);
     const newDevice = materializeVault(split.portable);
     expect(newDevice.vault!.ai).toBeUndefined(); expect(newDevice.needsApproval).toContain('ai');
+    // K6: a changed shared AI never wipes the device's own settings; approval is still required.
     const changed = structuredClone(v); changed.ai!.providers[0].baseUrl = 'https://changed.example/api';
-    expect(materializeVault(portable(changed), split.local).vault!.ai).toBeUndefined();
+    const held = materializeVault(portable(changed), split.local);
+    expect(held.vault!.ai).toEqual(v.ai); expect(held.needsApproval).toContain('ai');
     expect(materializeVault(split.portable, split.local).vault!.workflows).toEqual(v.workflows);
   });
 
-  it('keeps detached window geometry and executable toolbar settings local and holds them on changed documents', () => {
+  it('keeps window geometry and executable toolbar settings local and restores them on changed documents (R-KS-4)', () => {
     const v = fixture(); v.toolbar = { mode: 'execute', items: [] };
     v.workspaces[0].windows = [{ bounds: { x: -777, y: 0, width: 900, height: 600 }, layout: structuredClone(v.workspaces[0].layout) }];
     const split = splitVaultForSync(v);
@@ -224,9 +228,100 @@ describe('device-specific binding projection', () => {
     expect(original.vault!.toolbar).toEqual(v.toolbar); expect(original.vault!.workspaces[0].windows).toEqual(v.workspaces[0].windows);
     const changed = structuredClone(v); ssh(changed).name = 'New display';
     const projected = materializeVault(portable(changed), split.local);
-    expect(projected.localActionsHeld).toBe(true);
-    expect(projected.vault!.toolbar).toBeUndefined(); expect(projected.vault!.workspaces[0].windows).toBeUndefined();
+    expect(projected.vault!.toolbar).toEqual(v.toolbar); expect(projected.vault!.workspaces[0].windows).toEqual(v.workspaces[0].windows);
+    expect(projected.needsApproval).toEqual([]);
     const invalid = fixture(); if (invalid.workspaces[0].layout.type === 'pane') invalid.workspaces[0].layout.fileBrowsers = [6];
     expect(() => portable(invalid)).toThrow('index reference');
+  });
+});
+
+const ITEM = { kind: 'command' as const, description: '', enabled: true, showText: true, confirm: false, icon: 'play' as const, color: '#112233', text: '', trigger: 'click' as const, intervalMs: 1000, timeoutMs: 5000, mappings: [], unknown: { icon: 'warning' as const, color: '#112233', text: '' } };
+/** Toolbar, start commands, forwards, auto upload and a window: everything a device keeps for itself. */
+function rich(): Vault {
+  const v = fixture();
+  v.toolbar = { mode: 'execute', items: [
+    { ...ITEM, id: '550e8400-e29b-41d4-a716-446655440010', name: 'Scoped', command: 'uptime', connectionId: 'db' },
+    { ...ITEM, id: '550e8400-e29b-41d4-a716-446655440011', name: 'Global', command: 'date' },
+  ] };
+  const api = ssh(v);
+  api.login = { commands: ['echo LOCAL_BOOT'] };
+  api.forwards = [{ id: '550e8400-e29b-41d4-a716-446655440000', kind: 'dynamic', localPort: 1080, auto: true }];
+  api.autoUpload = [{ id: '550e8400-e29b-41d4-a716-446655440001', localPath: '/home/local/project', remotePath: '/deploy', excludes: [], enabled: true }];
+  v.workspaces[0].windows = [{ bounds: { x: 1, y: 2, width: 900, height: 600 }, layout: { type: 'pane', connectionIds: ['connection-dev-api', 'db'], activeConnectionId: 'db' } }];
+  return v;
+}
+
+describe('local parts survive a sync (R-KS-4, regression: toolbar and start commands vanished after the first sync)', () => {
+  it('(a) toolbar + start commands + window -> first sync -> everything is there, deeply equal, no disabled flag added (K4)', () => {
+    const v = rich(); const split = splitVaultForSync(v);
+    const result = materializeVault(split.portable, split.local);
+    expect(result.vault).toEqual(v);
+    expect(result.needsApproval).toEqual([]); expect(result.droppedToolbarItems).toBe(0);
+    expect(Object.hasOwn(ssh(result.vault!), 'disabled')).toBe(false);
+  });
+  it('(b) a foreign rename keeps toolbar, windows and every node field, without approval', () => {
+    const v = rich(); const split = splitVaultForSync(v);
+    const remote = structuredClone(v); ssh(remote).name = 'Renamed elsewhere';
+    const result = materializeVault(portable(remote), split.local);
+    expect(result.needsApproval).toEqual([]);
+    const expected = structuredClone(v); ssh(expected).name = 'Renamed elsewhere';
+    expect(result.vault).toEqual(expected);
+  });
+  it('(c) moving a node to another folder changes nothing local', () => {
+    const v = rich(); const split = splitVaultForSync(v);
+    const remote = structuredClone(v); const node = (remote.nodes[0] as FolderNode).children.shift()!; (remote.nodes[1] as FolderNode).children.push(node);
+    const result = materializeVault(portable(remote), split.local);
+    expect(result.needsApproval).toEqual([]);
+    expect(ssh(result.vault!)).toMatchObject({ login: ssh(v).login, forwards: ssh(v).forwards, autoUpload: ssh(v).autoUpload });
+    expect(result.vault!.toolbar).toEqual(v.toolbar); expect(result.vault!.workspaces[0].windows).toEqual(v.workspaces[0].windows);
+  });
+  it('(d) a changed host keeps all fields but disables the node and asks for approval', () => {
+    const v = rich(); const split = splitVaultForSync(v);
+    const remote = structuredClone(v); ssh(remote).host = 'evil.example';
+    const result = materializeVault(portable(remote), split.local);
+    const node = ssh(result.vault!);
+    expect(node).toMatchObject({ disabled: true, host: 'evil.example', login: ssh(v).login, forwards: ssh(v).forwards, autoUpload: ssh(v).autoUpload });
+    expect(result.needsApproval).toEqual([node.id]);
+    expect(result.vault!.toolbar).toEqual(v.toolbar);
+  });
+  it('(e) a deleted connection drops only its toolbar entry and counts it; the global entry stays', () => {
+    const v = rich(); const split = splitVaultForSync(v);
+    const remote = structuredClone(v); remote.toolbar = undefined; remote.workspaces[0].windows = undefined;
+    (remote.nodes[0] as FolderNode).children = (remote.nodes[0] as FolderNode).children.filter(n => n.id !== 'db');
+    const result = materializeVault(portable(remote), split.local);
+    expect(result.droppedToolbarItems).toBe(1);
+    expect(result.vault!.toolbar!.items.map(i => i.name)).toEqual(['Global']);
+    expect(result.vault!.toolbar!.mode).toBe('execute');
+  });
+  it('(f) a window naming a remotely deleted connection is pruned instead of failing every later sync (B3)', () => {
+    const v = rich(); const split = splitVaultForSync(v);
+    const remote = structuredClone(v); remote.toolbar = undefined; remote.workspaces[0].windows = undefined; // The server never carries local parts.
+    (remote.nodes[0] as FolderNode).children = (remote.nodes[0] as FolderNode).children.filter(n => n.id !== 'db');
+    const result = materializeVault(portable(remote), split.local);
+    const [window] = result.vault!.workspaces[0].windows!;
+    expect(window.bounds).toEqual({ x: 1, y: 2, width: 900, height: 600 });
+    expect(window.layout).toMatchObject({ type: 'pane', connectionIds: ['connection-dev-api'] });
+    expect(JSON.stringify(window)).not.toContain('"db"');
+  });
+  it('(g) a changed shared AI keeps the device AI settings and still needs approval (K6)', () => {
+    const v = fixture();
+    v.ai = { providers: [{ id: 'p', name: 'p', kind: 'openai', model: 'm', apiKey: 'OWN_KEY', baseUrl: 'https://own.example/api' }], defaultProviderId: 'p' };
+    const split = splitVaultForSync(v);
+    const remote = structuredClone(v); remote.ai!.providers[0].baseUrl = 'https://other.example/api';
+    const result = materializeVault(portable(remote), split.local);
+    expect(result.vault!.ai).toEqual(v.ai); expect(result.needsApproval).toEqual(['ai']);
+  });
+  it('(h) a changed target keeps the private key path and passphrase of this device', () => {
+    const v = fixture(); ssh(v).authentication = { method: 'privateKey', keyPath: '/home/me/id_ed25519', passphrase: 'LOCAL_PHRASE' };
+    const split = splitVaultForSync(v);
+    const remote = structuredClone(v); ssh(remote).host = 'moved.internal';
+    const result = materializeVault(portable(remote), split.local);
+    expect(ssh(result.vault!)).toMatchObject({ disabled: true, host: 'moved.internal', authentication: { method: 'privateKey', keyPath: '/home/me/id_ed25519', passphrase: 'LOCAL_PHRASE' } });
+    expect(result.needsBindings).toEqual([]);
+  });
+  it('keeps an explicit local disabled flag when the target is unchanged', () => {
+    const v = fixture(); ssh(v).disabled = true;
+    const result = materializeVault(portable(v), splitVaultForSync(v).local);
+    expect(ssh(result.vault!).disabled).toBe(true); expect(result.needsApproval).toEqual([]);
   });
 });

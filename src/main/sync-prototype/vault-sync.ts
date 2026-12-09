@@ -15,6 +15,8 @@ import { normalizeRecoveryCode } from '../../shared/recovery-code';
 import { VAULT_PASSWORD_MIN_LENGTH } from '../../shared/vault-password';
 import type { EncryptedVaultFile } from '../../shared/vault/file-format';
 import type { Vault } from '../../shared/vault/types';
+import { connectionDelta } from '../../shared/vault/connection-delta';
+import type { ConnectionDelta } from '../../shared/vault/connection-delta';
 export interface VaultRemote { list(): Promise<string[]>; get(id: string): Promise<string>; put(wire: string): Promise<string>; /** true = removed, false = already absent (404). */ remove?(id: string): Promise<boolean> }
 export interface VaultSyncResult {
   status: 'synced' | 'conflict' | 'bindings';
@@ -36,11 +38,17 @@ export interface VaultSyncResult {
   /** Versions held back because a revoked device wrote them after its revocation or the signature is invalid. */
   quarantined?: number;
   snapshot?: VaultSessionSnapshot;
-  /** Automatic run stopped before applying remote changes to the local vault. */
-  incoming?: true;
 }
+/** What a commit changed for the open vault; reported to the listener right after the file was written (B4). */
+export interface SyncCommitInfo { applied: ConnectionDelta; droppedToolbarItems: number }
 /** At most one of the two codes. */
-export interface SyncOptions { keepLocalRevision?: string; recoveryCode?: string; inviteCode?: string; /** Automatic run: never bootstraps, never replaces a keybox, never commits the local vault (R-SB-11). */ automatic?: boolean }
+export interface SyncOptions {
+  keepLocalRevision?: string; recoveryCode?: string; inviteCode?: string;
+  /** Automatic run: never bootstraps, never replaces a keybox, never takes a code; it applies incoming changes like a manual run (R-KS-3). */
+  automatic?: boolean;
+  /** Called right after the commit, before any further check; a throwing listener does not change the run. */
+  onCommitted?: (snapshot: VaultSessionSnapshot, info: SyncCommitInfo) => void;
+}
 interface Author { device: string; at: number; signature: string }
 interface Version { kind: 'shellherd-sync-version-v2'; parents: string[]; portable: PortableVault; compacts?: string[]; author?: Author; /** Hash of the portable as stored (for the author signature). */ digest?: string }
 export const SYNC_RETAIN = 16; export const SYNC_COMPACT_AT = 32; export const SYNC_COMPACTS_MAX = 256;
@@ -434,11 +442,12 @@ export async function synchronizeVault(sessions: VaultSessionManager, remote: Va
     if (!materialized.vault) { await settle(); return outcome('bindings', graph, materialized.needsBindings.length); }
     const next = materialized.vault; const projection = splitVaultForSync(next).portable;
     let snapshot = recoveredSnapshot;
-    // Automatic runs never write the local file (B1/R-SB-11): stop as a crash before the commit would; the next manual run applies it.
-    if (automatic && !samePortable(next, lease.snapshot.vault)) return { ...outcome('synced', graph, 0, false, materialized.needsApproval.length), incoming: true };
     if (!samePortable(next, lease.snapshot.vault)) {
       state.pending = { before: documentHash(lease.snapshot.vault), after: documentHash(next), localHeads: targetHeads, working: target, projection };
-      await persist(); check(); snapshot = await lease.commit(next, check); check();
+      await persist(); check(); const applied = connectionDelta(lease.snapshot.vault, next);
+      snapshot = await lease.commit(next, check);
+      try { options.onCommitted?.(snapshot, { applied, droppedToolbarItems: materialized.droppedToolbarItems }); } catch { /* A failing listener must not change the run. */ }
+      check();
     }
     state.localHeads = targetHeads; state.working = target; state.projection = snapshot ? splitVaultForSync(snapshot.vault).portable : local.portable; delete state.pending;
     await persist();

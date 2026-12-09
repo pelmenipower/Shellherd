@@ -2,7 +2,9 @@
 import { createHash } from 'node:crypto';
 import { VaultSchema } from '../../shared/vault/schema';
 import { validateVaultConsistency } from '../../shared/vault/consistency';
-import type { Vault, WorkspaceLayout } from '../../shared/vault/types';
+import { connectionTarget } from '../../shared/vault/connection-delta';
+import { removeConnectionsFromLayout } from '../../shared/vault/mutations';
+import type { ConnectionNode, Vault, Workspace, WorkspaceLayout } from '../../shared/vault/types';
 
 type Json = null | boolean | number | string | Json[] | ObjectValue;
 interface ObjectValue { [key: string]: Json }
@@ -143,7 +145,8 @@ function checkedVault(input: unknown): ObjectValue {
 function core(data: ObjectValue): ObjectValue {
   return Object.fromEntries(Object.entries(data).filter(([key]) => !metadata.has(key))) as ObjectValue;
 }
-function nodeGuard(node: FlatNode): string { return guard([node.parent, core(node.data)]); }
+/** Guard over the fields that decide where a connection goes (K12); folder position and display data do not count. */
+function targetGuard(node: FlatNode): string { return guard(connectionTarget(node.data as unknown as ConnectionNode)); }
 
 function splitDocument(source: ObjectValue): { portable: PortableVault; local: DeviceBindings } {
   const document = copy(source);
@@ -182,9 +185,9 @@ function splitDocument(source: ObjectValue): { portable: PortableVault; local: D
   }
   if (document.toolbar !== undefined) { local.toolbar = { guard: '', fields: { toolbar: document.toolbar } }; delete document.toolbar; }
   if (document.workflows !== undefined) { local.retiredData = { guard: '', fields: { workflows: document.workflows } }; delete document.workflows; }
-  if (document.ai !== undefined) local.ai = { guard: guard(document.ai), fields: {} };
+  if (document.ai !== undefined) local.ai = { guard: guard(document.ai), fields: { ai: document.ai } };
   const flat = flatten(document);
-  for (const [id, node] of flat.nodes) if (node.data.type === 'connection') local.nodes[id].guard = nodeGuard(node);
+  for (const [id, node] of flat.nodes) if (node.data.type === 'connection') local.nodes[id].guard = targetGuard(node);
   const documentGuard = guard(document);
   for (const binding of Object.values(local.workspaceWindows)) binding.guard = documentGuard;
   if (local.toolbar) local.toolbar.guard = documentGuard;
@@ -215,25 +218,50 @@ export function validatePortableVault(input: unknown): PortableVault {
   return { format: 'shellherd-sync-vault', version: 1, document: copy(document) };
 }
 
-export function materializeVault(input: unknown, local?: DeviceBindings): { vault: Vault | null; needsBindings: string[]; needsApproval: string[]; localActionsHeld: boolean } {
+function layoutIds(layout: WorkspaceLayout, into: Set<string>): Set<string> {
+  if (layout.type === 'split') { layoutIds(layout.first, into); layoutIds(layout.second, into); }
+  else layout.connectionIds.forEach(id => into.add(id));
+  return into;
+}
+/** Window layouts come from this device and may name connections another device deleted (B3). */
+function pruneWindows(windows: NonNullable<Workspace['windows']>, known: Set<string>): NonNullable<Workspace['windows']> {
+  const gone = (layout: WorkspaceLayout) => new Set([...layoutIds(layout, new Set<string>())].filter(id => !known.has(id)));
+  return windows.map(window => ({
+    ...window,
+    layout: removeConnectionsFromLayout(window.layout, gone(window.layout)),
+    ...(window.views ? { views: window.views.map(view => ({ ...view, layout: removeConnectionsFromLayout(view.layout, gone(view.layout)) })) } : {}),
+  }));
+}
+
+/**
+ * Local parts (toolbar, windows, node fields, AI) are always restored (R-KS-4); only a changed target disables the node until released.
+ * `droppedToolbarItems` counts toolbar entries of connections that no longer exist.
+ */
+export function materializeVault(input: unknown, local?: DeviceBindings): { vault: Vault | null; needsBindings: string[]; needsApproval: string[]; droppedToolbarItems: number } {
   const { document } = validatePortableVault(input); const flat = flatten(document);
   requireValue(local === undefined || (local.version === 1 && local.vaultId === document.id), 'Local binding vault mismatch');
   const needsBindings: string[] = []; const needsApproval: string[] = [];
-  const restored = copy(document); const documentGuard = guard(document);
+  const restored = copy(document); const connectionIds = new Set<string>();
   if (local) {
     const policy = object(json(local.sessionPolicy));
     for (const key of ['autoLockMinutes', 'confirmBeforeClosingSession', 'timeouts']) if (policy[key] !== undefined) object(restored.settings)[key] = policy[key];
   }
-  if (document.ai !== undefined && local?.ai?.guard !== guard(document.ai)) { delete restored.ai; needsApproval.push('ai'); }
-  let localActionsHeld = false;
+  if (document.ai !== undefined && local?.ai?.guard !== guard(document.ai)) {
+    // Keep the device's own AI settings when the shared ones changed; approval is still needed (K6).
+    const own = local?.ai?.fields.ai;
+    if (own !== undefined) restored.ai = copy(own); else delete restored.ai;
+    needsApproval.push('ai');
+  }
   function hydrate(items: Json[]) {
     for (const value of items) {
       const node = object(value); const id = text(node.id);
       if (node.type === 'folder') { hydrate(list(node.children)); continue; }
-      const binding = local?.nodes[id]; const trusted = binding?.guard === nodeGuard(flat.nodes.get(id)!);
-      const fields = trusted ? object(json(binding.fields)) : {};
-      node.disabled = trusted ? fields.disabled ?? false : true;
-      if (!trusted) needsApproval.push(id);
+      connectionIds.add(id);
+      const binding = local?.nodes[id]; const trusted = binding?.guard === targetGuard(flat.nodes.get(id)!);
+      const fields = binding ? object(json(binding.fields)) : {};
+      if (!trusted) { node.disabled = true; needsApproval.push(id); }
+      else if (fields.disabled === undefined) delete node.disabled;
+      else node.disabled = fields.disabled;
       for (const key of ['workingDirectory', 'autoUpload', 'login', 'forwards', 'containers']) if (fields[key] !== undefined) node[key] = fields[key];
       if ((node.protocol === 'ssh' || node.protocol === 'sftp') && object(node.authentication).method === 'privateKey') {
         if (typeof fields.keyPath !== 'string' || !fields.keyPath) needsBindings.push(id);
@@ -247,17 +275,20 @@ export function materializeVault(input: unknown, local?: DeviceBindings): { vaul
     }
   }
   hydrate(list(restored.nodes));
+  let droppedToolbarItems = 0;
   for (const value of list(restored.workspaces)) {
     const workspace = object(value); const binding = local?.workspaceWindows[text(workspace.id)];
-    if (binding?.guard === documentGuard) workspace.windows = copy(binding.fields.windows);
-    else if (binding) localActionsHeld = true;
+    if (binding) workspace.windows = pruneWindows(copy(binding.fields.windows) as unknown as NonNullable<Workspace['windows']>, connectionIds) as unknown as Json;
   }
-  if (local?.toolbar?.guard === documentGuard) restored.toolbar = copy(local.toolbar.fields.toolbar);
-  else if (local?.toolbar) localActionsHeld = true;
+  if (local?.toolbar) {
+    const toolbar = object(copy(local.toolbar.fields.toolbar)); const items = list(toolbar.items);
+    const kept = items.filter(item => { const target = object(item).connectionId; return target === undefined || connectionIds.has(text(target)); });
+    droppedToolbarItems = items.length - kept.length; toolbar.items = kept; restored.toolbar = toolbar;
+  }
   if (local?.retiredData) restored.workflows = copy(local.retiredData.fields.workflows);
-  if (needsBindings.length) return { vault: null, needsBindings, needsApproval, localActionsHeld };
+  if (needsBindings.length) return { vault: null, needsBindings, needsApproval, droppedToolbarItems };
   const checked = checkedVault(restored);
-  return { vault: VaultSchema.parse(checked), needsBindings, needsApproval, localActionsHeld };
+  return { vault: VaultSchema.parse(checked), needsBindings, needsApproval, droppedToolbarItems };
 }
 
 export function mergePortableVaults(baseInput: unknown, leftInput: unknown, rightInput: unknown): VaultMergeResult {
