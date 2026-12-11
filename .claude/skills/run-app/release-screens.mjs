@@ -47,7 +47,7 @@ try {
   const updateNodes = nodes => nodes.map(node => node.type === 'folder' ? { ...node, children: updateNodes(node.children) } : ['web-01', 'ops-01'].includes(node.name) ? { ...node, port: sshd.port } : node);
   vault.nodes = updateNodes(vault.nodes); vault.toolbar = toolbar;
   vault.settings.autoLockMinutes = 0; vault.settings.confirmBeforeClosingSession = false;
-  await evaluate(`await window.desktopApi.saveCurrentVault({vault:${JSON.stringify(vault)}})`);
+  await evaluate(`await window.desktopApi.saveCurrentVault({vault:${JSON.stringify(vault)},baseRevision:${result.revision}})`);
   await click('button:text-is("Vault sperren")');
   await wait('document.querySelector("dialog.lock-screen[open]")');
   await call('fill', 'dialog.lock-screen input[type=password]\nsynthetic-vault-demo');
@@ -80,7 +80,9 @@ try {
   await key('Escape');
 } finally {
   try {
-    if (original) await evaluate(`await window.desktopApi.saveCurrentVault({vault:${JSON.stringify(original)}})`);
+    // Saves must build on the current state (revision and updatedAt); the lock screen reopened the session meanwhile.
+    if (original) await evaluate(`const current = await window.desktopApi.unlockVault({filePath:${JSON.stringify(path.join(work, 'profile/demo.term'))},password:'synthetic-vault-demo'});
+      await window.desktopApi.saveCurrentVault({vault:{...${JSON.stringify(original)},updatedAt:current.vault.updatedAt},baseRevision:current.revision})`);
   } finally {
     await sshd.close();
   }
