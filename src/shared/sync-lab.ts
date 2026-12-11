@@ -27,7 +27,7 @@ export interface SyncLabState {
   rotationAdvised?: true;
   newDevices?: { id: string; name: string; enrolledVia: 'password' | 'invite'; invitedBy?: string; ownInvite?: true }[];
   revived?: { id: string; name: string }[];
-  sync?: { status: 'synced' | 'conflict' | 'bindings'; versions: number; conflicts: number; canKeepLocal: boolean; conflictRevision?: string; approvals: number; skipped?: number; compacted?: number; removedForeign?: number; unknownAuthors?: number; quarantined?: number; incoming?: true };
+  sync?: { status: 'synced' | 'conflict' | 'bindings'; versions: number; conflicts: number; canKeepLocal: boolean; conflictRevision?: string; approvals: number; skipped?: number; compacted?: number; removedForeign?: number; unknownAuthors?: number; quarantined?: number };
 }
 /** Uppercase hex with colons (Node X509Certificate.fingerprint256), 95 chars. */
 export const FINGERPRINT_RE = /^[0-9A-F]{2}(:[0-9A-F]{2}){31}$/;
@@ -38,5 +38,5 @@ export type SyncLabErrorCode = 'unavailable' | 'invalid' | 'stale' | 'connection
   | 'invite' | 'enrollmentLocked' | 'syncRotated' | 'syncRotateBlocked' | 'syncRotateRaced' | 'syncRoster' | 'syncInviteKey'
   | 'certificate' | 'certificateChanged' | 'syncInteractive';
 /** recoveryCode and inviteCode exist only in a reply, never in SyncLabState. */
-export type SyncLabReply = { ok: true; state: SyncLabState; vaultChanged?: { filePath: string; vault: Vault }; recoveryCode?: string; inviteCode?: string }
+export type SyncLabReply = { ok: true; state: SyncLabState; vaultChanged?: { filePath: string; vault: Vault; revision: number }; recoveryCode?: string; inviteCode?: string }
   | { ok: false; code: SyncLabErrorCode; state?: SyncLabState; certificate?: SyncLabCertificate };

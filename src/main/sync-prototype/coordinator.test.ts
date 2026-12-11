@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { SyncLabReply, SyncLabState } from '../../shared/sync-lab';
-import type { SyncStatus } from '../../shared/sync-status';
+import type { SyncIntervalMinutes, SyncStatus } from '../../shared/sync-status';
 import type { AppSettings, SyncVaultLink } from '../app-settings';
 import { OWNER_MAIN, SAVE_DEBOUNCE_MS, SyncCoordinator } from './coordinator';
 import type { SyncCoordinatorHost } from './coordinator';
@@ -18,7 +18,8 @@ const synced = (extra: Partial<NonNullable<SyncLabState['sync']>> = {}, state: P
 
 interface Timer { fn: () => void; ms: number; id: number }
 
-function setup(options: { beta?: boolean; available?: boolean; links?: SyncVaultLink[]; vault?: { filePath: string; vaultId: string } | undefined } = {}) {
+/** `interval` defaults to 0 (no poll) so run tests count only debounce timers; 'default' leaves the setting unset. */
+function setup(options: { interval?: SyncIntervalMinutes | 'default'; beta?: boolean; available?: boolean; links?: SyncVaultLink[]; vault?: { filePath: string; vaultId: string } | undefined } = {}) {
   const calls: { op: string; owner: number; raw?: unknown; internal?: unknown }[] = [];
   const replies = { connect: ok({ enrolled }), openSession: ok({ enrolled }), performSync: synced() } as Record<'connect' | 'openSession' | 'performSync', SyncLabReply>;
   const gates: { performSync?: Promise<void> } = {};
@@ -34,7 +35,8 @@ function setup(options: { beta?: boolean; available?: boolean; links?: SyncVault
     request: vi.fn((owner: number, raw: unknown): SyncLabReply => { calls.push({ op: 'request', owner, raw }); return ok(); }),
     closeOwner: vi.fn((owner: number) => { calls.push({ op: 'closeOwner', owner }); }),
   };
-  const store: Pick<AppSettings, 'beta' | 'vaultSync'> = {
+  const store: Pick<AppSettings, 'beta' | 'vaultSync' | 'sync'> = {
+    ...(options.interval === 'default' ? {} : { sync: { intervalMinutes: options.interval ?? 0 } }),
     ...(options.beta === false ? {} : { beta: { serverSync: true } }),
     vaultSync: options.links ?? [LINK],
   };
@@ -42,7 +44,7 @@ function setup(options: { beta?: boolean; available?: boolean; links?: SyncVault
   let writeOk = true;
   const settings = {
     read: () => store,
-    write: (patch: Partial<Pick<AppSettings, 'beta' | 'vaultSync'>>) => { if (!writeOk) return false; writes.push(patch); Object.assign(store, patch); return true; },
+    write: (patch: Partial<Pick<AppSettings, 'beta' | 'vaultSync' | 'sync'>>) => { if (!writeOk) return false; writes.push(patch); Object.assign(store, patch); return true; },
   };
   const state = { vault: 'vault' in options ? options.vault : { filePath: FILE, vaultId: 'v1' }, available: options.available ?? true, time: 1000 };
   const timers: Timer[] = [];
@@ -63,10 +65,10 @@ const last = (sent: SyncStatus[]): SyncStatus => sent[sent.length - 1]!;
 
 describe('SyncCoordinator status', () => {
   it('reports beta off / locked / local / linked', () => {
-    expect(setup({ beta: false }).coordinator.status()).toEqual({ beta: false, available: true });
-    expect(setup({ vault: undefined }).coordinator.status()).toEqual({ beta: true, available: true });
-    expect(setup({ links: [] }).coordinator.status()).toEqual({ beta: true, available: true, vault: { mode: 'local' } });
-    expect(setup().coordinator.status()).toEqual({ beta: true, available: true, vault: { mode: 'server', serverUrl: URL_, phase: 'idle' } });
+    expect(setup({ beta: false, interval: 'default' }).coordinator.status()).toEqual({ beta: false, available: true, intervalMinutes: 5 });
+    expect(setup({ vault: undefined, interval: 'default' }).coordinator.status()).toEqual({ beta: true, available: true, intervalMinutes: 5 });
+    expect(setup({ links: [], interval: 'default' }).coordinator.status()).toEqual({ beta: true, available: true, intervalMinutes: 5, vault: { mode: 'local' } });
+    expect(setup({ interval: 15 }).coordinator.status()).toEqual({ beta: true, available: true, intervalMinutes: 15, vault: { mode: 'server', serverUrl: URL_, phase: 'idle' } });
   });
 
   it('is local when the vault id differs (K6)', () => {
@@ -125,7 +127,9 @@ describe('SyncCoordinator run', () => {
     expect(t.host.connect).not.toHaveBeenCalled();
   });
 
-  it('save runs once after 20 s, debounced', async () => {
+  it('debounces uploads by 5 s', () => { expect(SAVE_DEBOUNCE_MS).toBe(5000); });
+
+  it('save runs once after 5 s, debounced', async () => {
     const t = setup();
     t.coordinator.saved();
     expect(t.timers).toHaveLength(1);
@@ -168,7 +172,7 @@ describe('SyncCoordinator run', () => {
     expect(t.coordinator.status().vault).toMatchObject({ phase: 'idle' });
   });
 
-  it('syncChanged is retried once after 20 s, a second one ends idle', async () => {
+  it('syncChanged is retried once after the debounce, a second one ends idle', async () => {
     const t = setup();
     t.replies.performSync = fail('syncChanged');
     t.coordinator.unlocked();
@@ -233,7 +237,6 @@ describe('SyncCoordinator mapping (4.6)', () => {
   it('sync results', async () => {
     expect(phase(await runWith(t => { t.replies.performSync = synced({ status: 'conflict' }); }))).toEqual({ phase: 'conflict', reason: undefined });
     expect(phase(await runWith(t => { t.replies.performSync = synced({ status: 'bindings' }); }))).toEqual({ phase: 'attention', reason: 'syncBindings' });
-    expect(phase(await runWith(t => { t.replies.performSync = synced({ incoming: true }); }))).toEqual({ phase: 'incoming', reason: undefined });
     expect(phase(await runWith(() => undefined))).toEqual({ phase: 'synced', reason: undefined });
   });
 
@@ -333,7 +336,7 @@ describe('SyncCoordinator lifecycle', () => {
     release();
     await flush();
     expect(t.sent.slice(before).every(s => s.vault === undefined)).toBe(true);
-    expect(t.coordinator.status()).toEqual({ beta: true, available: true });
+    expect(t.coordinator.status()).toEqual({ beta: true, available: true, intervalMinutes: 0 });
   });
 
   it('a run cancelled by lock does not queue a follow-up', async () => {
@@ -376,13 +379,13 @@ describe('SyncCoordinator settings', () => {
     await flush();
     t.coordinator.saved();
     const status = t.coordinator.setBeta(false);
-    expect(status).toEqual({ beta: false, available: true });
+    expect(status).toEqual({ beta: false, available: true, intervalMinutes: 0 });
     expect(t.timers).toHaveLength(0);
     expect(t.host.closeOwner).toHaveBeenCalledWith(OWNER_MAIN);
-    expect(last(t.sent)).toEqual({ beta: false, available: true });
+    expect(last(t.sent)).toEqual({ beta: false, available: true, intervalMinutes: 0 });
     release();
     await flush();
-    expect(last(t.sent)).toEqual({ beta: false, available: true });
+    expect(last(t.sent)).toEqual({ beta: false, available: true, intervalMinutes: 0 });
     expect(t.store.vaultSync).toEqual([LINK]);
   });
 
@@ -433,5 +436,136 @@ describe('SyncCoordinator settings', () => {
     t.failWrites();
     expect(() => t.coordinator.unlink()).toThrowError(expect.objectContaining({ code: 'core.settingsWriteFailed' }));
     expect(t.coordinator.status().vault).toMatchObject({ mode: 'server' });
+  });
+});
+
+describe('SyncCoordinator poll (R-V-9, K2, R-V-8)', () => {
+  const MIN = 60_000;
+  type T = ReturnType<typeof setup>;
+  const polls = (t: T) => t.timers.filter(x => x.ms !== SAVE_DEBOUNCE_MS);
+
+  it('plans a pull after a finished run, interval * 60 s', async () => {
+    const a = setup({ interval: 5 });
+    a.coordinator.unlocked();
+    await flush();
+    expect(polls(a).map(x => x.ms)).toEqual([5 * MIN]);
+    const b = setup({ interval: 1 });
+    b.replies.connect = fail('connection');
+    b.coordinator.unlocked();
+    await flush();
+    expect(b.coordinator.status().vault).toMatchObject({ phase: 'offline' });
+    expect(polls(b).map(x => x.ms)).toEqual([MIN]);
+  });
+
+  it('plans no pull with interval 0', async () => {
+    const t = setup({ interval: 0 });
+    t.coordinator.unlocked();
+    await flush();
+    expect(t.timers).toHaveLength(0);
+  });
+
+  it('plans no pull while a certificate problem stands, but for other attention reasons', async () => {
+    for (const code of ['certificate', 'certificateChanged'] as const) {
+      const t = setup({ interval: 5 });
+      t.replies.connect = fail(code);
+      t.coordinator.unlocked();
+      await flush();
+      expect(polls(t)).toHaveLength(0);
+    }
+    const t = setup({ interval: 5 });
+    t.replies.connect = fail('authentication');
+    t.coordinator.unlocked();
+    await flush();
+    expect(polls(t)).toHaveLength(1);
+  });
+
+  it('manualSynced replans the pull after a certificate problem was repaired (M-1)', async () => {
+    for (const code of ['certificate', 'certificateChanged'] as const) {
+      const t = setup({ interval: 5 });
+      t.replies.connect = fail(code);
+      t.coordinator.unlocked();
+      await flush();
+      expect(polls(t)).toHaveLength(0);
+      t.coordinator.manualSynced(URL_);
+      expect(polls(t).map(x => x.ms)).toEqual([5 * MIN]);
+    }
+  });
+
+  it('the poll fires a run and plans the next one first (K2)', async () => {
+    const t = setup({ interval: 5 });
+    t.coordinator.unlocked();
+    await flush();
+    polls(t)[0]!.fn();
+    await flush();
+    expect(t.host.connect).toHaveBeenCalledTimes(2);
+    expect(polls(t)).toHaveLength(1);
+  });
+
+  it('a poll that meets the open dialog stays planned (K2)', async () => {
+    const t = setup({ interval: 5 });
+    t.coordinator.unlocked();
+    await flush();
+    (t.host as { active: boolean }).active = true;
+    polls(t)[0]!.fn();
+    await flush();
+    expect(t.host.connect).toHaveBeenCalledTimes(1);
+    expect(polls(t)).toHaveLength(1);
+  });
+
+  it('preempt keeps the poll', async () => {
+    const t = setup({ interval: 5 });
+    t.coordinator.unlocked();
+    await flush();
+    let release!: () => void;
+    t.gates.performSync = new Promise<void>(r => { release = r; });
+    polls(t)[0]!.fn();
+    await flush();
+    const p = t.coordinator.preempt();
+    release();
+    await p;
+    expect(polls(t)).toHaveLength(1);
+  });
+
+  it.each([
+    ['locked', (t: T) => t.coordinator.locked()],
+    ['vaultSwitched', (t: T) => t.coordinator.vaultSwitched()],
+    ['unlink', (t: T) => { t.coordinator.unlink(); }],
+    ['setBeta(false)', (t: T) => { t.coordinator.setBeta(false); }],
+  ])('%s clears the poll', async (_name, act) => {
+    const t = setup({ interval: 5 });
+    t.coordinator.unlocked();
+    await flush();
+    expect(polls(t)).toHaveLength(1);
+    act(t);
+    expect(t.timers).toHaveLength(0);
+  });
+
+  it('setPollInterval writes, replans and sends', async () => {
+    const t = setup({ interval: 5 });
+    t.coordinator.unlocked();
+    await flush();
+    const status = t.coordinator.setPollInterval(15);
+    expect(t.writes).toContainEqual({ sync: { intervalMinutes: 15 } });
+    expect(polls(t).map(x => x.ms)).toEqual([15 * MIN]);
+    expect(status.intervalMinutes).toBe(15);
+    expect(last(t.sent).intervalMinutes).toBe(15);
+    t.coordinator.setPollInterval(0);
+    expect(t.timers).toHaveLength(0);
+  });
+
+  it('setPollInterval throws core.settingsWriteFailed', () => {
+    const t = setup();
+    t.failWrites();
+    expect(() => t.coordinator.setPollInterval(1)).toThrowError(expect.objectContaining({ code: 'core.settingsWriteFailed' }));
+  });
+
+  it('a poll run only synchronizes: no import, keep-local, trust or rotation request (B2)', async () => {
+    const t = setup({ interval: 1 });
+    t.coordinator.unlocked();
+    await flush();
+    polls(t)[0]!.fn();
+    await flush();
+    const kinds = t.calls.map(c => (c.raw as { kind?: string } | undefined)?.kind);
+    expect(kinds.every(k => k === undefined || ['connect', 'openSession', 'synchronize', 'close'].includes(k))).toBe(true);
   });
 });

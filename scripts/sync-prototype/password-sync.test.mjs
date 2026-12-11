@@ -63,7 +63,7 @@ it('syncs real local files through enrolled-device HTTP transport, retries a los
     await importSyncedVault(b, second, await context(second, 'b'), { recoveryCode }, vaultPassword, signal(), async () => join(root, 'b.term'));
     second.close();
     const av = a.getSnapshot().vault; av.nodes[0].children[0].authentication.password = 'OFFLINE_LOCAL_CREDENTIAL';
-    await a.save(av); await b.save({ ...b.getSnapshot().vault, name: 'Independent offline name' });
+    await a.save(av, a.getSnapshot().revision); await b.save({ ...b.getSnapshot().vault, name: 'Independent offline name' }, b.getSnapshot().revision);
     const publishing = await open('a'); await synchronizeVault(a, publishing, await context(publishing, 'a'), signal()); publishing.close(); a.lock();
 
     await server.close(); server = await createSyncServer(config); serverUrl = await server.listen();

@@ -46,6 +46,14 @@ describe('SFTP sessions', () => {
     manager.closeAll();
   });
 
+  it('refuses a disabled connection without creating a client', () => {
+    nodes.off = { ...nodes.files, id: 'off', disabled: true } as ConnectionNode;
+    const { manager, clients } = setup();
+    expect(() => manager.open(1, 'off')).toThrow(expect.objectContaining({ code: 'core.connectionDisabled' }));
+    expect(clients).toHaveLength(0);
+    delete nodes.off;
+  });
+
   it('belongs to one window at a time and follows a tab into another window', () => {
     const { manager, events } = setup();
     const { sessionId } = manager.open(1, 'files');

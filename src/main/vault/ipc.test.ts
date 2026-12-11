@@ -178,7 +178,7 @@ describe('onSaved in the IPC handlers', () => {
     await invoke(IPC_CHANNELS.unlockVault, { filePath, password });
     expect(calls).toEqual(['unlock', 'change']);
     calls.length = 0;
-    await invoke(IPC_CHANNELS.saveCurrentVault, { vault: exampleVault });
+    await invoke(IPC_CHANNELS.saveCurrentVault, { vault: exampleVault, baseRevision: 1 });
     expect(calls).toEqual(['change', 'saved']);
   });
 
@@ -186,7 +186,42 @@ describe('onSaved in the IPC handlers', () => {
     await invoke(IPC_CHANNELS.unlockVault, { filePath, password });
     calls.length = 0;
     mocks.write.mockRejectedValueOnce(Object.assign(new Error('disk'), { code: 'ENOSPC' }));
-    await expect(invoke(IPC_CHANNELS.saveCurrentVault, { vault: exampleVault })).rejects.toBeDefined();
+    await expect(invoke(IPC_CHANNELS.saveCurrentVault, { vault: exampleVault, baseRevision: 1 })).rejects.toBeDefined();
     expect(calls).toEqual([]);
+  });
+});
+
+describe('revision in the IPC handlers', () => {
+  const filePath = process.platform === 'win32' ? 'C:\\revision\\v.term' : '/tmp/revision/v.term';
+  const password = 'synthetic-revision-pw';
+  const onOutdated = vi.fn();
+  let unlocked: UnlockVaultResult;
+  beforeAll(async () => {
+    registerVaultIpcHandlers({ onOutdated });
+    mocks.read.mockResolvedValue(await encryptVault(exampleVault, password, { memoryKiB: 16_384, iterations: 1, parallelism: 1 }));
+    await invoke(IPC_CHANNELS.vaultDropFile, filePath);
+  });
+  beforeEach(async () => {
+    onOutdated.mockClear();
+    unlocked = await invoke(IPC_CHANNELS.unlockVault, { filePath, password }) as UnlockVaultResult;
+  });
+
+  it('returns the revision on unlock and after a save', async () => {
+    expect(unlocked.revision).toBe(1);
+    const saved = await invoke(IPC_CHANNELS.saveCurrentVault, { vault: unlocked.vault, baseRevision: 1 }) as { revision: number };
+    expect(saved.revision).toBe(2);
+    expect(onOutdated).not.toHaveBeenCalled();
+  });
+
+  it('rejects a missing or invalid baseRevision as core.invalidRequest', async () => {
+    for (const baseRevision of [undefined, 0, 1.5, '1', -1]) {
+      await expect(invoke(IPC_CHANNELS.saveCurrentVault, { vault: unlocked.vault, baseRevision })).rejects.toMatchObject({ code: 'core.invalidRequest' });
+    }
+    expect(onOutdated).not.toHaveBeenCalled();
+  });
+
+  it('rejects an outdated base with core.vaultOutdated and calls onOutdated once', async () => {
+    await expect(invoke(IPC_CHANNELS.saveCurrentVault, { vault: unlocked.vault, baseRevision: 7 })).rejects.toMatchObject({ code: 'core.vaultOutdated' });
+    expect(onOutdated).toHaveBeenCalledTimes(1);
   });
 });

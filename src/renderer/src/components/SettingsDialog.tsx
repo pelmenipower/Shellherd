@@ -6,7 +6,8 @@ import { TERMINAL_LIMITS, effectiveTerminalSettings } from '../../../shared/vaul
 import { formatNumber } from '../../../shared/format';
 import { VIEW_KINDS, type ViewKind } from '../../../shared/view-kind';
 import { VIEW_COLORS, effectiveViewColors, type ViewColor } from '../../../shared/vault/view-colors';
-import type { SyncStatus } from '../../../shared/sync-status';
+import { DEFAULT_SYNC_INTERVAL, SYNC_INTERVALS, type SyncIntervalMinutes, type SyncStatus } from '../../../shared/sync-status';
+import { SYNC_SETTINGS_KEYS } from '../sync-keep-keys';
 import { errorText } from '../error-text';
 import { syncBadgeView } from '../sync-badge';
 import { useNativeSurfaceBlock } from '../native-surface';
@@ -34,7 +35,9 @@ export interface SettingsDialogProps {
   onManageAi: () => void;
   onManageHostKeys: () => void;
   /** Vault sync (beta): the shared status, its updates and the entry into the sync dialog (autoSync = connect and sync at once). */
-  sync?: { status: SyncStatus | null; onStatus: (status: SyncStatus) => void; onOpen: (autoSync: boolean) => void };
+  sync?: { status: SyncStatus | null; onStatus: (status: SyncStatus) => void; onOpen: (autoSync: boolean) => void;
+    /** Restores device-local parts from a sync backup; resolves when done (the caller reports the result). */
+    onRestoreLocalParts?: () => Promise<void> };
   onRemoteLab?: () => void;
   onSaveSettings: (settings: VaultSettings) => Promise<boolean>;
 }
@@ -165,6 +168,7 @@ export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus =
     buttons[next]!.focus();
   }
   const [syncFailure, setSyncFailure] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState(false);
   const [confirmUnlink, setConfirmUnlink] = useState(false);
   const syncStatus = sync?.status ?? null;
   const syncView = syncStatus?.vault ? syncBadgeView(syncStatus.vault) : undefined;
@@ -224,6 +228,14 @@ export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus =
             {syncStatus.vault?.mode === 'server' ? <>
               <p className="settings-summary">{t('app:settings.vaultSync.server', { url: syncStatus.vault.serverUrl })}</p>
               {syncView && <p className="settings-hint">{t(syncView.textKey)}</p>}
+              <div className="settings-field">
+              <label htmlFor={`${id}-sync-interval`}>{t(SYNC_SETTINGS_KEYS.intervalLabel)}</label>
+              <select id={`${id}-sync-interval`} value={syncStatus.intervalMinutes ?? DEFAULT_SYNC_INTERVAL} disabled={busy} aria-describedby={`${id}-sync-interval-hint`}
+                onChange={event => { setSyncFailure(null); window.desktopApi.syncSetInterval(Number(event.target.value) as SyncIntervalMinutes).then(sync.onStatus).catch((error: unknown) => setSyncFailure(errorText(error))); }}>
+                {SYNC_INTERVALS.map(minutes => <option key={minutes} value={minutes}>{minutes === 0 ? t(SYNC_SETTINGS_KEYS.intervalOff) : t(SYNC_SETTINGS_KEYS.intervalMinutes, { count: minutes })}</option>)}
+              </select>
+              </div>
+              <p className="settings-hint" id={`${id}-sync-interval-hint`}>{t(SYNC_SETTINGS_KEYS.intervalHint)}</p>
               <div className="settings-vault-sync-actions">
                 <button type="button" className="secondary-button" disabled={busy} onClick={() => sync.onOpen(true)}>{t('app:settings.vaultSync.syncNow')}</button>
                 <button type="button" className="secondary-button" disabled={busy} onClick={() => setConfirmUnlink(true)}>{t('app:settings.vaultSync.unlink')}</button>
@@ -231,6 +243,11 @@ export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus =
             </> : <>
               <p className="settings-summary">{t('app:settings.vaultSync.local')}</p>
               <button type="button" className="secondary-button" disabled={busy} onClick={() => sync.onOpen(false)}>{t('app:settings.vaultSync.link')}</button>
+            </>}
+            {sync.onRestoreLocalParts && <>
+              <button type="button" className="secondary-button" disabled={busy || restoring} aria-describedby={`${id}-restore-hint`}
+                onClick={() => { setRestoring(true); void sync.onRestoreLocalParts?.().finally(() => setRestoring(false)); }}>{t(SYNC_SETTINGS_KEYS.restoreButton)}</button>
+              <p className="settings-hint" id={`${id}-restore-hint`}>{t(SYNC_SETTINGS_KEYS.restoreHint)}</p>
             </>}
             {syncFailure && <p className="field-error" role="alert">{syncFailure}</p>}
           </section>}

@@ -47,13 +47,14 @@ export function SecondaryWindow() {
   const viewControls = useViewControls(terminalLayout, terminals.select, transfer.transferView);
 
   // Effects and listeners read the latest state through refs.
-  const state = useRef({ tabs: terminals.tabs, views: terminalLayout.viewsState, catalog, replaceViews: terminalLayout.replaceViews, restore: terminals.restore });
-  state.current = { tabs: terminals.tabs, views: terminalLayout.viewsState, catalog, replaceViews: terminalLayout.replaceViews, restore: terminals.restore };
+  const state = useRef({ tabs: terminals.tabs, views: terminalLayout.viewsState, catalog, replaceViews: terminalLayout.replaceViews, restore: terminals.restore, markConnections: terminals.markConnections });
+  state.current = { tabs: terminals.tabs, views: terminalLayout.viewsState, catalog, replaceViews: terminalLayout.replaceViews, restore: terminals.restore, markConnections: terminals.markConnections };
 
   // Effects run once: they use the module-level translate so a later language change is not captured stale.
   useEffect(() => {
     let active = true;
     const unsubscribe = window.desktopApi.onConnectionCatalog(setCatalog);
+    const offChanged = window.desktopApi.onConnectionsChanged(info => state.current.markConnections(info.applied));
     const offLocked = window.desktopApi.onVaultLocked(() => {
       if (document.activeElement instanceof HTMLElement) returnFocus.current = document.activeElement;
       setLocked(true);
@@ -68,7 +69,7 @@ export function SecondaryWindow() {
         if (error instanceof Error && decodeError(error.message)?.code === 'core.vaultLocked') { setLocked(true); return; }
         notify.error(translate('app:notices.catalogUnavailableTitle'), { body: translate('app:notices.catalogUnavailableBody') });
       });
-    return () => { active = false; unsubscribe(); offLocked(); offUnlocked(); };
+    return () => { active = false; unsubscribe(); offChanged(); offLocked(); offUnlocked(); };
   }, []);
 
   // Ready once the catalog is loaded; listeners are registered by then.

@@ -51,6 +51,8 @@ import { UPDATE_VERSION, detectInstallKind, planUpdateLaunch } from './update-la
 import { RecentVaults } from './vault/recent-vaults';
 import type { SyncLabHost } from './sync-prototype/lab-host';
 import { registerSyncLabIpc } from './sync-prototype/lab-ipc';
+import { createVaultPush, registerLocalPartsIpc } from './vault/local-parts-ipc';
+import { EMPTY_DELTA } from '../shared/vault/connection-delta';
 import { createSyncTransport } from './sync-prototype/transport';
 import { SyncCoordinator } from './sync-prototype/coordinator';
 import { registerSyncStatusIpc } from './sync-prototype/status-ipc';
@@ -286,7 +288,9 @@ if (__SHELLHERD_LABS__ && !app.isPackaged && process.env.SHELLHERD_REMOTE_LAB ==
 
 app.whenReady().then(async () => {
   if (!singleInstance) return;
-  let syncVaultChanged: (snapshot: import('./vault/session').VaultSessionSnapshot) => void = () => {};
+  // Late-bound: the sync host is created before the window helpers they need exist.
+  let importedVaultChanged: (snapshot: import('./vault/session').VaultSessionSnapshot) => void = () => {};
+  let vaultPush: ReturnType<typeof createVaultPush> | undefined;
   // Before anything reads userData (known hosts, last vault, identity, pins): take over the legacy profile files once.
   migrateUserData(join(app.getPath('appData'), 'Terminus'), app.getPath('userData'));
   const settingsFile = join(app.getPath('userData'), 'settings.json');
@@ -298,7 +302,8 @@ app.whenReady().then(async () => {
   const host = registerSyncLabIpc({
     sessions: vaultSessionManager, identity, transport,
     isEnabled: () => readAppSettings(settingsFile).beta?.serverSync === true,
-    onSynced: snapshot => syncVaultChanged(snapshot), // Manual runs only; the coordinator never applies incoming changes (R-SB-11).
+    onCommitted: (snapshot, info) => vaultPush?.onCommitted(snapshot, info), // Pushes the applied state; closes nothing (B4).
+    onImported: snapshot => importedVaultChanged(snapshot), // Only an imported vault switches vaults (K8).
     onManualSynced: url => coordinator?.manualSynced(url),
     beforeConnect: () => coordinator?.preempt() ?? Promise.resolve(),
   });
@@ -306,7 +311,7 @@ app.whenReady().then(async () => {
   coordinator = syncCoordinator = new SyncCoordinator({
     host,
     settings: {
-      read: () => { const { beta, vaultSync } = readAppSettings(settingsFile); return { beta, vaultSync }; },
+      read: () => { const { beta, vaultSync, sync } = readAppSettings(settingsFile); return { beta, vaultSync, sync }; },
       write: patch => writeAppSettings(settingsFile, patch),
     },
     available: () => host.enabled && safeStorageCipher().available(),
@@ -466,23 +471,40 @@ app.whenReady().then(async () => {
     protection.setLocked(on);
   };
   const importSession = new ImportSession();
-  syncVaultChanged = snapshot => {
+  importedVaultChanged = snapshot => {
     importSession.clear();
-    // Synced configuration never silently keeps sessions created with the previous configuration.
+    // An imported vault replaces the open one: sessions created with the previous vault end.
     authPrompts?.cancelAll(); sshSessionManager?.closeAll(); rdpSessionManager?.closeAll(); sftpSessionManager?.closeAll(); assistant?.cancelAll(); containerDiscovery?.closeAll(); kubeSessions?.closeAll();
     closeSecondaryWindows(); protectWindows(false); autoLock?.touch(); announce(IPC_CHANNELS.vaultUnlocked);
     broadcastCatalog(); ai.broadcast(); rdpSessionManager.prewarm();
     const recent = new RecentVaults(join(app.getPath('userData'), 'settings.json'), join(app.getPath('userData'), 'last-vault.json'));
     void recent.touch(snapshot.filePath).catch(() => {});
   };
+  // Applied syncs keep sessions and windows: the renderer adopts the state itself (B4, B5, K10).
+  const sendTo = (target: BrowserWindow | null | undefined, channel: string, payload: unknown): void => {
+    if (target && !target.isDestroyed() && !target.webContents.isDestroyed()) target.webContents.send(channel, payload);
+  };
+  vaultPush = createVaultPush({
+    isUnlocked: () => vaultSessionManager.isUnlocked(),
+    getSnapshot: () => vaultSessionManager.getSnapshot(),
+    sendMain: info => sendTo(windowRegistry.main(), IPC_CHANNELS.vaultSynced, info),
+    sendSecondaries: info => { for (const target of windowRegistry.secondaries()) sendTo(target, IPC_CHANNELS.connectionsChanged, info); },
+    afterApply: snapshot => {
+      broadcastCatalog(); ai.broadcast(); rdpSessionManager.prewarm(); kubeSessions?.refreshStatus();
+      const recent = new RecentVaults(join(app.getPath('userData'), 'settings.json'), join(app.getPath('userData'), 'last-vault.json'));
+      void recent.touch(snapshot.filePath).catch(() => {});
+    },
+  });
   const vaultIpc = registerVaultIpcHandlers({
     onSessionChange: () => { importSession.clear(); closeAllSessions(); closeSecondaryWindows(); protectWindows(false); syncCoordinator?.vaultSwitched(); },
     onLock: () => { importSession.clear(); protectWindows(true); syncLabHost?.reset(); syncCoordinator?.locked(); remoteLabHost?.reset('locked'); sshSessionManager?.stopToolbars(); authPrompts?.cancelAll(); announce(IPC_CHANNELS.vaultLocked, {} satisfies VaultLockedInfo); },
     onUnlock: () => { protectWindows(false); autoLock?.touch(); announce(IPC_CHANNELS.vaultUnlocked); syncCoordinator?.unlocked(); },
     onSaved: () => syncCoordinator?.saved(),
+    onOutdated: () => vaultPush?.pushCurrent(EMPTY_DELTA, 0),
     onVaultChange: () => { broadcastCatalog(); ai.broadcast(); rdpSessionManager.prewarm(); kubeSessions?.refreshStatus(); },
     guard: event => windowRegistry.requireMain(event),
   });
+  registerLocalPartsIpc({ requireMain: event => windowRegistry.requireMain(event), sessions: vaultSessionManager, saveCurrent: vaultIpc.saveCurrent });
   autoLock = new AutoLock({
     minutes: () => vaultSessionManager.isUnlocked() ? vaultSessionManager.getSnapshot().vault.settings.autoLockMinutes : 0,
     lock: minutes => { try { vaultSessionManager.lock(); } finally { importSession.clear(); protectWindows(true); syncLabHost?.reset(); syncCoordinator?.locked(); remoteLabHost?.reset('locked'); sshSessionManager?.stopToolbars(); authPrompts?.cancelAll(); announce(IPC_CHANNELS.vaultLocked, { minutes } satisfies VaultLockedInfo); } },

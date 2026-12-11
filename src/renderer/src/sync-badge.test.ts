@@ -10,7 +10,6 @@ describe('syncBadgeView', () => {
     expect(syncBadgeView(server('syncing'))).toEqual({ textKey: 'syncLab:chip.syncing', tone: 'warn' });
     expect(syncBadgeView(server('offline'))).toEqual({ textKey: 'syncLab:chip.offline', tone: 'warn' });
     expect(syncBadgeView(server('conflict'))).toEqual({ textKey: 'syncLab:chip.conflict', tone: 'danger' });
-    expect(syncBadgeView(server('incoming'))).toEqual({ textKey: 'syncLab:chip.incoming', titleKey: 'syncLab:chip.incomingTitle', tone: 'warn' });
   });
   it('titles "synced" with the time only when one is known', () => {
     expect(syncBadgeView(server('synced', { syncedAt: 5 }))).toEqual({ textKey: 'syncLab:chip.synced', titleKey: 'syncLab:chip.syncedTitle', tone: 'ok' });
@@ -32,11 +31,11 @@ describe('syncBadgeView', () => {
 describe('showSyncBadge', () => {
   it('shows the chip only with beta, availability and a server vault', () => {
     const vault = server('synced');
-    expect(showSyncBadge({ beta: true, available: true, vault })).toBe(true);
-    expect(showSyncBadge({ beta: false, available: true, vault })).toBe(false);
-    expect(showSyncBadge({ beta: true, available: false, vault })).toBe(false);
-    expect(showSyncBadge({ beta: true, available: true, vault: { mode: 'local' } })).toBe(false);
-    expect(showSyncBadge({ beta: true, available: true })).toBe(false);
+    expect(showSyncBadge({ beta: true, available: true, intervalMinutes: 5, vault })).toBe(true);
+    expect(showSyncBadge({ beta: false, available: true, intervalMinutes: 5, vault })).toBe(false);
+    expect(showSyncBadge({ beta: true, available: false, intervalMinutes: 5, vault })).toBe(false);
+    expect(showSyncBadge({ beta: true, available: true, intervalMinutes: 5, vault: { mode: 'local' } })).toBe(false);
+    expect(showSyncBadge({ beta: true, available: true, intervalMinutes: 5 })).toBe(false);
     expect(showSyncBadge(null)).toBe(false);
   });
 });

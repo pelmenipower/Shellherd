@@ -5,6 +5,7 @@ import { parseRequest } from '../ssh/validation';
 import { AppError } from '../../shared/errors';
 import { IPC_CHANNELS } from '../../shared/ipc';
 import { findConnection } from '../ssh/session';
+import { rdpTarget } from './target';
 import { requireSshSender } from '../ssh/ipc';
 import { vaultSessionManager } from '../vault/ipc';
 import { RdpSessionManager } from './host';
@@ -34,13 +35,7 @@ export function registerRdpIpcHandlers(): RdpSessionManager {
     // Owned surfaces (variant B) are the default: child windows (A) are hidden by Chromium's
     // DirectComposition and share the input queue with Shellherd. A stays available for experiments.
     mode: rdpSurfaceMode(),
-    getTarget: id => {
-      const connection = findConnection(vaultSessionManager.getSnapshot().vault.nodes, id);
-      if (connection?.protocol !== 'rdp') throw new AppError('core.rdpNotFound');
-      if (!connection.host.trim()) throw new AppError('core.rdpHostMissing');
-      return { host: connection.host, port: connection.port, username: connection.username, domain: connection.rdp.domain,
-        password: connection.password || undefined, clipboard: connection.rdp.clipboard };
-    },
+    getTarget: id => rdpTarget(findConnection(vaultSessionManager.getSnapshot().vault.nodes, id)),
     emit: (ownerId, event) => {
       const owner = webContents.fromId(ownerId);
       if (owner && !owner.isDestroyed()) owner.send(IPC_CHANNELS.rdpEvent, event);

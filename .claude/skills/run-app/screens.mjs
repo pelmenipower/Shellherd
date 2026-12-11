@@ -840,6 +840,9 @@ const blocks = {
     await evaluate(`document.querySelector('dialog.settings-dialog').scrollTop = 0`);
     await pause(300);
     await shot('settings');
+    // The sync block (fetch interval, restore button) only shows for a vault linked to a server; shot when present.
+    await settingsTab('Vault');
+    if (await evaluate(`!!document.querySelector('dialog.settings-dialog select[id$="-sync-interval"]')`)) { await pause(300); await shot('settings-vault-sync'); }
     await settingsTab('KI-Assistent');
     await click('dialog.settings-dialog button:has-text("Anbieter verwalten")');
     await waitFor('Anbieterliste', `${count('.ai-provider-list li')} >= 1`);

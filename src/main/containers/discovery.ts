@@ -193,6 +193,7 @@ export class ContainerDiscovery {
 
   private sshConnection(hostId: string): SshConnectionNode {
     const connection = this.dependencies.getConnection(hostId);
+    if (connection.disabled) throw new ContainerInputError('core.connectionDisabled');
     if (connection.protocol !== 'ssh') throw new ContainerInputError('containers.sshOnly');
     if (!connection.host.trim() || !connection.username?.trim()) throw new ContainerInputError('containers.hostIncomplete');
     return connection;

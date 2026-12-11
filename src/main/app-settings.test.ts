@@ -223,6 +223,20 @@ describe('app settings: beta and vaultSync', () => {
     expect(readAppSettings(file).vaultSync).toHaveLength(8);
   });
 
+  it('reads and writes the sync interval, an invalid value is dropped', () => {
+    expect(readAppSettings(file).sync).toBeUndefined();
+    for (const intervalMinutes of [0, 1, 5, 15, 60]) {
+      writeFileSync(file, JSON.stringify({ sync: { intervalMinutes } }));
+      expect(readAppSettings(file).sync).toEqual({ intervalMinutes });
+    }
+    for (const sync of [{ intervalMinutes: 7 }, { intervalMinutes: '5' }, { intervalMinutes: null }, {}, null, 5, [5]]) {
+      writeFileSync(file, JSON.stringify({ sync }));
+      expect(readAppSettings(file).sync, JSON.stringify(sync)).toBeUndefined();
+    }
+    expect(writeAppSettings(file, { sync: { intervalMinutes: 15 } })).toBe(true);
+    expect(readAppSettings(file).sync).toEqual({ intervalMinutes: 15 });
+  });
+
   it('keeps unknown keys and the new fields on write, defaults stay unchanged', () => {
     writeFileSync(file, JSON.stringify({ future: { a: 1 } }));
     expect(writeAppSettings(file, { beta: { serverSync: true }, vaultSync: [link] })).toBe(true);

@@ -8,7 +8,7 @@ import type { HostTrust } from './transport-trust';
 import type { SyncFetch } from '../../../scripts/sync-prototype/http-common.mjs';
 import type { AccountDriver } from './lab-host';
 import { synchronizeVault, importSyncedVault, removeForeignObjects, rotateSyncKey, createInvite } from './vault-sync';
-import type { VaultRemote } from './vault-sync';
+import type { SyncCommitInfo, VaultRemote } from './vault-sync';
 import type { VaultSessionManager, VaultSessionSnapshot } from '../vault/session';
 import { mainT } from '../i18n';
 import { AppError } from '../../shared/errors';
@@ -29,7 +29,7 @@ export interface TransportModule { probeSyncServer(url: string, options: { allow
 export interface AccountModule { AccountStore: new (info: NonNullable<SyncLabState['server']>, options: { signal: AbortSignal; fetch?: SyncFetch }) => AccountDriver }
 
 /** Wires the transport modules to the vault sync; exported for tests. With `trust`, every request uses its fetch (K12). */
-export function buildSyncLabHost(transport: TransportModule, account: AccountModule, options: { sessions?: VaultSessionManager; identity?: RemoteIdentityStore }, trust?: HostTrust & { fetch: SyncFetch }): SyncLabHost {
+export function buildSyncLabHost(transport: TransportModule, account: AccountModule, options: { sessions?: VaultSessionManager; identity?: RemoteIdentityStore; onCommitted?: SyncLabIpcOptions['onCommitted'] }, trust?: HostTrust & { fetch: SyncFetch }): SyncLabHost {
   return new SyncLabHost(
     (serverUrl, allowPrivateHttp, signal) => transport.probeSyncServer(serverUrl, { allowLoopbackHttp: true, allowPrivateHttp, signal, ...(trust ? { fetch: trust.fetch } : {}) }),
     (info, signal) => new account.AccountStore(info, { signal, ...(trust ? { fetch: trust.fetch } : {}) }),
@@ -51,6 +51,7 @@ export function buildSyncLabHost(transport: TransportModule, account: AccountMod
         recoveryCode: request.kind === 'synchronize' ? request.recoveryCode : undefined,
         inviteCode: request.kind === 'synchronize' ? request.inviteCode : undefined,
         automatic: request.kind === 'synchronize' ? request.automatic : undefined,
+        ...(options.onCommitted ? { onCommitted: options.onCommitted } : {}),
       });
     }, vaultPasswordMatcher(options.sessions), options.identity ? () => options.identity! : undefined, trust);
 }
@@ -64,7 +65,10 @@ export interface SyncLabIpcOptions {
   isEnabled: () => boolean;
   /** Default: createSyncTransport for the userData folder. */
   transport?: SyncTransport;
-  onSynced?: (snapshot: VaultSessionSnapshot) => void;
+  /** A committed sync run (manual or automatic): called right after the file was written, before the run ends (B4). */
+  onCommitted?: (snapshot: VaultSessionSnapshot, info: SyncCommitInfo) => void;
+  /** An imported vault replaced the open one (K8); the only path that switches vaults. */
+  onImported?: (snapshot: VaultSessionSnapshot) => void;
   /** A manual run ended synced; the server URL comes from the main-normalized state (K19). */
   onManualSynced?: (serverUrl: string) => void;
   /** Awaited before a dialog connects, e.g. to stop an automatic run (K5). */
@@ -82,7 +86,7 @@ export function registerSyncLabIpc(options: SyncLabIpcOptions): SyncLabHost {
     if (kind !== 'close' && !options.isEnabled()) return { ok: false, code: 'unavailable' } satisfies SyncLabReply;
     if (kind === 'synchronize' || kind === 'keepLocal' || kind === 'importVault' || kind === 'removeForeign' || kind === 'invite' || kind === 'rotateKey') {
       return host.performSync(owner, request).then(reply => {
-        if (reply.ok && reply.vaultChanged) options.onSynced?.(reply.vaultChanged);
+        if (kind === 'importVault' && reply.ok && reply.vaultChanged) options.onImported?.(reply.vaultChanged);
         const serverUrl = reply.ok ? reply.state.server?.serverUrl : undefined;
         // An import links the new vault to the server it came from (R-SB-12), so it needs a changed vault; the other kinds need no change.
         const linking = kind === 'synchronize' || kind === 'keepLocal' || (kind === 'importVault' && reply.ok && reply.vaultChanged !== undefined);

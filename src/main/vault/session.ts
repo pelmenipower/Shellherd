@@ -22,11 +22,20 @@ interface ActiveVaultSession {
   kdf: EncryptedVaultFile['kdf'];
   /** Older on-disk format; the original file is backed up before the first save. */
   migratedFrom?: number;
+  /** Starts at 1 on open; +1 per successful save or sync commit. */
+  revision: number;
 }
 
 export interface VaultSessionSnapshot {
   filePath: string;
   vault: Vault;
+  revision: number;
+}
+
+/** Strictly increasing timestamp, even within one millisecond or after a clock step back. */
+function nextStamp(previous: string): string {
+  const prior = Date.parse(previous);
+  return new Date(Math.max(Date.now(), Number.isNaN(prior) ? 0 : prior + 1)).toISOString();
 }
 
 export interface SyncLease {
@@ -120,22 +129,27 @@ export class VaultSessionManager {
         ...unlocked.kdf,
       },
       migratedFrom: unlocked.migratedFrom,
+      revision: 1,
     };
     this.locked = undefined;
 
     return this.getSnapshot();
   }
 
+  /** Content-bound check (revision and updatedAt) before any await: stale, concurrent or syncing saves never overwrite. */
   public async save(
     vault: Vault,
+    baseRevision: number,
   ): Promise<VaultSessionSnapshot> {
-    ensure(!this.syncing, 'changed');
     const session = this.requireSession();
+    if (this.syncing || this.saving > 0 || baseRevision !== session.revision || vault.updatedAt !== session.vault.updatedAt) {
+      throw new AppError('core.vaultOutdated');
+    }
     this.saving++;
     try {
       const updatedVault: Vault = {
         ...VaultSchema.parse(vault),
-        updatedAt: new Date().toISOString(),
+        updatedAt: nextStamp(session.vault.updatedAt),
       };
 
       const encryptedVault = encryptVaultWithKey(
@@ -157,9 +171,10 @@ export class VaultSessionManager {
 
       session.filePath = filePath;
       session.vault = updatedVault;
+      const revision = ++session.revision;
 
       // Built from local values: the session may have been locked or replaced during the awaits.
-      return { filePath, vault: structuredClone(updatedVault) };
+      return { filePath, vault: structuredClone(updatedVault), revision };
     } finally {
       this.saving--;
     }
@@ -188,7 +203,7 @@ export class VaultSessionManager {
         assertCurrent(); ensure(!this.syncing, 'changed'); this.syncing = true;
         try {
           const beforeCommit = async (): Promise<void> => { check(); await assertDisk(); check(); };
-          const updatedVault = VaultSchema.parse({ ...vault, updatedAt: new Date().toISOString() });
+          const updatedVault = VaultSchema.parse({ ...vault, updatedAt: nextStamp(session.vault.updatedAt) });
           const encrypted = encryptVaultWithKey(updatedVault, session.key, session.kdf);
           await beforeCommit(); await backupVaultFile(session.filePath, 'sync'); await beforeCommit();
           let committed = false;
@@ -197,7 +212,7 @@ export class VaultSessionManager {
               durable: true,
               onCommitted: wire => {
                 committed = true;
-                session.vault = updatedVault; session.migratedFrom = undefined;
+                session.vault = updatedVault; session.migratedFrom = undefined; session.revision++;
                 expected = stable(updatedVault); disk = hashWire(wire);
               },
             });
@@ -206,7 +221,7 @@ export class VaultSessionManager {
             throw error;
           }
           assertCurrent();
-          return { filePath: session.filePath, vault: structuredClone(updatedVault) };
+          return { filePath: session.filePath, vault: structuredClone(updatedVault), revision: session.revision };
         } finally { this.syncing = false; }
       },
     };
@@ -218,7 +233,27 @@ export class VaultSessionManager {
     return {
       filePath: session.filePath,
       vault: structuredClone(session.vault),
+      revision: session.revision,
     };
+  }
+
+  /** Current revision; core.vaultLocked without a session. */
+  public revision(): number {
+    return this.requireSession().revision;
+  }
+
+  /** Opens another file of the same vault with the session key (backup restore); the key copy is zeroed. */
+  public openWithSessionKey(file: EncryptedVaultFile): Vault {
+    const session = this.requireSession();
+    if (file.kdf.salt !== session.kdf.salt) throw new AppError('core.backupOtherKey');
+    let opened: UnlockedVault;
+    try {
+      opened = unlockVaultWithKey(file, Buffer.from(session.key));
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'core.wrongPassword') throw new AppError('core.backupOtherKey');
+      throw error;
+    }
+    try { return opened.vault; } finally { opened.key.fill(0); }
   }
 
   public lock(): void {

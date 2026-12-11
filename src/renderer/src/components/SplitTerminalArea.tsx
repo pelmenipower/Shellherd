@@ -499,7 +499,7 @@ export function SplitTerminalArea({ nodes, onConnect, tabs, selected, layout, fo
             sshForNode={node => sshConnectionForNode(nodes, node)} onOpenSsh={id => onConnect(id, region?.pane.id ?? focusedPane.id)} />;
         }
         return tab.connection.protocol === 'rdp' ? <RdpPanel key={tab.id} {...panel} />
-          : <TerminalPanel key={tab.id} {...panel} onClose={() => onClose(tab.id)} />;
+          : <TerminalPanel key={tab.id} {...panel} connectionState={tab.connectionState} onClose={() => onClose(tab.id)} />;
       })}
       {!zoomed && splitRects(layout).map((region, index) => {
         const horizontal = region.split.direction === 'horizontal';

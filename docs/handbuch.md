@@ -905,19 +905,34 @@ In Cloud-Umgebungen (Hetzner, AWS, Azure, GCP) öffnest du dieselben Ports in de
 
 Nach einem erfolgreichen manuellen Abgleich ist der Vault verknüpft: Einstellungen → Vault zeigt „Server: <Adresse>“ mit den Knöpfen „Jetzt synchronisieren“ und „Nur lokal verwenden“.
 
-**5. Status-Chip und Offline-Verhalten.** Bei einem verknüpften Vault zeigt die Kopfzeile neben dem Vault-Namen einen Chip. Ein Klick darauf öffnet den Dialog und synchronisiert. Sind Sitzungen offen, wartet der Dialog auf „Jetzt synchronisieren“, weil das Übernehmen alle Sitzungen und Nebenfenster schließt. Die Phasen:
+**5. Status-Chip und Offline-Verhalten.** Bei einem verknüpften Vault zeigt die Kopfzeile neben dem Vault-Namen einen Chip. Ein Klick darauf öffnet den Dialog und synchronisiert. Offene Sitzungen, Tabs und Nebenfenster bleiben dabei bestehen. Die Phasen:
 
 | Chip | Bedeutung |
 | --- | --- |
 | „Sync: ausstehend“ | Noch kein Lauf seit dem Entsperren oder der letzten Änderung |
 | „Sync läuft …“ | Ein Lauf ist aktiv |
 | „Sync: aktuell“ | Zuletzt synchronisiert (Zeitpunkt im Tooltip) |
-| „Sync: Änderungen bereit“ | Der Server hat neuere Änderungen; ein Klick übernimmt sie |
 | „Sync: offline – lokale Kopie“ | Der Server ist nicht erreichbar; du arbeitest mit der lokalen Kopie weiter |
 | „Sync: Konflikt“ | Zwei Stände lassen sich nicht automatisch zusammenführen; im Dialog lösen |
 | „Sync: Aktion nötig“ | Der Tooltip nennt den Grund, etwa ein geändertes Zertifikat oder ein nicht angemeldetes Gerät |
 
-Die Automatik läuft beim Entsperren und etwa 20 Sekunden nach dem Speichern. Sie lädt lokale Änderungen hoch und prüft den Server, **schreibt aber nie die lokale Vault-Datei, erzeugt nie einen Wiederherstellungscode und schließt nie Sitzungen**. Eingehende Änderungen übernimmst du selbst per Klick auf den Chip oder „Jetzt synchronisieren“. Das Übernehmen schließt offene Sitzungen und Nebenfenster. Ein Zertifikatsfehler zeigt immer „Aktion nötig“ (nie „offline“), weil ein geänderter Fingerabdruck ein Angriff sein kann; die Automatik vertraut nie selbst, nur der Dialog nach deiner Bestätigung. Ein Server-Vault bleibt bei Ausfall nutzbar: Alles läuft auf der lokalen Kopie weiter, und der nächste Lauf gleicht ab.
+Die Automatik läuft beim Entsperren, etwa 5 Sekunden nach dem Speichern (Upload) und im Abholintervall. Sie lädt lokale Änderungen hoch, holt neue Stände vom Server und übernimmt sie in die lokale Vault-Datei. Sie **erzeugt nie einen Wiederherstellungscode, ersetzt nie den Sync-Schlüssel, löst keine Konflikte, importiert nichts und vertraut nie einem Zertifikat**; das geht nur im Dialog nach deiner Bestätigung. Ein Zertifikatsfehler zeigt immer „Aktion nötig“ (nie „offline“), weil ein geänderter Fingerabdruck ein Angriff sein kann; bei einem Zertifikatsproblem pausiert auch das Abholen. Ein Server-Vault bleibt bei Ausfall nutzbar: Alles läuft auf der lokalen Kopie weiter, und der nächste Lauf gleicht ab.
+
+**Abholintervall:** Einstellungen → Vault → „Änderungen vom Server abholen“: jede Minute, alle 5 (Standard), 15 oder 60 Minuten oder „Nur beim Entsperren und nach dem Speichern“. Der Wert gilt für alle verknüpften Vaults auf diesem Gerät. Gespeicherte Änderungen lädt Shellherd etwa 5 Sekunden nach dem Speichern hoch.
+
+**Der Abgleich lässt Sitzungen offen.** Eingehende Änderungen werden übernommen, ohne Tabs, Sitzungen, Nebenfenster, Ansicht (Layout, Workspace) oder offene Dialoge anzutasten. Eine laufende Sitzung nutzt weiter die Werte, mit denen sie gestartet wurde. Betroffene Verbindungen sind markiert:
+
+- Ein Punkt im Tab zeigt, dass sich die Verbindung geändert hat. Als geändert gilt alles außer Name, Kommentar, Tags, Farbe, Symbol, Zeitlimits, Argo-CD-/Harbor-Adresse und Ordnerposition. Hängt eine Verbindung an einem geänderten Sprunghost, zählt sie ebenfalls.
+- Im Terminal erscheint die Leiste „Verbindung wurde geändert – neu verbinden“. Sie nimmt dem Terminal nie den Fokus; „Neu verbinden“ startet die Sitzung mit den neuen Werten und löscht den Marker.
+- Wurde die Verbindung auf einem anderen Gerät gelöscht, steht im Tab „Verbindung gelöscht“, und die Sitzung läuft weiter, bis du sie schließt.
+- Ein geöffneter Verbindungseditor behält deinen Entwurf (Speichern überschreibt die neuen Werte). Wurde die Verbindung gelöscht, schließt sich der Editor mit einem Hinweis.
+- Nach einer Übernahme meldet ein Hinweis, wie viele Verbindungen sich geändert haben. Toolbar-Befehle, die zu einer gelöschten Verbindung gehörten, werden entfernt und ebenfalls gemeldet.
+
+**Lokale Teile und Freigabe.** Toolbar, Workspace-Fenster und die gerätelokalen Verbindungsdaten (Startbefehle, Weiterleitungen, Auto-Upload, Schlüsselpfade) gehören nur diesem Gerät und bleiben bei jedem Abgleich erhalten. Ändert ein anderes Gerät das **Ziel** einer Verbindung (Protokoll, Host, Port, Benutzer, Sprunghost, Domäne, Anmeldeart, Tool/Befehl, Kubeconfig, Kontext, Namespace, Zugangshosts), setzt Shellherd sie auf „deaktiviert“, damit dir niemand lokale Startbefehle oder Weiterleitungen auf ein untergeschobenes Ziel legt. Der Tab zeigt „Verbindung geändert, Freigabe nötig“, die Leiste nennt die Freigabe und hat keinen Knopf. **Freigabe-Pflicht:** Deaktivierte Verbindungen öffnen weder Terminal, SFTP, Remotedesktop noch Container (Meldung „Verbindung deaktiviert“), auch nicht über „Neu verbinden“. Prüfe die Verbindung im Editor und gib sie per Rechtsklick → „Aktivieren“ frei; danach erscheint „Neu verbinden“. Bereits laufende Sitzungen werden nicht beendet.
+
+**Speichern auf veraltetem Stand.** Kommt während einer Eingabe ein Abgleich dazwischen, lehnt Shellherd das Speichern mit „Der Vault wurde gerade vom Abgleich aktualisiert …“ ab, statt neue Änderungen zu überschreiben. Wiederhole die Änderung.
+
+**Lokale Teile aus einer Sicherung wiederherstellen.** Jede Übernahme eingehender Änderungen legt vorher eine Sicherung neben der Vault-Datei ab: `<vault>.sync-backup-<Zeitstempel>.term`. Shellherd räumt sie **nicht** automatisch auf; alte Sicherungen löschst du selbst. Fehlten nach einem Abgleich Toolbar-Befehle, Fenster oder gerätelokale Verbindungsdaten (etwa nach einem Stand vor 0.38.0), holt Einstellungen → Vault → „Lokale Teile aus Sicherung wiederherstellen …“ sie zurück. Du wählst eine Sicherung aus dem Ordner des Vaults. Es werden nur Lücken gefüllt: Vorhandene Werte bleiben, Verbindungen mit inzwischen anderem Ziel werden übersprungen, nie kommen neue Verbindungen, Zieldaten oder eine Freigabe zurück. Die Sicherung muss zum selben Vault gehören und mit demselben Passwort verschlüsselt sein.
 
 **6. Einschreibung sperren, weitere Geräte per Anmeldecode.** Nach dem ersten Gerät sperrst du die Einschreibung mit Passwort. Der Installer nennt den Befehl:
 

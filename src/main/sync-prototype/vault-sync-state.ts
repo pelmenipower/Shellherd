@@ -1,8 +1,9 @@
 /** Private encrypted checkpoint, separate from server-uploadable objects. */
 import { constants } from 'node:fs';
-import { open, readFile, rename, unlink } from 'node:fs/promises';
+import { open, readFile, unlink } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { dirname } from 'node:path';
+import { renameWithRetry } from '../platform/rename-retry';
 import { bound, ensure, hashWire, openDocument, sealDocument, stable } from './vault-sync-crypto';
 import type { SyncContext } from './vault-sync-crypto';
 import type { EncryptedVaultFile } from '../../shared/vault/file-format';
@@ -92,7 +93,7 @@ export async function lockSyncState(filePath: string, key: Buffer, kdf: Encrypte
       try {
         const file = await open(temp, 'wx', 0o600); try { await file.writeFile(raw); await file.sync(); } finally { await file.close(); }
         const old = await wire(); ensure((old === undefined ? undefined : hashWire(old)) === expected, 'changed'); if (abortable) check();
-        await rename(temp, path); renamed = true;
+        await renameWithRetry(temp, path); renamed = true;
         await syncDirectory(dirname(path));
         expected = hashWire(raw);
       } catch (error) { if (renamed) uncertain = true; throw error; }
