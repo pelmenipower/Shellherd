@@ -265,6 +265,8 @@ async function run(url) {
   if (hexOnly(recovery).length !== 32) throw new Fail('Wiederherstellungscode nicht gelesen');
 
   // 3. A: six SSH tabs, all connected; the tab ids are the reference for "nothing was reset".
+  // The sync dialog was opened from Settings, which are open again behind it and would catch the clicks.
+  if (await A.evaluate(has('dialog.settings-dialog[open]'))) await closeSettings(A);
   const names = ['web-01', 'web-01', 'web-02', 'web-02', 'db-01', 'web-03'];
   for (const [index, name] of names.entries()) await openTab(A, name, index + 1);
   await A.waitFor('sechs verbundene Tabs bei A', `${TABS}.filter(b => b.querySelector('.tab-status-connected')).length === 6`, 60000);
@@ -280,6 +282,7 @@ async function run(url) {
   await closeSettings(A);
 
   // 5. B: web-02 user (target -> held), web-01 comment only (no marker), web-03 password (changed), db-01 deleted; then a manual sync.
+  if (await B.evaluate(has('dialog.settings-dialog[open]'))) await closeSettings(B);
   await openEditor(B, 'web-02');
   await B.fill('input[id$="-username"]', 'demo-neu');
   await saveEditor(B);
