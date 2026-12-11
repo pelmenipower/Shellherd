@@ -10,7 +10,7 @@ export interface RenameRetryDeps {
   platform?: NodeJS.Platform;
 }
 
-/** Atomic replace that survives short file locks on Windows (about 1.5 s in total); other errors and platforms fail at once. */
+/** Atomic replace that survives short file locks on Windows (about 1.8 s in total); other errors and platforms fail at once. */
 export async function renameWithRetry(from: string, to: string, deps: RenameRetryDeps = {}): Promise<void> {
   const rename = deps.rename ?? fsRename;
   const wait = deps.wait ?? (ms => new Promise<void>(resolve => setTimeout(resolve, ms)));

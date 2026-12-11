@@ -1,3 +1,4 @@
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -8,8 +9,11 @@ import type { LocalPartsDeps } from './local-parts-ipc';
 import type { Vault } from '../../shared/vault/types';
 import type { EncryptedVaultFile } from '../../shared/vault/file-format';
 
-const VAULT = 'C:\\vaults\\main.term';
-const GOOD = 'C:\\vaults\\main.sync-backup-2026-12-09T10-11-12-123Z.term';
+// Platform paths, so the folder and name checks behave the same on Windows and Linux.
+const DIR = join(tmpdir(), 'shellherd-vaults');
+const STAMP = 'sync-backup-2026-12-09T10-11-12-123Z';
+const VAULT = join(DIR, 'main.term');
+const GOOD = join(DIR, `main.${STAMP}.term`);
 
 const vault = (extra: Record<string, unknown> = {}): Vault => ({
   format: 'terminus-vault', version: 2, id: 'v1', name: 'v', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
@@ -36,7 +40,7 @@ describe('restoreLocalParts', () => {
     const result = await restoreLocalParts(deps);
     expect(saveCurrent).toHaveBeenCalledWith(expect.anything(), 7);
     expect(result).toMatchObject({ canceled: false, revision: 8, nodes: 1, toolbar: 0, windows: 0, skipped: 0 });
-    expect(deps.pickFile).toHaveBeenCalledWith('C:\\vaults');
+    expect(deps.pickFile).toHaveBeenCalledWith(DIR);
   });
 
   it('returns canceled when no file is chosen', async () => {
@@ -53,8 +57,8 @@ describe('restoreLocalParts', () => {
   });
 
   it.each([
-    ['outside the folder', 'C:\\other\\main.sync-backup-2026-12-09T10-11-12-123Z.term'],
-    ['wrong name', 'C:\\vaults\\other.term'],
+    ['outside the folder', join(tmpdir(), 'shellherd-other', `main.${STAMP}.term`)],
+    ['wrong name', join(DIR, 'other.term')],
     ['the vault itself', VAULT],
   ])('rejects %s', async (_label, path) => {
     const { deps, sessions } = setup({ pickFile: async () => path });
@@ -63,12 +67,12 @@ describe('restoreLocalParts', () => {
   });
 
   it('rejects a link whose real path leaves the folder', async () => {
-    const { deps } = setup({ realpath: async p => p === GOOD ? 'D:\\elsewhere\\main.sync-backup-2026-12-09T10-11-12-123Z.term' : p });
+    const { deps } = setup({ realpath: async p => p === GOOD ? join(tmpdir(), 'shellherd-elsewhere', `main.${STAMP}.term`) : p });
     await expect(restoreLocalParts(deps)).rejects.toMatchObject({ code: 'core.backupNotAllowed' });
   });
 
   it('compares the folder case-insensitively on Windows paths', async () => {
-    const { deps } = setup({ pickFile: async () => 'c:\\VAULTS\\MAIN.SYNC-BACKUP-2026-12-09T10-11-12-123Z-1.TERM' });
+    const { deps } = setup({ pickFile: async () => join(DIR.toUpperCase(), `MAIN.${STAMP.toUpperCase()}-1.TERM`) });
     if (process.platform === 'win32') await expect(restoreLocalParts(deps)).resolves.toMatchObject({ canceled: false });
   });
 });
@@ -90,7 +94,7 @@ describe('createVaultPush', () => {
 
   it('sends nothing for another vault or file', () => {
     const { push, sendMain } = make(true);
-    push.onCommitted(snap(4, 'other'), info); push.onCommitted(snap(4, 'v1', 'C:\\x\\other.term'), info);
+    push.onCommitted(snap(4, 'other'), info); push.onCommitted(snap(4, 'v1', join(tmpdir(), 'shellherd-x', 'other.term')), info);
     expect(sendMain).not.toHaveBeenCalled();
   });
 
@@ -111,7 +115,7 @@ describe('createVaultPush', () => {
 
 describe('syncBackupName', () => {
   it('escapes the vault name and accepts the numbered suffix', () => {
-    const re = syncBackupName('C:\\v\\my.vault (1).term');
+    const re = syncBackupName(join('v', 'my.vault (1).term'));
     expect(re.test('my.vault (1).sync-backup-2026-12-09T10-11-12-123Z-3.terminus')).toBe(true);
     expect(re.test('myxvault (1).sync-backup-2026-12-09T10-11-12-123Z.term')).toBe(false);
   });
