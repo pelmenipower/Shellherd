@@ -4,11 +4,11 @@ import {
   mkdir,
   open,
   readFile,
-  rename,
   rm,
 } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
+import { renameWithRetry } from '../platform/rename-retry';
 
 import { encryptVault } from './crypto';
 import { AppError } from '../../shared/errors';
@@ -66,7 +66,7 @@ export async function writeEncryptedVaultFile(
     }
 
     await beforeCommit?.();
-    await rename(temporaryPath, finalPath);
+    await renameWithRetry(temporaryPath, finalPath);
     options.onCommitted?.(serializedVault);
     if (options.durable && process.platform !== 'win32') {
       const directory = await open(dirname(finalPath), 'r');
