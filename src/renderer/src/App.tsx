@@ -30,6 +30,7 @@ import { ContextMenu } from './components/ContextMenu';
 import type { ContextMenuEntry } from './components/ContextMenu';
 import { FolderEditor } from './components/FolderEditor';
 import { ConfirmDialog } from './components/ConfirmDialog';
+import { DeleteNodeDialog } from './components/DeleteNodeDialog';
 import { ToastStack } from './components/Toast';
 import { clearNotices, notify } from './notice-store';
 import { onEditRequest } from './edit-request';
@@ -192,6 +193,7 @@ export default function App() {
   const [editorDirty, setEditorDirty] = useState(false);
   const [editorRevision, setEditorRevision] = useState(0);
   const [pendingNavigation, setPendingNavigation] = useState<(() => void) | null>(null);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
@@ -577,18 +579,23 @@ export default function App() {
     });
   }
 
-  async function deleteSelectedNode(): Promise<boolean> {
-    if (!vault || busy || !selectedNode) return false;
-    const updated = removeNodeFromVault(vault, selectedNode.id);
+  async function deleteNode(id: string): Promise<boolean> {
+    if (!vault || busy) return false;
+    const updated = removeNodeFromVault(vault, id);
     const saved = await persistVault(updated);
     if (saved) {
       terminals.retainConnections(terminals.tabs.filter(tab => findNode(updated.nodes, tab.connection.id)?.type === 'connection').map(tab => tab.connection.id));
-      setSelectedNodeId(null);
-      setEditorOpen(false);
-      setEditorDirty(false);
+      // The editor stays open unless its entry went away (itself or inside a deleted folder).
+      if (selectedNodeId && !findNode(updated.nodes, selectedNodeId)) {
+        setSelectedNodeId(null);
+        setEditorOpen(false);
+        setEditorDirty(false);
+      }
     }
     return saved;
   }
+  const deleteSelectedNode = (): Promise<boolean> => selectedNode ? deleteNode(selectedNode.id) : Promise.resolve(false);
+  const pendingDeleteNode = pendingDeleteId && vault ? findNode(vault.nodes, pendingDeleteId) : undefined;
 
   const saveAutoUpload = (connectionId: string, bindings: AutoUploadBinding[]): Promise<boolean> => !vault ? Promise.resolve(false)
     : persistVault({ ...vault, nodes: updateNode(vault.nodes, connectionId, node => {
@@ -1022,6 +1029,8 @@ export default function App() {
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>
         </button>
       </header>
+      {pendingDeleteNode && <DeleteNodeDialog node={pendingDeleteNode} nodes={vault.nodes} busy={busy} onCancel={() => setPendingDeleteId(null)}
+        onConfirm={() => { void deleteNode(pendingDeleteNode.id).then(saved => { if (saved) setPendingDeleteId(null); }); }} />}
       {pendingNavigation && <ConfirmDialog title={t('app:dialogs.unsaved.title')} description={t('app:dialogs.unsaved.description')}
         confirmLabel={t('app:dialogs.unsaved.confirm')} busy={busy} onCancel={() => setPendingNavigation(null)} onConfirm={() => {
           const action = pendingNavigation; setPendingNavigation(null); setEditorDirty(false); setEditorRevision(value => value + 1); action();
@@ -1072,7 +1081,7 @@ export default function App() {
           <LocalContainers containers={containerTree} viewColors={viewColors} disabled={busy} onOpenView={id => openContainerView(id)} />
           <VaultTree nodes={vault.nodes} selectedNodeId={selectedNodeId} disabled={busy} containers={containerTree} viewColors={viewColors}
             onSelect={id => navigateEditor(() => { setSelectedNodeId(id); setShowConnectionForm(false); setEditorDirty(false); })}
-            onConnect={connectNode} onOpenFiles={(id: string, reuse?: boolean) => openFiles(id, reuse)} onConnectAll={connectFolder} onToggleDisabled={id => void toggleDisabled(id)} onMove={(id, target) => void moveTreeNode(id, target)} onEdit={editNode} onRename={renameNode} onNewConnection={newConnection} onNewFolder={newFolder} onSetupCluster={id => void setupCluster(id)} onOpenContainerView={id => openContainerView(id)} />
+            onConnect={connectNode} onOpenFiles={(id: string, reuse?: boolean) => openFiles(id, reuse)} onConnectAll={connectFolder} onToggleDisabled={id => void toggleDisabled(id)} onMove={(id, target) => void moveTreeNode(id, target)} onEdit={editNode} onRename={renameNode} onNewConnection={newConnection} onNewFolder={newFolder} onDelete={setPendingDeleteId} onSetupCluster={id => void setupCluster(id)} onOpenContainerView={id => openContainerView(id)} />
           {!vault.nodes.length && <div className="empty-state"><p>{t('app:sidebar.emptyText')}</p><button type="button" className="secondary-button" onClick={() => newConnection()}>{t('app:sidebar.emptyAction')}</button></div>}
         </ResizableSidebar>
         <section className={`workspace${editorOpen ? ' with-editor' : ''}`}>
