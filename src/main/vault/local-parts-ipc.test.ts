@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('electron', () => ({ BrowserWindow: { fromWebContents: () => null }, dialog: {}, ipcMain: { handle: vi.fn() } }));

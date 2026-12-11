@@ -40,7 +40,14 @@ it('consolidates real encrypted Vault versions after restart while local SSH key
     expect(view.vault.nodes[0].children[0].authentication.keyPath).toBe('/device-only/id_ed25519');
     expect(view.vault.nodes[0].children[0].login.commands).toEqual(['echo DEVICE_ONLY_START_ACTION']);
     expect(view.vault.nodes[0].children[1].authentication.password).toBe('VAULT_REMOTE_DB');
-    expect(view.vault.nodes[0].children[1].disabled).toBe(true);
+    // A password change alone keeps the trusted binding; a changed target (host) disables the node until approved.
+    expect(view.vault.nodes[0].children[1].disabled).toBeUndefined();
+    const moved = structuredClone(base); moved.nodes[0].children[1].host = 'moved.internal';
+    const movedMerge = mergePortableVaults(reopened.client.value(root), reopened.client.value(l), splitVaultForSync(moved).portable);
+    expect(movedMerge.conflicts).toEqual([]);
+    const movedView = materializeVault(movedMerge.portable, reopened.deviceData);
+    expect(movedView.vault.nodes[0].children[1].host).toBe('moved.internal');
+    expect(movedView.vault.nodes[0].children[1].disabled).toBe(true);
     const final = publish(reopened.client, reopened.client.snapshot(merge.portable, [l, r]), reopened.authority);
     b.receive(store.get(final));
     const received = b.value(final);
