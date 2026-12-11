@@ -1,12 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ConnectionNode, ConnectionProtocol, VaultNode } from '../../../shared/vault/types';
-import { ConnectionFieldError, connectionFromFields, fieldsFromConnection, folderOptions, jumpHostOptions, jumpHostReferences, validateJumpHost } from '../connection-form';
+import { ConnectionFieldError, connectionFromFields, fieldsFromConnection, folderOptions, jumpHostOptions, validateJumpHost } from '../connection-form';
 import type { ConnectionFields, ConnectionTextField } from '../connection-form';
 import { validateCluster } from '../cluster-form';
 import { ClusterForm } from './ClusterForm';
 import { ForwardsEditor } from './ForwardsEditor';
 import { BusyButton } from './BusyButton';
-import { ConfirmDialog } from './ConfirmDialog';
+import { DeleteNodeDialog } from './DeleteNodeDialog';
 import './editor-ui.css';
 import { CONNECTION_ICONS } from '../../../shared/vault/appearance';
 import { ConnectionIcon, connectionIconLabels } from './ConnectionIcon';
@@ -145,7 +145,6 @@ export function ConnectionForm({ connection, isNew = false, protocol: requestedP
   );
 
   const jumpOptions = jumpHostOptions(nodes, connection?.id, fields.jumpHost);
-  const jumpCount = connection ? jumpHostReferences(nodes, connection.id) : 0;
 
   return (
     <section className="node-editor compact-editor" aria-label={t('connection:form.ariaLabel')}>
@@ -276,9 +275,7 @@ export function ConnectionForm({ connection, isNew = false, protocol: requestedP
         <summary>{t('connection:form.manage')}</summary>
         <button className="danger-button" type="button" disabled={busy} onClick={() => setConfirmDelete(true)}>{t('connection:form.delete')}</button>
       </details>}
-      {confirmDelete && onDelete && <ConfirmDialog title={t('connection:form.deleteTitle', { name: connection?.name })}
-        description={jumpCount ? `${t('connection:form.deleteDescription')} ${t('connection:form.deleteJumpHint', { count: jumpCount })}` : t('connection:form.deleteDescription')}
-        busy={busy} onCancel={() => setConfirmDelete(false)} onConfirm={() => { void onDelete().then(saved => { if (saved) setConfirmDelete(false); }); }} />}
+      {confirmDelete && onDelete && connection && <DeleteNodeDialog node={connection} nodes={nodes} busy={busy} onCancel={() => setConfirmDelete(false)} onConfirm={() => { void onDelete().then(saved => { if (saved) setConfirmDelete(false); }); }} />}
     </section>
   );
 }
