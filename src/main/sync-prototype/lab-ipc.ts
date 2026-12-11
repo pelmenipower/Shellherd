@@ -69,8 +69,6 @@ export interface SyncLabIpcOptions {
   onCommitted?: (snapshot: VaultSessionSnapshot, info: SyncCommitInfo) => void;
   /** An imported vault replaced the open one (K8); the only path that switches vaults. */
   onImported?: (snapshot: VaultSessionSnapshot) => void;
-  /** @deprecated Old name of onImported; kept until src/main/index.ts is rewired (T6). Never called for synchronize/keepLocal. */
-  onSynced?: (snapshot: VaultSessionSnapshot) => void;
   /** A manual run ended synced; the server URL comes from the main-normalized state (K19). */
   onManualSynced?: (serverUrl: string) => void;
   /** Awaited before a dialog connects, e.g. to stop an automatic run (K5). */
@@ -88,7 +86,7 @@ export function registerSyncLabIpc(options: SyncLabIpcOptions): SyncLabHost {
     if (kind !== 'close' && !options.isEnabled()) return { ok: false, code: 'unavailable' } satisfies SyncLabReply;
     if (kind === 'synchronize' || kind === 'keepLocal' || kind === 'importVault' || kind === 'removeForeign' || kind === 'invite' || kind === 'rotateKey') {
       return host.performSync(owner, request).then(reply => {
-        if (kind === 'importVault' && reply.ok && reply.vaultChanged) (options.onImported ?? options.onSynced)?.({ ...reply.vaultChanged, revision: reply.vaultChanged.revision ?? 1 });
+        if (kind === 'importVault' && reply.ok && reply.vaultChanged) options.onImported?.(reply.vaultChanged);
         const serverUrl = reply.ok ? reply.state.server?.serverUrl : undefined;
         // An import links the new vault to the server it came from (R-SB-12), so it needs a changed vault; the other kinds need no change.
         const linking = kind === 'synchronize' || kind === 'keepLocal' || (kind === 'importVault' && reply.ok && reply.vaultChanged !== undefined);

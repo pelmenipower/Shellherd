@@ -40,10 +40,10 @@ export async function persistVaultWith(deps: PersistDeps, inProgress: { current:
     const result = await deps.save(updatedVault, baseRevision);
     if (deps.epoch() !== epoch) return false;
     // A result older than an adopted sync state must not overwrite it (K15).
-    if (result.revision === undefined || result.revision > deps.revision()) {
+    if (result.revision > deps.revision()) {
       deps.setVault(result.vault);
       deps.setVaultPath(result.filePath);
-      if (result.revision !== undefined) deps.setRevision(result.revision);
+      deps.setRevision(result.revision);
     }
     deps.setSaved(true);
     return true;

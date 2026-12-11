@@ -31,11 +31,11 @@ describe('syncBadgeView', () => {
 describe('showSyncBadge', () => {
   it('shows the chip only with beta, availability and a server vault', () => {
     const vault = server('synced');
-    expect(showSyncBadge({ beta: true, available: true, vault })).toBe(true);
-    expect(showSyncBadge({ beta: false, available: true, vault })).toBe(false);
-    expect(showSyncBadge({ beta: true, available: false, vault })).toBe(false);
-    expect(showSyncBadge({ beta: true, available: true, vault: { mode: 'local' } })).toBe(false);
-    expect(showSyncBadge({ beta: true, available: true })).toBe(false);
+    expect(showSyncBadge({ beta: true, available: true, intervalMinutes: 5, vault })).toBe(true);
+    expect(showSyncBadge({ beta: false, available: true, intervalMinutes: 5, vault })).toBe(false);
+    expect(showSyncBadge({ beta: true, available: false, intervalMinutes: 5, vault })).toBe(false);
+    expect(showSyncBadge({ beta: true, available: true, intervalMinutes: 5, vault: { mode: 'local' } })).toBe(false);
+    expect(showSyncBadge({ beta: true, available: true, intervalMinutes: 5 })).toBe(false);
     expect(showSyncBadge(null)).toBe(false);
   });
 });

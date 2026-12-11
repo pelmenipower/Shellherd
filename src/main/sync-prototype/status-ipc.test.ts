@@ -13,7 +13,7 @@ vi.mock('electron', () => ({
 import type { SyncCoordinator } from './coordinator';
 import { registerSyncStatusIpc } from './status-ipc';
 
-const STATUS: SyncStatus = { beta: true, available: true };
+const STATUS: SyncStatus = { beta: true, available: true, intervalMinutes: 5 };
 const coordinator = { status: vi.fn(() => STATUS), setBeta: vi.fn((on: boolean) => ({ ...STATUS, beta: on })), unlink: vi.fn(() => STATUS), setPollInterval: vi.fn((minutes: number) => ({ ...STATUS, intervalMinutes: minutes })) };
 const requireMain = vi.fn();
 const onBetaChanged = vi.fn();

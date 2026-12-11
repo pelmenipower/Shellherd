@@ -198,6 +198,8 @@ export class SyncCoordinator {
     this.#reason = undefined;
     this.#syncedAt = this.#now();
     this.#emit();
+    // A repaired certificate problem had stopped the poll (R-V-8).
+    this.#schedulePoll();
   }
 
   unlink(): SyncStatus {

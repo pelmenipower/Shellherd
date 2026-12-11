@@ -479,6 +479,18 @@ describe('SyncCoordinator poll (R-V-9, K2, R-V-8)', () => {
     expect(polls(t)).toHaveLength(1);
   });
 
+  it('manualSynced replans the pull after a certificate problem was repaired (M-1)', async () => {
+    for (const code of ['certificate', 'certificateChanged'] as const) {
+      const t = setup({ interval: 5 });
+      t.replies.connect = fail(code);
+      t.coordinator.unlocked();
+      await flush();
+      expect(polls(t)).toHaveLength(0);
+      t.coordinator.manualSynced(URL_);
+      expect(polls(t).map(x => x.ms)).toEqual([5 * MIN]);
+    }
+  });
+
   it('the poll fires a run and plans the next one first (K2)', async () => {
     const t = setup({ interval: 5 });
     t.coordinator.unlocked();
