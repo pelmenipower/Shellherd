@@ -134,3 +134,54 @@ Keine neuen UI-Texte außer bei M3. Neue Keys in beiden Sprachen, nur über `t()
 | I2 | `docs/handbuch.md`, `docs/manual.md` |
 
 Die beiden Agenten haben keine gemeinsame Datei. `CHANGELOG*.md`, `README.md` und `docs/design-system.md` bleiben unverändert. `.claude/skills/run-app/*` gehört T10.
+
+---
+
+## 6. Nachprüfung
+
+Stand 2026-12-15 · Fix-Commits `592e679` (Doku, I2) und `bf4462a` (Code, I1, M1–M8), geprüft mit `git diff 5187738..HEAD -- . ':!.claude'` (14 Dateien) · Prüfer: Opus
+
+Lokal geprüft: `npm run typecheck` grün. `npx vitest run` grün (256 Dateien bestanden, 18 übersprungen; 4293 Tests bestanden, 306 übersprungen; vorher 255/4280, neu `tree-action-run.test.ts` und zwei Tests in `tree-actions-draft.test.ts`).
+
+### 6.1 Status je Befund
+
+| Befund | Status | Beleg |
+|---|---|---|
+| I1 Dispatch ohne Test | ADDRESSED | `src/renderer/src/tree-action-run.ts:28-52` (`runTreeAction`), `:55-58` (`ignoreRepeatClick`); `VaultTree.tsx:191-196` ruft nur noch diese Funktion, `:274`, `:278` nutzen `ignoreRepeatClick`. `tree-action-run.test.ts` deckt alle Punkte (a)–(i) ab, zusätzlich Ordner-`toggle` und `cluster` ohne Ziel (`noCluster`-Hinweis) |
+| I2 Handbuch/Manual | ADDRESSED | `docs/handbuch.md:53-54, 473-474, 479, 481`, `docs/manual.md:54-55, 445, 452-453, 458, 460`. Alle sechs Stellen in beiden Sprachen korrigiert (Bearbeiten-Symbol mit SSH-Hinweis, „Löschen…“/“Delete…”, verknüpfte Cluster, „Als Kubernetes-Cluster einrichten…“, Ordnermenü „Neu in „X“…“, Zurücksetzen nur des gewählten Typs, `Connect via SSH`) |
+| M1 Menütaste auf Zeilenknopf | ADDRESSED | `VaultTree.tsx:262-269`: `onKeyDown` am `span.tree-row-actions` mit `isMenuKey` → `preventDefault`, `markKeyMenu`, `openMenu(…, event.target)` |
+| M2 Speichern schreibt alle Gruppen | ADDRESSED (Grenzfall akzeptiert, s. 6.2) | `tree-actions-draft.ts:13-19` schreibt nur Gruppen, deren Entwurf vom Anfangsentwurf abweicht; `TreeActionsDialog.tsx:42-43, 89` merkt `initial`. Basis ist weiterhin die aktuelle `settings`-Prop, damit bleiben während des Dialogs synchronisierte, unberührte Gruppen erhalten (Folge b). Test `tree-actions-draft.test.ts:60-74` |
+| M3 Vorschauzeile | ADDRESSED (Hinweistext) | `de-DE/app.json:450` „…, sofern für den Eintrag verfügbar, …“, `en-US/app.json:450` „… when available for the entry …“. Platzhalter und Parität grün |
+| M4 harte Breite | ADDRESSED | `navigation-ui.css:71`, `settings-ui.css:79`: `min-width: calc(var(--control-md) * 2)` |
+| M5 Knoten-Snapshot im Menü | ADDRESSED | `VaultTree.tsx:217-220`: `menuNode = findTreeNode(nodes, menu.node.id)`; `:292-293` rendern mit `menuNode` (Label und Einträge), `run`/`menuFor` arbeiten am Live-Knoten |
+| M6 „Neuer Ordner“ im gebundenen Neu-Menü | ADDRESSED | `App.tsx:1082`: `disabled: newMenu.parentId !== undefined ? false : !canCreateFolder` |
+| M7 Fokus-Rückkehr | ADDRESSED | Menü: `VaultTree.tsx:84-93` (Auslöser merken, per `requestAnimationFrame` nur fokussieren, wenn er noch im DOM ist und der Fokus auf `body` liegt), Auslöser gesetzt bei Menütaste (`:250`, `:268`) und „…“ (`:278`), nicht bei Mausklick. Dialog: `App.tsx:301-307` mit `data-node-id` am Namensknopf (`VaultTree.tsx:237`), gesetzt nur aus dem Baummenü (`App.tsx:1103`) |
+| M8 Ledger-Minors | ADDRESSED / ACCEPTED | `TreeActionIcon.tsx:27, 32`: Klasse `tree-action-icon` entfernt. ↑ ↓ × mit `aria-label` bleiben wie im Review akzeptiert |
+
+### 6.2 Geprüfte Risiken der Fixes
+
+- **`runTreeAction` = altes `runAction`:** Zeilenweise verglichen. Reihenfolge (busy → hidden → blocked → switch), alle 14 Fälle und die Ziel-IDs sind identisch. `ctx.nodes` ist dieselbe `nodes`-Prop wie vorher (`ctxFor`, `VaultTree.tsx:188`). `runtimes` kapselt den alten Ausdruck (`expandedHosts` → `onExpand`, sonst `toggleHost`) unverändert. `onOpenFiles` wird weiterhin ohne `reuse` aufgerufen (R-TC-8). `notify(title, undefined)` → `notify.info(title, undefined)` ist gleichwertig zum alten `notify.info(title)` (`options?` in `notice-store.ts:64`). Keine Verhaltensänderung.
+- **M2, Grenzfall „Gruppe nur mit unbekannten IDs, auf Standard zurückgesetzt“:** Die gespeicherte Gruppe wirkt in 0.39 bereits wie der Standard, der Anfangsentwurf ist also der Standard. „Standard wiederherstellen“ ändert den Entwurf nicht, die Gruppe wird nicht geschrieben und die unbekannten IDs bleiben im Vault. In dieser Version ist das ohne sichtbare Folge (Anzeige und Verhalten = Standard). Eine neuere Version zeigt danach weiter ihre eigene Belegung, obwohl der Nutzer in der älteren Version „Standard“ gedrückt hat. Das entspricht R-TC-14 („nur ergänzen“, eine ältere Version entfernt nichts, was sie nicht versteht) und betrifft nur gemischte Versionsstände. **ACCEPTED**, kein Fix. Abweichung zum Fix-Vorschlag („oder die zurückgesetzt wurden“): Zurücksetzen wird nicht gesondert verfolgt; nur dieser Grenzfall ist betroffen.
+- **M5, Render-Schleife:** Keine. `menuGone` ist ein abgeleiteter Wert; der Effekt (`VaultTree.tsx:220`) setzt `menu` einmal auf `null`, danach ist `menuGone` `false` und der Effekt läuft nicht erneut. Im Zwischenrender verhindert `menu && !menuGone` (`:292`) das Rendern mit `undefined`. Das Wurzelmenü (`node: null`) ist nicht betroffen. Der Effekt umgeht `closeMenu`, `menuTrigger` bleibt dann gesetzt, wird aber beim nächsten `openMenu` (`:214`) überschrieben; der Auslöser gehörte meist zum gelöschten Knoten und ist nicht mehr im DOM. Harmlos.
+- **M7, Dialoge und Umbenennen:** `ContextMenu` ruft `onClose()` vor `onSelect()` (`ContextMenu.tsx:98, 105`), der Fokus wird erst im nächsten Frame gesetzt und nur, wenn `document.activeElement` `body` ist. Umbenennen ersetzt den Namensknopf durch das Formular, der Auslöser ist dann nicht mehr verbunden (`isConnected`). Lösch- und Einstellungsdialog öffnen per `showModal` im selben Commit und halten den Fokus, damit greift die Rückkehr nicht. Mausklick setzt keinen Auslöser. Klick außerhalb auf eine nicht fokussierbare Fläche holt den Fokus zur Zeile zurück; das ist erwünscht. Kein Konflikt gefunden, ein Restpunkt siehe N1.
+- **M1, Doppelung mit nativem `contextmenu`:** Keine. Das native Ereignis der Menütaste bzw. von Shift+F10 hat `button !== 2`, `isKeyboardContextMenu` liefert dafür immer `true`, und der Zeilen-Handler (`VaultTree.tsx:226`) bricht ab. Kein Vorfahre hat einen eigenen `isMenuKey`-Handler (nur `ContainerDock`, `DetailDock`). Der Namensknopf hat seinen eigenen Handler, ist kein Kind des `span`, eine Doppelung zwischen den beiden ist ausgeschlossen.
+
+### 6.3 Neue Befunde (nur im Fix-Diff)
+
+**Critical:** keine. **Important:** keine.
+
+**Minor**
+
+**N1 – `treeReturnNodeId` wird beim Sperren nicht gelöscht.**
+`src/renderer/src/App.tsx:732` setzt beim Sperren `setAppDialog(null)` und löscht `settingsReturnFocus`, aber nicht `treeReturnNodeId` (`:176`). *Fehlerszenario:* Baummenü → „Einstellungen…“ öffnet den Dialog, der Vault sperrt per Zeitablauf, der Nutzer entsperrt und öffnet später die Einstellungen (Strg+,). Beim Schließen setzt `closeDialogs` zuerst den Fokus auf den Auslöser der Einstellungen und im selben Frame danach auf die alte Baumzeile (`:304-307`). Der Fokus landet in der Baumzeile statt dort, wo der Nutzer war. Keine Ausführung, nur Fokus. *Fix:* In `afterLock` (`:732`) zusätzlich `treeReturnNodeId.current = null;`, optional auch in `openSettings` (`:293`).
+
+### 6.4 Restbefunde für den Nutzer
+
+- N1 (Minor, Fokus nach Sperren), einzeilig behebbar, blockiert nicht.
+- M2-Grenzfall (ACCEPTED): „Standard wiederherstellen“ auf einer Gruppe, die nur IDs einer neueren Version enthält, lässt diese IDs im Vault stehen. In 0.39 ohne sichtbare Folge.
+- M8 (ACCEPTED): ↑ ↓ × als Textzeichen mit `aria-label`.
+- Abnahmepunkte 3 (Abbrechen/Esc), Fokus-Rückkehr (M7) und Menütaste auf Zeilenknöpfen (M1) haben keine Unit-Tests und bleiben bei der run-app-Szene T10 bzw. der Sichtprüfung der Portable-Exe.
+
+### 6.5 Endurteil
+
+**ready** · 0 Critical · 0 Important · 1 Minor (neu: N1) · alle 10 Befunde ADDRESSED (M2-Grenzfall und M8-Rest ACCEPTED)
