@@ -42,6 +42,12 @@ export function moveQuick(quick: readonly TreeActionId[], from: number, to: numb
   return next;
 }
 
+/** Target index for moveQuick when `from` is dropped before/after the item at `over`. */
+export function dropIndex(from: number, over: number, position: 'before' | 'after'): number {
+  const slot = position === 'before' ? over : over + 1;
+  return from < slot ? slot - 1 : slot;
+}
+
 /** Only this group goes back to DEFAULT_TREE_ACTIONS. */
 export function resetGroup(draft: TreeActionsDraft, group: TreeActionGroup): TreeActionsDraft {
   return { ...draft, [group]: copy(DEFAULT_TREE_ACTIONS[group]) };

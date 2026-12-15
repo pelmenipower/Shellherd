@@ -43,6 +43,11 @@ describe('TreeActionsDialog', () => {
     const upFirst = list.slice(list.lastIndexOf('<button', at(list, 'aria-label="SSH verbinden nach oben"')));
     expect(upFirst.slice(0, upFirst.indexOf('>'))).toContain('disabled=""');
   });
+  it('makes the list items draggable unless busy', () => {
+    const list = render().split('tree-actions-list')[1]!;
+    expect((list.match(/draggable="true"/g) ?? []).length).toBe(3);
+    expect(render(true).split('tree-actions-list')[1]).not.toContain('draggable="true"');
+  });
   it('previews a row with exactly two action icons plus the more button, and the menu bar with all labels', () => {
     const markup = render();
     const preview = markup.slice(markup.indexOf('tree-actions-preview"'), markup.indexOf('</section>'));

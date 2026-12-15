@@ -1,11 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import type { DragEvent, KeyboardEvent } from 'react';
 import type { VaultSettings } from '../../../shared/vault/types';
 import { useNativeSurfaceBlock } from '../native-surface';
 import { t, useT } from '../i18n';
 import { TREE_ACTION_GROUPS, treeActionLabel } from '../tree-actions';
 import type { TreeActionBindingValue, TreeActionGroup, TreeActionId } from '../tree-actions';
-import { addQuick, doubleClickOptions, draftFromSettings, moveQuick, quickCandidates, removeQuick, resetGroup, settingsFromDraft } from '../tree-actions-draft';
+import { addQuick, doubleClickOptions, draftFromSettings, dropIndex, moveQuick, quickCandidates, removeQuick, resetGroup, settingsFromDraft } from '../tree-actions-draft';
 import type { TreeActionsDraft } from '../tree-actions-draft';
 import { TreeActionIcon, TreeMoreIcon } from './TreeActionIcon';
 import '../settings-ui.css';
@@ -29,6 +29,8 @@ const groupLabel = (group: TreeActionGroup): string => ({
   folder: t('app:treeActionsDialog.group.folder'),
 } as const satisfies Record<TreeActionGroup, string>)[group];
 
+const ACTION_MIME = 'application/x-shellherd-tree-action';
+
 type FocusTarget = 'item' | 'up' | 'down';
 
 /** Double-click and quick actions per connection type, edited as a draft and saved at once. */
@@ -42,6 +44,8 @@ export function TreeActionsDialog({ settings, initialGroup, busy, onSave, onClos
   const [candidate, setCandidate] = useState<TreeActionId | ''>('');
   const [failed, setFailed] = useState(false);
   const [focusAfter, setFocusAfter] = useState<{ index: number; target: FocusTarget } | null>(null);
+  const [dragging, setDragging] = useState<number | null>(null);
+  const [dropHint, setDropHint] = useState<{ index: number; position: 'before' | 'after' } | null>(null);
   useNativeSurfaceBlock(true);
   useEffect(() => { dialogRef.current?.showModal(); }, []);
   useEffect(() => {
@@ -66,6 +70,18 @@ export function TreeActionsDialog({ settings, initialGroup, busy, onSave, onClos
     event.preventDefault();
     const onButton = event.target instanceof HTMLElement ? event.target.dataset.move : undefined;
     move(index, index + (event.key === 'ArrowUp' ? -1 : 1), onButton === 'up' || onButton === 'down' ? onButton : 'item');
+  };
+  const endDrag = (): void => { setDragging(null); setDropHint(null); };
+  const hintFor = (event: DragEvent<HTMLLIElement>, index: number): { index: number; position: 'before' | 'after' } => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return { index, position: event.clientY < rect.top + rect.height / 2 ? 'before' : 'after' };
+  };
+  const dropOn = (hint: { index: number; position: 'before' | 'after' }): void => {
+    const from = dragging;
+    endDrag();
+    if (from === null) return;
+    const to = dropIndex(from, hint.index, hint.position);
+    if (to !== from) { change({ quick: moveQuick(value.quick, from, to) }); setFocusAfter({ index: to, target: 'item' }); }
   };
   const save = async (): Promise<void> => {
     try {
@@ -101,7 +117,19 @@ export function TreeActionsDialog({ settings, initialGroup, busy, onSave, onClos
       <ol className="tree-actions-list" ref={listRef} aria-labelledby={`${id}-quick`}>
         {value.quick.map((action, index) => {
           const label = treeActionLabel(action, group);
-          return <li key={action} tabIndex={0} onKeyDown={event => onItemKeyDown(event, index)}>
+          const hint = dropHint && dragging !== null && dropHint.index === index ? ` is-drop-${dropHint.position}` : '';
+          return <li key={action} tabIndex={0} onKeyDown={event => onItemKeyDown(event, index)}
+            className={`${dragging === index ? 'is-dragging' : ''}${hint}`.trim() || undefined}
+            draggable={busy ? undefined : true}
+            onDragStart={busy ? undefined : event => { event.dataTransfer.setData(ACTION_MIME, action); event.dataTransfer.effectAllowed = 'move'; setDragging(index); }}
+            onDragEnd={endDrag}
+            onDragOver={event => {
+              if (dragging === null) return;
+              event.preventDefault();
+              event.dataTransfer.dropEffect = 'move';
+              setDropHint(hintFor(event, index));
+            }}
+            onDrop={event => { event.preventDefault(); if (dragging !== null) dropOn(hintFor(event, index)); }}>
             <TreeActionIcon id={action} />
             <span className="tree-actions-label">{label}</span>
             <button type="button" className="secondary-button tree-actions-button" data-move="up" disabled={busy || index === 0}

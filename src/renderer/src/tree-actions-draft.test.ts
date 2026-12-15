@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { VaultSettings } from '../../shared/vault/types';
 import { DEFAULT_TREE_ACTIONS, TREE_ACTION_GROUPS } from './tree-actions';
-import { addQuick, doubleClickOptions, draftFromSettings, moveQuick, quickCandidates, removeQuick, resetGroup, settingsFromDraft } from './tree-actions-draft';
+import { addQuick, doubleClickOptions, dropIndex, draftFromSettings, moveQuick, quickCandidates, removeQuick, resetGroup, settingsFromDraft } from './tree-actions-draft';
 
 const settings = { autoLockMinutes: 5, confirmBeforeClosingSession: true } as unknown as VaultSettings;
 
@@ -54,5 +54,20 @@ describe('tree actions draft', () => {
     expect(changed.treeActions).toEqual({ ssh: { doubleClick: 'files', quick: ['connect', 'docker', 'edit'] } });
     const back = settingsFromDraft(changed, resetGroup(draftFromSettings(changed), 'ssh'));
     expect(back.treeActions).toBeUndefined();
+  });
+});
+
+describe('dropIndex', () => {
+  it('maps a drop position to the moveQuick target', () => {
+    expect(dropIndex(0, 2, 'before')).toBe(1);
+    expect(dropIndex(0, 2, 'after')).toBe(2);
+    expect(dropIndex(3, 1, 'before')).toBe(1);
+    expect(dropIndex(3, 1, 'after')).toBe(2);
+  });
+  it('leaves the order unchanged when dropping on itself or its neighbour gap', () => {
+    expect(dropIndex(1, 1, 'before')).toBe(1);
+    expect(dropIndex(1, 1, 'after')).toBe(1);
+    expect(dropIndex(1, 2, 'before')).toBe(1);
+    expect(dropIndex(2, 1, 'after')).toBe(2);
   });
 });
