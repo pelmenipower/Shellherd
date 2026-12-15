@@ -19,13 +19,34 @@ describe('TreeActionsDialog', () => {
     expect(markup).toContain('Bedienung des Verbindungsbaums');
     expect(markup).toContain('aria-labelledby');
   });
-  it('offers the six groups with the scope hint, preselecting the initial group', () => {
+  it('offers the six groups as tabs in a fixed order, without an "applies to" select', () => {
     const markup = render();
-    const scope = markup.slice(at(markup, 'Gilt für'), at(markup, 'Doppelklick'));
-    expect((scope.match(/<option/g) ?? []).length).toBe(6);
-    expect(scope).toContain('<option value="ssh" selected="">SSH-Verbindungen');
+    const tabs = markup.slice(at(markup, 'role="tablist"'), at(markup, 'role="tabpanel"'));
+    expect((tabs.match(/role="tab"/g) ?? []).length).toBe(6);
+    const labels = ['>SSH<', '>SFTP<', '>Remotedesktop<', '>Lokale Terminals und KI-Agenten<', '>Kubernetes-Cluster<', '>Ordner<'].map(l => at(tabs, l));
+    expect(labels.every(i => i > -1)).toBe(true);
+    expect([...labels].sort((x, y) => x - y)).toEqual(labels);
+    expect(markup).not.toContain('Gilt für</label>');
     expect(markup).toContain('Gilt für alle Einträge dieses Typs');
-    expect(render(false, 'folder')).toContain('<option value="folder" selected="">Ordner');
+  });
+  it.each([['ssh', 'SSH'], ['folder', 'Ordner']] as const)('activates only the initial tab (%s)', (group, label) => {
+    const tabs = render(false, group).match(/<button[^>]*role="tab"[^>]*>[^<]*<\/button>/g) ?? [];
+    const selected = tabs.filter(tab => tab.includes('aria-selected="true"'));
+    expect(selected.length).toBe(1);
+    expect(selected[0]).toContain(`>${label}<`);
+    expect(selected[0]).toContain('tabindex="0"');
+    expect(tabs.filter(tab => tab.includes('tabindex="-1"')).length).toBe(5);
+  });
+  it('labels the tabpanel by the active tab', () => {
+    const markup = render(false, 'folder');
+    const tab = markup.match(/<button[^>]*id="([^"]+)"[^>]*aria-selected="true"/)![1]!;
+    expect(markup).toMatch(/<section role="tabpanel"[^>]*aria-labelledby="/);
+    expect(markup).toContain(`aria-labelledby="${tab}"`);
+  });
+  it('puts the double-click select before the context menu bar heading', () => {
+    const panel = render().slice(at(render(), 'role="tabpanel"'));
+    expect(at(panel, 'Doppelklick')).toBeGreaterThan(-1);
+    expect(at(panel, 'Doppelklick')).toBeLessThan(at(panel, 'Leiste im Kontextmenü'));
   });
   it('selects the stored double-click action', () => {
     expect(render()).toContain('<option value="files" selected="">SFTP öffnen');
@@ -48,17 +69,20 @@ describe('TreeActionsDialog', () => {
     expect((list.match(/draggable="true"/g) ?? []).length).toBe(3);
     expect(render(true).split('tree-actions-list')[1]).not.toContain('draggable="true"');
   });
-  it('previews a row with exactly two action icons plus the more button, and the menu bar with all labels', () => {
+  it('previews only the menu bar with all labels and no buttons', () => {
     const markup = render();
-    const preview = markup.slice(markup.indexOf('tree-actions-preview"'), markup.indexOf('</section>'));
+    const preview = markup.slice(markup.indexOf('tree-actions-preview"'), markup.indexOf('</section>', markup.indexOf('tree-actions-preview"')));
     expect(preview).toContain('aria-hidden="true"');
-    const row = preview.slice(preview.indexOf('tree-actions-preview-row'), preview.indexOf('context-menu-bar'));
-    expect((row.match(/data-action="(?!more)[a-zA-Z]+"/g) ?? []).length).toBe(2);
-    expect(row).toContain('data-action="more"');
-    expect(row).toContain('web-01');
-    const bar = preview.slice(preview.indexOf('context-menu-bar'));
-    for (const label of ['SSH verbinden', 'Docker öffnen', 'Bearbeiten…']) expect(bar).toContain(label);
+    expect(preview).not.toContain('tree-actions-preview-row');
+    expect(preview).not.toContain('data-action="more"');
+    for (const label of ['SSH verbinden', 'Docker öffnen', 'Bearbeiten…']) expect(preview).toContain(label);
     expect(preview).not.toContain('<button');
+  });
+  it('says so when the bar is empty', () => {
+    const empty = renderToStaticMarkup(createElement(TreeActionsDialog, { settings: { ...settings, treeActions: { ssh: { doubleClick: 'connect', quick: [] } } } as unknown as VaultSettings,
+      initialGroup: 'ssh', busy: false, onSave: async () => true, onClose: () => {} }));
+    expect(empty).toContain('Keine Leiste im Kontextmenü.');
+    expect(render()).not.toContain('Keine Leiste im Kontextmenü.');
   });
   it('has the form actions and offers only candidates for adding', () => {
     const markup = render();

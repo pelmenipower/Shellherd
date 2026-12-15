@@ -19,6 +19,7 @@ import { FileTypeSetting } from './FileTypeSetting';
 import { UpdateSetting } from './UpdateSetting';
 import { HelloSetting } from './HelloSetting';
 import { ConfirmDialog } from './ConfirmDialog';
+import { nextTabIndex } from '../tab-keys';
 import '../settings-ui.css';
 
 export interface SettingsDialogProps {
@@ -161,12 +162,10 @@ export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus =
   function select(section: SettingsSection): void { setSelected(section); rememberSettingsSection(section); }
   function onTabKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
     if (!(event.target instanceof HTMLElement) || event.target.getAttribute('role') !== 'tab') return;
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-    event.preventDefault();
     const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-    const current = buttons.indexOf(event.target as HTMLButtonElement);
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
-      : (current + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length;
+    const next = nextTabIndex(event.key, buttons.indexOf(event.target as HTMLButtonElement), buttons.length);
+    if (next === null) return;
+    event.preventDefault();
     select(sections[next]!);
     buttons[next]!.focus();
   }

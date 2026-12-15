@@ -3,16 +3,17 @@ import type { DragEvent, KeyboardEvent } from 'react';
 import type { VaultSettings } from '../../../shared/vault/types';
 import { useNativeSurfaceBlock } from '../native-surface';
 import { t, useT } from '../i18n';
+import { nextTabIndex } from '../tab-keys';
 import { TREE_ACTION_GROUPS, treeActionLabel } from '../tree-actions';
 import type { TreeActionBindingValue, TreeActionGroup, TreeActionId } from '../tree-actions';
 import { addQuick, doubleClickOptions, draftFromSettings, dropIndex, moveQuick, quickCandidates, removeQuick, resetGroup, settingsFromDraft } from '../tree-actions-draft';
 import type { TreeActionsDraft } from '../tree-actions-draft';
-import { TreeActionIcon, TreeMoreIcon } from './TreeActionIcon';
+import { TreeActionIcon } from './TreeActionIcon';
 import '../settings-ui.css';
 
 export interface TreeActionsDialogProps {
   settings: VaultSettings;
-  /** Preselected in "Gilt für". */
+  /** Tab that is active when the dialog opens. */
   initialGroup: TreeActionGroup;
   busy: boolean;
   onSave: (settings: VaultSettings) => Promise<boolean>;
@@ -33,11 +34,12 @@ const ACTION_MIME = 'application/x-shellherd-tree-action';
 
 type FocusTarget = 'item' | 'up' | 'down';
 
-/** Double-click and quick actions per connection type, edited as a draft and saved at once. */
+/** Double-click and context menu bar per connection type, one tab per type, edited as one draft and saved at once. */
 export function TreeActionsDialog({ settings, initialGroup, busy, onSave, onClose }: TreeActionsDialogProps) {
   const { t } = useT();
   const id = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
   const [initial] = useState<TreeActionsDraft>(() => draftFromSettings(settings));
   const [draft, setDraft] = useState<TreeActionsDraft>(initial);
@@ -48,7 +50,11 @@ export function TreeActionsDialog({ settings, initialGroup, busy, onSave, onClos
   const [dragging, setDragging] = useState<number | null>(null);
   const [dropHint, setDropHint] = useState<{ index: number; position: 'before' | 'after' } | null>(null);
   useNativeSurfaceBlock(true);
-  useEffect(() => { dialogRef.current?.showModal(); }, []);
+  useEffect(() => {
+    dialogRef.current?.showModal();
+    // showModal may focus an inactive tab; start on the active one.
+    tabsRef.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus();
+  }, []);
   useEffect(() => {
     if (!focusAfter) return;
     const item = listRef.current?.children[focusAfter.index] as HTMLElement | undefined;
@@ -92,23 +98,30 @@ export function TreeActionsDialog({ settings, initialGroup, busy, onSave, onClos
       setFailed(true);
     }
   };
-  const previewName = group === 'folder' ? t('app:treeActionsDialog.sampleFolder') : t('app:treeActionsDialog.sampleName');
+  const selectGroup = (next: TreeActionGroup): void => { setGroup(next); setCandidate(''); };
+  const onTabKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (!(event.target instanceof HTMLElement) || event.target.getAttribute('role') !== 'tab') return;
+    const next = nextTabIndex(event.key, TREE_ACTION_GROUPS.indexOf(group), TREE_ACTION_GROUPS.length);
+    if (next === null) return;
+    event.preventDefault();
+    selectGroup(TREE_ACTION_GROUPS[next]!);
+    tabsRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+  };
 
   return (
     <dialog ref={dialogRef} className="confirm-dialog tree-actions-dialog" data-instant="" aria-labelledby={`${id}-title`}
       onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
       <h2 id={`${id}-title`}>{t('app:treeActionsDialog.title')}</h2>
-      <div className="settings-field">
-        <label htmlFor={`${id}-group`}>{t('app:treeActionsDialog.appliesTo')}</label>
-        <select id={`${id}-group`} value={group} disabled={busy} aria-describedby={`${id}-scope`}
-          onChange={event => { setGroup(event.target.value as TreeActionGroup); setCandidate(''); }}>
-          {TREE_ACTION_GROUPS.map(g => <option key={g} value={g}>{groupLabel(g)}</option>)}
-        </select>
+      <div role="tablist" className="settings-tabs" aria-label={t('app:treeActionsDialog.tabsLabel')} ref={tabsRef} onKeyDown={onTabKeyDown}>
+        {TREE_ACTION_GROUPS.map(g => <button key={g} type="button" className="settings-tab" role="tab" id={`${id}-tab-${g}`}
+          aria-selected={g === group} aria-controls={`${id}-panel`} tabIndex={g === group ? 0 : -1}
+          onClick={() => selectGroup(g)}>{groupLabel(g)}</button>)}
       </div>
+      <section role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-tab-${group}`} className="tree-actions-panel">
       <p className="settings-hint" id={`${id}-scope`}>{t('app:treeActionsDialog.scopeHint')}</p>
       <div className="settings-field">
         <label htmlFor={`${id}-dblclick`}>{t('app:treeActionsDialog.doubleClick')}</label>
-        <select id={`${id}-dblclick`} value={value.doubleClick} disabled={busy}
+        <select id={`${id}-dblclick`} aria-describedby={`${id}-scope`} value={value.doubleClick} disabled={busy}
           onChange={event => change({ doubleClick: event.target.value as TreeActionId })}>
           {doubleClickOptions(group).map(action => <option key={action} value={action}>{treeActionLabel(action, group)}</option>)}
         </select>
@@ -157,16 +170,12 @@ export function TreeActionsDialog({ settings, initialGroup, busy, onSave, onClos
       <p className="settings-hint">{t('app:treeActionsDialog.keyboardHint')}</p>
       <section className="tree-actions-preview" aria-hidden="true">
         <span className="tree-actions-preview-title">{t('app:treeActionsDialog.preview')}</span>
-        <span className="tree-actions-preview-row">
-          <span className="tree-actions-preview-name">{previewName}</span>
-          <span className="tree-actions-preview-icons">
-            {value.quick.slice(0, 2).map(action => <span key={action} className="tree-actions-preview-icon"><TreeActionIcon id={action} /></span>)}
-            <span className="tree-actions-preview-icon"><TreeMoreIcon /></span>
+        {value.quick.length > 0
+          ? <span className="context-menu-bar">
+            {value.quick.map(action => <span key={action} className="context-menu-bar-item"><TreeActionIcon id={action} />{treeActionLabel(action, group)}</span>)}
           </span>
-        </span>
-        {value.quick.length > 0 && <span className="context-menu-bar">
-          {value.quick.map(action => <span key={action} className="context-menu-bar-item"><TreeActionIcon id={action} />{treeActionLabel(action, group)}</span>)}
-        </span>}
+          : <span className="tree-actions-preview-empty">{t('app:treeActionsDialog.previewEmpty')}</span>}
+      </section>
       </section>
       {failed && <p className="field-error" role="alert">{t('app:treeActionsDialog.saveFailed')}</p>}
       <div className="form-actions">

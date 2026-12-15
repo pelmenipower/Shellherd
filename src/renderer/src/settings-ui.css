@@ -72,8 +72,5 @@
 .tree-actions-add select { flex: 1; min-width: 0; }
 .tree-actions-preview { display: grid; gap: var(--space-6); margin-top: var(--space-12); padding: var(--space-8); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-bg-raised); color: var(--color-text); font-size: var(--fs-md); }
 .tree-actions-preview-title { color: var(--color-text-muted); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .04em; }
-.tree-actions-preview-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); min-height: var(--control-md); padding: 0 var(--space-8); border-radius: var(--radius-sm); background: var(--color-bg-active); }
-.tree-actions-preview-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tree-actions-preview-icons { display: flex; gap: var(--space-2); flex-shrink: 0; }
-.tree-actions-preview-icon { display: inline-flex; align-items: center; justify-content: center; width: var(--control-sm); height: var(--control-sm); }
+.tree-actions-preview-empty { color: var(--color-text-muted); font-size: var(--fs-sm); }
 .tree-actions-preview .context-menu-bar-item { display: flex; flex: 1 1 0; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); min-width: calc(var(--control-md) * 2); padding: var(--space-6) var(--space-4); border-radius: var(--radius-sm); text-align: center; font-size: var(--fs-xs); }

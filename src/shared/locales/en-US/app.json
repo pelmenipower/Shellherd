@@ -344,8 +344,8 @@
       }
     },
     "treeActions": {
-      "manage": "Connection tree controls…",
-      "hint": "Double-click and quick actions per connection type."
+      "manage": "Double-click and context menu…",
+      "hint": "Sets per connection type what a double-click in the connection tree does and which actions appear at the top of the context menu."
     }
   },
   "icons": {
@@ -435,20 +435,20 @@
   },
   "treeActionsDialog": {
     "title": "Connection tree controls",
-    "appliesTo": "Applies to",
+    "tabsLabel": "Connection types",
     "scopeHint": "Applies to all entries of this type in this vault, also on other synced devices.",
     "group": {
-      "ssh": "SSH connections",
-      "sftp": "SFTP connections",
-      "rdp": "Remote desktop connections",
+      "ssh": "SSH",
+      "sftp": "SFTP",
+      "rdp": "Remote desktop",
       "local": "Local terminals and AI agents",
       "kubernetes": "Kubernetes clusters",
       "folder": "Folders"
     },
     "doubleClick": "Double-click",
-    "quick": "Quick actions",
-    "quickHint": "The first two appear in the row when available for the entry, all of them in the context menu bar.",
-    "quickEmpty": "No quick actions. All actions stay available in the menu.",
+    "quick": "Context menu bar",
+    "quickHint": "Shown at the top of the context menu when available for the entry. All other actions follow below.",
+    "quickEmpty": "The bar is empty. All actions stay available in the context menu.",
     "keyboardHint": "Change the order: drag or press Alt+Up/Down.",
     "addLabel": "Add action",
     "add": "Add",
@@ -458,8 +458,7 @@
     "moveDownNamed": "Move {{action}} down",
     "removeNamed": "Remove {{action}}",
     "preview": "Preview",
-    "sampleName": "web-01",
-    "sampleFolder": "Production",
+    "previewEmpty": "No bar in the context menu.",
     "reset": "Restore defaults",
     "saveFailed": "Not saved."
   }
