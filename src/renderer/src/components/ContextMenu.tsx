@@ -22,6 +22,12 @@ export function barStep(key: 'ArrowLeft' | 'ArrowRight', index: number, count: n
   return (index + (key === 'ArrowRight' ? 1 : -1) + count) % count;
 }
 
+/** A contextmenu inside an open menu (right-click, or the menu key's keyup on a focused item) must not reach the host's handler. */
+export function swallowContextMenu(event: { preventDefault(): void; stopPropagation(): void }): void {
+  event.preventDefault();
+  event.stopPropagation();
+}
+
 interface ContextMenuProps {
   x: number;
   y: number;
@@ -72,7 +78,7 @@ export function ContextMenu({ x, y, label, entries, onClose }: ContextMenuProps)
   }, [onClose]);
 
   return <div ref={menu} className="context-menu" role="menu" aria-label={label} style={{ left: x, top: y }}
-    onContextMenu={event => event.preventDefault()}
+    onContextMenu={swallowContextMenu}
     onKeyDown={event => {
       if (event.key === 'Escape' || event.key === 'Tab') { event.preventDefault(); onClose(); return; }
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {

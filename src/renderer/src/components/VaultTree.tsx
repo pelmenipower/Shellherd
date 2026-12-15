@@ -262,7 +262,7 @@ export function VaultTree({ nodes, selectedNodeId, disabled, onSelect, onConnect
     onDragOver={event => { if (!dragging || !onMove) return; event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setDropHint({ id: null, kind: 'into' }); }}
     onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropHint(null); }}
     onDrop={event => { event.preventDefault(); dropOn({ id: null, kind: 'into' }); }}
-    onContextMenu={event => { if ((event.target as HTMLElement).closest('input')) return; event.preventDefault(); openMenu(event.clientX, event.clientY, null); }}>
+    onContextMenu={event => { if ((event.target as HTMLElement).closest('input')) return; event.preventDefault(); if (isKeyboardContextMenu(event)) return; openMenu(event.clientX, event.clientY, null); }}>
     {menu && !menuGone && <ContextMenu x={menu.x} y={menu.y} label={menuNode ? t('vault:tree.menuLabel', { name: menuNode.name }) : t('vault:tree.menuCreate')}
       entries={menuNode ? menuFor(menuNode) : rootEntries()} onClose={closeMenu} />}
     <input className="tree-search" type="search" aria-label={t('vault:tree.searchAria')} placeholder={t('vault:tree.searchPlaceholder')} value={query}

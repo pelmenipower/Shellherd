@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
-import { barStep, clampMenuPosition, ContextMenu, type ContextMenuEntry } from './ContextMenu';
+import { describe, expect, it, vi } from 'vitest';
+import { barStep, clampMenuPosition, ContextMenu, swallowContextMenu,type ContextMenuEntry } from './ContextMenu';
 
 const render = (entries: ContextMenuEntry[]) => renderToStaticMarkup(createElement(ContextMenu, { x: 0, y: 0, label: 'Menü', entries, onClose: () => {} }));
 
@@ -12,6 +12,15 @@ describe('barStep', () => {
     expect(barStep('ArrowRight', 2, 3)).toBe(0);
     expect(barStep('ArrowLeft', 1, 3)).toBe(0);
     expect(barStep('ArrowLeft', 0, 3)).toBe(2);
+  });
+});
+
+describe('swallowContextMenu', () => {
+  it('prevents the default and stops propagation exactly once each', () => {
+    const event = { preventDefault: vi.fn(), stopPropagation: vi.fn() };
+    swallowContextMenu(event);
+    expect(event.preventDefault).toHaveBeenCalledTimes(1);
+    expect(event.stopPropagation).toHaveBeenCalledTimes(1);
   });
 });
 
