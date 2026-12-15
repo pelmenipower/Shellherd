@@ -1971,15 +1971,21 @@ const blocks = {
       await closeMenu();
       // Menu key on the focused name button opens the menu; Esc returns the focus to that name button.
       await pause(400);
-      await evaluate(`${nodeButton('web-01')}.focus()`);
-      await key('ContextMenu');
-      try { await waitFor('Menü per Menütaste', `document.querySelector('.context-menu .context-menu-title span')?.textContent.trim() === 'web-01'`, { timeout: 5000 }); }
-      catch { fail('Schritt 6: Menütaste am Namensknopf von web-01', 'Menü von web-01', await menuTitle()); }
-      await key('Escape');
-      await waitFor('Menü nach Esc geschlossen', `!document.querySelector('.context-menu')`, { timeout: 5000 });
-      const focusBack = await evaluate(`document.activeElement === ${nodeButton('web-01')}`);
-      if (!focusBack) fail('Schritt 6: Fokus nach Esc', 'Namensknopf von web-01', await evaluate(`document.activeElement?.className + ' ' + (document.activeElement?.title ?? '')`));
+      for (const chord of ['ContextMenu', 'Shift+F10']) {
+        await evaluate(`${nodeButton('web-01')}.focus()`);
+        await key(chord);
+        // The keyup (and the native contextmenu of the menu key) must be through before checking; a replaced menu would show up here.
+        await pause(300);
+        const menuState = await evaluate(`({ menus: document.querySelectorAll('.context-menu').length, title: document.querySelector('.context-menu .context-menu-title span')?.textContent.trim() ?? null, bar: document.querySelectorAll('.context-menu-bar').length })`);
+        if (menuState.menus !== 1 || menuState.title !== 'web-01' || menuState.bar < 1) fail(`Schritt 6: Menü nach Loslassen der Taste ${chord}`, 'Menü von web-01 mit Leiste', J(menuState));
+        await key('Escape');
+        await waitFor('Menü nach Esc geschlossen', `!document.querySelector('.context-menu')`, { timeout: 5000 });
+        const focusBack = await evaluate(`document.activeElement === ${nodeButton('web-01')}`);
+        if (!focusBack) fail(`Schritt 6: Fokus nach Esc (${chord})`, 'Namensknopf von web-01', await evaluate(`document.activeElement?.className + ' ' + (document.activeElement?.title ?? '')`));
+      }
       // A host that was never checked (ops-01) and one that failed (legacy-app) offer no Docker entry.
+      // A right-click within 500 ms of a menu key counts as that key's contextmenu (kube-menu-trigger DEDUPE_MS).
+      await pause(600);
       await openMenu('ops-01');
       const opsMenu = await menuLabels();
       if (opsMenu.includes('Docker öffnen') || opsMenu.includes('Podman öffnen')) fail('Schritt 6: nicht geprüfter Host ops-01', 'kein „Docker öffnen“', opsMenu);
@@ -2135,7 +2141,7 @@ const blocks = {
       // 11. Empty bar: menu without bar but with every function; the preview says so.
       await openDialogFromMenu('web-01');
       for (let guard = 0; await evaluate(`${count(`${DLG} .tree-actions-list > li`)} > 0`); guard++) {
-        if (guard > 8) fail('Schritt 11: Schnellzugriffe entfernen', 'leere Liste', await dialogList());
+        if (guard > 8) fail('Schritt 11: Leiste im Kontextmenü leeren', 'leere Liste', await dialogList());
         await evaluate(`document.querySelector('${DLG} .tree-actions-list > li button[aria-label$="entfernen"]').click()`);
         await pause(150);
       }

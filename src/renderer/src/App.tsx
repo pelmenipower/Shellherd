@@ -729,7 +729,7 @@ export default function App() {
     lockReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setLocked({ minutes, vaultId: vault.id });
     setVault(current => current && redactVault(current));
-    setAppDialog(null); setSyncLabOpen(false); setRemoteLabOpen(false); settingsReturnFocus.current = null;
+    setAppDialog(null); setSyncLabOpen(false); setRemoteLabOpen(false); settingsReturnFocus.current = null; treeReturnNodeId.current = null;
     // A clean editor holds the connection's stored secret in its draft; a dirty one is the user's unsaved input and stays.
     if (!editorDirty) setEditorOpen(false);
   }
