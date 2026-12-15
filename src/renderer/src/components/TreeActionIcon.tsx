@@ -26,10 +26,3 @@ const svgProps = {
 export function TreeActionIcon({ id }: { id: TreeActionId }) {
   return <svg data-action={id} {...svgProps}><path d={PATHS[id]} /></svg>;
 }
-
-/** The fixed "…" button of a tree row. */
-export function TreeMoreIcon() {
-  return <svg data-action="more" {...svgProps}>
-    <circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" />
-  </svg>;
-}
