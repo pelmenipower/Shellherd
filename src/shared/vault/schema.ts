@@ -251,6 +251,11 @@ export const TerminalSettingsSchema: z.ZodType<TerminalSettings> = z.object({
 
 const ViewColorSchema = z.enum(VIEW_COLORS);
 
+const TreeActionBindingSchema = z.object({
+    doubleClick: z.string().min(1).max(40).optional(),
+    quick: z.array(z.string().min(1).max(40)).max(16).optional(),
+});
+
 export const VaultSettingsSchema: z.ZodType<VaultSettings> = z.object({
     theme: z.enum(['dark', 'light', 'system']),
 
@@ -264,6 +269,10 @@ export const VaultSettingsSchema: z.ZodType<VaultSettings> = z.object({
         terminal: ViewColorSchema.optional(), files: ViewColorSchema.optional(), containers: ViewColorSchema.optional(),
         kubernetes: ViewColorSchema.optional(), rdp: ViewColorSchema.optional(),
     }).optional(), // not .strict(): see line 63
+    treeActions: z.object({
+        ssh: TreeActionBindingSchema.optional(), sftp: TreeActionBindingSchema.optional(), rdp: TreeActionBindingSchema.optional(),
+        local: TreeActionBindingSchema.optional(), kubernetes: TreeActionBindingSchema.optional(), folder: TreeActionBindingSchema.optional(),
+    }).optional(), // not .strict(): unknown ids stay strings and are filtered by effectiveTreeActions
 });
 
 export const AiProviderSchema = z.object({
