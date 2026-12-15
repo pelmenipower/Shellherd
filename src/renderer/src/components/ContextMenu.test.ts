@@ -1,5 +1,53 @@
+// @vitest-environment node
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { clampMenuPosition } from './ContextMenu';
+import { barStep, clampMenuPosition, ContextMenu, type ContextMenuEntry } from './ContextMenu';
+
+const render = (entries: ContextMenuEntry[]) => renderToStaticMarkup(createElement(ContextMenu, { x: 0, y: 0, label: 'Menü', entries, onClose: () => {} }));
+
+describe('barStep', () => {
+  it('moves right and left and wraps at both ends', () => {
+    expect(barStep('ArrowRight', 0, 3)).toBe(1);
+    expect(barStep('ArrowRight', 2, 3)).toBe(0);
+    expect(barStep('ArrowLeft', 1, 3)).toBe(0);
+    expect(barStep('ArrowLeft', 0, 3)).toBe(2);
+  });
+});
+
+describe('ContextMenu markup', () => {
+  it('renders a title with role presentation and hint', () => {
+    const markup = render([{ kind: 'title', label: 'web-01', hint: 'SSH' }]);
+    expect(markup).toContain('<div class="context-menu-title" role="presentation"><span>web-01</span><small>SSH</small></div>');
+  });
+  it('renders a title without hint', () => {
+    expect(render([{ kind: 'title', label: 'web-01' }])).not.toContain('<small>');
+  });
+  it('renders bar items as menuitems; blocked ones are aria-disabled, not disabled, and carry the reason', () => {
+    const markup = render([{ kind: 'bar', items: [
+      { label: 'Verbinden', icon: createElement('i'), onSelect: () => {} },
+      { label: 'SFTP', icon: createElement('i'), onSelect: () => {}, blocked: 'Host deaktiviert' },
+    ] }]);
+    expect(markup).toContain('class="context-menu-bar" role="presentation"');
+    expect(markup.match(/class="context-menu-bar-item"/g)).toHaveLength(2);
+    expect(markup).toContain('title="Verbinden"');
+    expect(markup).toContain('aria-disabled="true"');
+    expect(markup).toContain('title="Host deaktiviert"');
+    expect(markup).not.toContain('disabled=""');
+  });
+  it('keeps the existing item, heading and separator output', () => {
+    const markup = render([
+      { kind: 'heading', label: 'Dienste' },
+      { kind: 'item', label: 'Öffnen', hint: 'F2', onSelect: () => {} },
+      { kind: 'item', label: 'Aus', disabled: true, onSelect: () => {} },
+      { kind: 'separator' },
+    ]);
+    expect(markup).toContain('<div class="context-menu-heading" role="presentation">Dienste</div>');
+    expect(markup).toContain('<span>Öffnen</span><small>F2</small>');
+    expect(markup).toContain('disabled=""');
+    expect(markup).toContain('class="context-menu-separator" role="separator"');
+  });
+});
 
 describe('clampMenuPosition', () => {
   it('keeps the requested corner when the menu fits', () => {
