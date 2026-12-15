@@ -2,7 +2,7 @@ import { protocolAvailable } from '../platform';
 import { useCallback, useState } from 'react';
 import type { DragEvent } from 'react';
 import type { NodeDropTarget } from '../../../shared/vault/mutations';
-import type { ConnectionProtocol, VaultNode } from '../../../shared/vault/types';
+import type { ConnectionProtocol, TreeActionGroup, VaultNode, VaultSettings } from '../../../shared/vault/types';
 import { searchVaultNodes } from '../vault-search';
 import './navigation-ui.css';
 import { ConnectionIcon } from './ConnectionIcon';
@@ -49,6 +49,12 @@ interface VaultTreeProps {
   containers?: ContainerTreeProps;
   /** Edge colour per view kind for sub-entries; omitted shows no edge. */
   viewColors?: Record<ViewKind, ViewColor>;
+  /** Vault settings; treeActions decides quick actions and double-click. Omitted = defaults. */
+  settings?: VaultSettings;
+  /** Context menu "Einstellungen…": opens the tree controls dialog for this group. */
+  onOpenSettings?: (group: TreeActionGroup) => void;
+  /** Folder menu "Neu in „X“…": opens the existing "Neu" menu bound to folderId at (x, y). */
+  onNewIn?: (folderId: string, x: number, y: number) => void;
 }
 
 const NODE_MIME = 'application/x-shellherd-node';

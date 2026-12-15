@@ -41,7 +41,7 @@ import { containerConnection, containerViewConnection, isRunning, isWelcomeTab, 
 import type { TerminalConnection, TerminalTab } from './terminal-tabs';
 import { newClusterFromSsh } from './cluster-form';
 import type { KubeProbeResult, KubeViewSnapshot } from '../../shared/kubernetes';
-import type { AutoUploadBinding, KubernetesConnectionNode } from '../../shared/vault/types';
+import type { AutoUploadBinding, KubernetesConnectionNode, TreeActionGroup } from '../../shared/vault/types';
 import { connectionsIn, NEW_CONNECTION_KINDS, redactVault } from '../../shared/vault/connections';
 import { AppError } from '../../shared/errors';
 import type { UnlockVaultResult, VaultSyncedInfo } from '../../shared/ipc';
@@ -71,6 +71,8 @@ import { useCtrlShortcut } from './hooks/useShortcut';
 import { ConnectionForm } from './components/ConnectionForm';
 import { keepAutoUpload, parentFolderId } from './connection-form';
 import { findNode } from './vault-selection';
+import { newTargetFolder } from './new-target';
+import { TreeActionsDialog } from './components/TreeActionsDialog';
 import { errorText } from './error-text';
 import { useT } from './i18n';
 import { SettingsDialog } from './components/SettingsDialog';
@@ -102,7 +104,8 @@ import type { RemoteView } from './remote-peer';
 type Screen = 'home' | 'create' | 'open' | 'vault';
 type LockState = { minutes?: number; vaultId: string };
 type AppDialog =
-  | { kind: 'settings'; instant: boolean; focus: 'close' | 'manageAi' | 'manageHostKeys' }
+  | { kind: 'settings'; instant: boolean; focus: 'close' | 'manageAi' | 'manageHostKeys' | 'manageTreeActions' }
+  | { kind: 'treeActions'; group: TreeActionGroup; backToSettings: boolean }
   | { kind: 'ai'; backToSettings: boolean }
   | { kind: 'hostKeys' }
   | { kind: 'import'; source: ImportSource };
@@ -264,14 +267,21 @@ export default function App() {
   >(null);
   const pendingTab = pendingSshAction?.type === 'closeTab' ? terminals.tabs.find(tab => tab.id === pendingSshAction.tabId) : undefined;
   const [showConnectionForm, setShowConnectionForm] = useState(false);
-  const [newMenu, setNewMenu] = useState<{ x: number; y: number } | null>(null);
+  const [newMenu, setNewMenu] = useState<{ x: number; y: number; parentId?: string } | null>(null);
   const closeNewMenu = useCallback(() => setNewMenu(null), []);
   const [newConnectionTarget, setNewConnectionTarget] = useState<{ protocol: ConnectionProtocol; parentId: string | null }>({ protocol: 'ssh', parentId: null });
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const selectedNode = vault && selectedNodeId
     ? findNode(vault.nodes, selectedNodeId)
     : undefined;
-  const canCreateFolder = selectedNodeId === null || selectedNode?.type === 'folder';
+  const folderTarget = vault ? newTargetFolder(vault.nodes, selectedNodeId) : undefined;
+  const canCreateFolder = folderTarget !== undefined;
+  const folderNameOf = (id: string | undefined): string => {
+    const node = vault && id ? findNode(vault.nodes, id) : undefined;
+    return node?.type === 'folder' ? node.name : vault?.name ?? '';
+  };
+  const folderTargetName = folderNameOf(folderTarget);
+  const newMenuFolderName = folderNameOf(newMenu?.parentId);
 
   // Vault files opened from Explorer: at start and while Shellherd runs.
   const screenRef = useRef(screen);
@@ -557,7 +567,7 @@ export default function App() {
       nodes: addNode(
         vault.nodes,
         folder,
-        selectedNodeId ?? undefined,
+        folderTarget || undefined,
       ),
     };
 
@@ -990,6 +1000,7 @@ export default function App() {
     instant={appDialog.instant} initialFocus={appDialog.focus} onClose={closeDialogs}
     onManageAi={() => { if (settingsVault) setAppDialog({ kind: 'ai', backToSettings: true }); }}
     onManageHostKeys={() => { if (settingsVault) setAppDialog({ kind: 'hostKeys' }); }}
+    onManageTreeActions={() => { if (settingsVault) setAppDialog({ kind: 'treeActions', group: 'ssh', backToSettings: true }); }}
     sync={{ status: syncStatus, onStatus: applySyncStatus, onOpen: openSyncLab, onRestoreLocalParts: restoreLocalParts }}
     onRemoteLab={remote ? () => { setAppDialog(null); setRemoteLabOpen(true); } : undefined}
     onSaveSettings={settings => settingsVault ? persistVault({ ...settingsVault, settings }) : Promise.resolve(false)} />;
@@ -1055,12 +1066,12 @@ export default function App() {
                 setNewMenu(newMenu ? null : { x: rect.left, y: rect.bottom + 4 });
               }}>{t('app:sidebar.new')}</button>
             {newMenu && <ContextMenu x={newMenu.x} y={newMenu.y} label={t('app:sidebar.newMenu')} onClose={closeNewMenu} entries={[
-              { kind: 'heading', label: t('app:sidebar.newConnection') },
+              { kind: 'heading', label: newMenu.parentId !== undefined ? t('vault:tree.newConnectionIn', { name: newMenuFolderName }) : t('app:sidebar.newConnection') },
               ...NEW_CONNECTION_KINDS.filter(item => item.planned || protocolAvailable(item.protocol)).map((item): ContextMenuEntry => item.planned
                 ? { kind: 'item', label: protocolLabel(item.protocol), hint: t('common:planned'), disabled: true, onSelect: () => {} }
-                : { kind: 'item', label: protocolLabel(item.protocol), onSelect: () => newConnection(item.protocol as ConnectionProtocol) }),
+                : { kind: 'item', label: protocolLabel(item.protocol), onSelect: () => newConnection(item.protocol as ConnectionProtocol, newMenu.parentId) }),
               { kind: 'separator' },
-              { kind: 'item', label: t('app:sidebar.newFolder'), disabled: !canCreateFolder, onSelect: () => setShowFolderForm(true) },
+              { kind: 'item', label: t('app:sidebar.newFolder'), disabled: !canCreateFolder, onSelect: () => (newMenu.parentId !== undefined ? newFolder(newMenu.parentId) : setShowFolderForm(true)) },
               { kind: 'separator' },
               { kind: 'heading', label: t('vault:import.heading') },
               ...(['openssh', 'putty', 'winscp', 'mremoteng'] as const).filter(source => (source !== 'putty' && source !== 'winscp') || window.desktopApi.capabilities?.registryImport !== false).map((source): ContextMenuEntry => ({
@@ -1074,14 +1085,14 @@ export default function App() {
             <label>{t('app:sidebar.folderName')}<input ref={folderInput} autoFocus value={folderName} disabled={busy} aria-invalid={folderError ? true : undefined}
               aria-describedby={folderError ? 'folder-error' : undefined} onChange={event => { setFolderName(event.target.value); setFolderError(null); }} /></label>
             {folderError && <p className="field-error" id="folder-error" role="alert">{folderError}</p>}
-            <span className="muted">{t('app:sidebar.folderIn', { name: selectedNode?.type === 'folder' ? selectedNode.name : vault.name })}</span>
+            <span className="muted">{t('app:sidebar.folderIn', { name: folderTargetName })}</span>
             <div className="sidebar-form-actions"><button type="button" onClick={() => setShowFolderForm(false)} disabled={busy}>{t('common:actions.cancel')}</button>
               <button type="submit" disabled={busy || !canCreateFolder || !folderName.trim()}>{t('app:sidebar.create')}</button></div>
           </form>}
           <LocalContainers containers={containerTree} viewColors={viewColors} disabled={busy} onOpenView={id => openContainerView(id)} />
           <VaultTree nodes={vault.nodes} selectedNodeId={selectedNodeId} disabled={busy} containers={containerTree} viewColors={viewColors}
             onSelect={id => navigateEditor(() => { setSelectedNodeId(id); setShowConnectionForm(false); setEditorDirty(false); })}
-            onConnect={connectNode} onOpenFiles={(id: string, reuse?: boolean) => openFiles(id, reuse)} onConnectAll={connectFolder} onToggleDisabled={id => void toggleDisabled(id)} onMove={(id, target) => void moveTreeNode(id, target)} onEdit={editNode} onRename={renameNode} onNewConnection={newConnection} onNewFolder={newFolder} onDelete={setPendingDeleteId} onSetupCluster={id => void setupCluster(id)} onOpenContainerView={id => openContainerView(id)} />
+            onConnect={connectNode} onOpenFiles={(id: string, reuse?: boolean) => openFiles(id, reuse)} onConnectAll={connectFolder} onToggleDisabled={id => void toggleDisabled(id)} onMove={(id, target) => void moveTreeNode(id, target)} onEdit={editNode} onRename={renameNode} onNewConnection={newConnection} onNewFolder={newFolder} settings={vault.settings} onOpenSettings={group => setAppDialog({ kind: 'treeActions', group, backToSettings: false })} onNewIn={(folderId, x, y) => setNewMenu({ x, y, parentId: folderId })} onDelete={setPendingDeleteId} onSetupCluster={id => void setupCluster(id)} onOpenContainerView={id => openContainerView(id)} />
           {!vault.nodes.length && <div className="empty-state"><p>{t('app:sidebar.emptyText')}</p><button type="button" className="secondary-button" onClick={() => newConnection()}>{t('app:sidebar.emptyAction')}</button></div>}
         </ResizableSidebar>
         <section className={`workspace${editorOpen ? ' with-editor' : ''}`}>
@@ -1106,7 +1117,7 @@ export default function App() {
               connection={showConnectionForm ? clusterDraft ?? undefined : selectedNode?.type === 'connection' ? selectedNode : undefined} isNew={showConnectionForm}
               nodes={vault.nodes}
               protocol={showConnectionForm ? newConnectionTarget.protocol : undefined}
-              initialParentId={showConnectionForm ? newConnectionTarget.parentId ?? (selectedNode?.type === 'folder' ? selectedNode.id : '') : parentFolderId(vault.nodes, selectedNodeId ?? '') ?? ''}
+              initialParentId={showConnectionForm ? newConnectionTarget.parentId ?? folderTarget ?? '' : parentFolderId(vault.nodes, selectedNodeId ?? '') ?? ''}
               busy={busy} onDirtyChange={setEditorDirty} onConnect={showConnectionForm ? undefined : () => { if (selectedNode?.type === 'connection') connectNode(selectedNode.id); }}
               onSave={saveConnection} onSaveAndConnect={saveAndConnect} onCancel={closeEditor} onDelete={showConnectionForm ? undefined : deleteSelectedNode}
               onTest={connection => window.desktopApi.connectionTest(connection)}
@@ -1118,6 +1129,9 @@ export default function App() {
             onManageProviders={() => setAppDialog({ kind: 'ai', backToSettings: false })} />}
         </section>
       </div>
+      {appDialog?.kind === 'treeActions' && <TreeActionsDialog settings={vault.settings} initialGroup={appDialog.group} busy={busy}
+        onSave={settings => persistVault({ ...vault, settings })}
+        onClose={() => appDialog.backToSettings ? setAppDialog({ kind: 'settings', instant: true, focus: 'manageTreeActions' }) : closeDialogs()} />}
       {appDialog?.kind === 'ai' && <AiSettingsDialog settings={vault.ai} busy={busy}
         onClose={() => appDialog.backToSettings ? setAppDialog({ kind: 'settings', instant: true, focus: 'manageAi' }) : closeDialogs()}
         onSave={settings => persistVault({ ...vault, ai: settings })} />}
