@@ -12,12 +12,11 @@ import { useT } from '../i18n';
 import { ContextMenu } from './ContextMenu';
 import type { ContextMenuEntry } from './ContextMenu';
 import { notify } from '../notice-store';
-import { isKeyboardContextMenu, isMenuKey, markKeyMenu } from '../kube-menu-trigger';
-import { effectiveTreeActions, treeActionGroup, treeActionLabel, treeActionState, treeBlockedText, visibleQuickActions } from '../tree-actions';
-import { ignoreRepeatClick, runTreeAction } from '../tree-action-run';
+import { isKeyboardContextMenu, markKeyMenu } from '../kube-menu-trigger';
+import { effectiveTreeActions, treeActionGroup } from '../tree-actions';
+import { runTreeAction } from '../tree-action-run';
 import type { TreeActionContext, TreeActionId } from '../tree-actions';
 import { treeMenuFor } from '../vault-tree-menu';
-import { TreeActionIcon, TreeMoreIcon } from './TreeActionIcon';
 import type { ContainerTreeProps } from '../container-tree';
 import { ContainerChildren } from './ContainerChildren';
 import { LOCAL_CONTAINER_HOST } from '../../../shared/containers';
@@ -54,7 +53,7 @@ interface VaultTreeProps {
   containers?: ContainerTreeProps;
   /** Edge colour per view kind for sub-entries; omitted shows no edge. */
   viewColors?: Record<ViewKind, ViewColor>;
-  /** Vault settings; treeActions decides quick actions and double-click. Omitted = defaults. */
+  /** Vault settings; treeActions decides the context menu bar and double-click. Omitted = defaults. */
   settings?: VaultSettings;
   /** Context menu "Einstellungen…": opens the tree controls dialog for this group. */
   onOpenSettings?: (group: TreeActionGroup, nodeId?: string) => void;
@@ -187,7 +186,7 @@ export function VaultTree({ nodes, selectedNodeId, disabled, onSelect, onConnect
     if (onConnectAll) wired.add('connectAll');
     return { nodes, discovery: containers?.state[node.id], containers: Boolean(containers), searching, wired };
   };
-  /** The only execution path of double-click, quick actions and the menu: state is checked now, not at render. */
+  /** The only execution path of double-click and the menu: state is checked now, not at render. */
   const runAction = (node: VaultNode, id: TreeActionId): void => runTreeAction(node, id, ctxFor(node), {
     busy: disabled, onConnect, onOpenFiles: id => onOpenFiles?.(id), onEdit, beginRename, onOpenView: containers?.onOpenView, onOpenContainerView,
     runtimes: hostId => { if (expandedHosts.has(hostId)) containers?.onExpand(hostId); else toggleHost(hostId); },
@@ -202,13 +201,6 @@ export function VaultTree({ nodes, selectedNodeId, disabled, onSelect, onConnect
     openSettings: onOpenSettings ? group => onOpenSettings(group, node.id) : undefined,
     newIn: onNewIn && menu ? () => onNewIn(node.id, menu.x, menu.y) : undefined,
   });
-  const quickActionsOf = (node: VaultNode) => {
-    const ctx = ctxFor(node);
-    return visibleQuickActions(node, settings, ctx, 2).map(id => {
-      const state = treeActionState(id, node, ctx);
-      return { id, blocked: state.kind === 'blocked' ? state.reason : undefined };
-    });
-  };
   const openMenu = (x: number, y: number, node: VaultNode | null, trigger?: HTMLElement) => {
     if (disabled) return;
     menuTrigger.current = trigger ?? null;
@@ -259,24 +251,6 @@ export function VaultTree({ nodes, selectedNodeId, disabled, onSelect, onConnect
           <span className="tree-node-icon">{node.type === 'folder' ? <Icon kind="folder" /> : <ConnectionIcon icon={node.icon} color={node.color} />}</span>
           <span className="tree-node-text"><span>{node.name}{node.type === 'connection' && node.disabled && <em className="tree-node-badge">{t('vault:disabled')}</em>}</span>{path && <small>{path}</small>}</span>
         </button>
-        <span className="tree-row-actions" onKeyDown={event => {
-          // Menu key on a focused row button: the row handler swallows the native contextmenu event, so open the menu here.
-          if (!isMenuKey(event) || !(event.target instanceof HTMLElement)) return;
-          event.preventDefault();
-          markKeyMenu();
-          const rect = event.target.getBoundingClientRect();
-          openMenu(rect.left + 24, rect.bottom, node, event.target);
-        }}>
-          {quickActionsOf(node).map(({ id, blocked }) => {
-            const label = treeActionLabel(id, treeActionGroup(node));
-            return <button key={id} type="button" disabled={disabled} aria-disabled={blocked ? true : undefined}
-              aria-label={t('vault:tree.actionFor', { action: label, name: node.name })} title={blocked ? `${label} — ${treeBlockedText(blocked)}` : label}
-              onClick={event => ignoreRepeatClick(event, () => runAction(node, id))}><TreeActionIcon id={id} /></button>;
-          })}
-          <button type="button" disabled={disabled} aria-haspopup="menu" aria-expanded={menu?.node?.id === node.id}
-            aria-label={t('vault:tree.moreActions', { name: node.name })} title={t('vault:tree.moreActions', { name: node.name })}
-            onClick={event => { const button = event.currentTarget; ignoreRepeatClick(event, () => { const rect = button.getBoundingClientRect(); openMenu(rect.left, rect.bottom, node, button); }); }}><TreeMoreIcon /></button>
-        </span>
       </>}
     </div>
     {node.type === 'folder' && !searching && !collapsed.has(node.id) && node.children.length > 0 && <ul>{node.children.map(child => renderNode(child, depth + 1))}</ul>}

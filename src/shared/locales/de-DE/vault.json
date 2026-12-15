@@ -97,8 +97,6 @@
     "renameFolder": "Ordner umbenennen",
     "renameConnection": "Verbindung umbenennen",
     "ok": "OK",
-    "moreActions": "Weitere Aktionen für {{name}}",
-    "actionFor": "{{action}}: {{name}}",
     "typeFolder": "Ordner",
     "groupServices": "Erkannte Dienste",
     "openCluster": "Cluster „{{name}}“ öffnen",

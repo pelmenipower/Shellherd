@@ -6,40 +6,38 @@ import type { VaultNode, VaultSettings } from '../../../shared/vault/types';
 import { VaultTree } from './VaultTree';
 
 const ssh = (id: string, name: string, extra: object = {}) => ({ id, type: 'connection', protocol: 'ssh', name, host: 'h', port: 22, username: 'u', ...extra }) as unknown as VaultNode;
-const rdp = (id: string, name: string) => ({ id, type: 'connection', protocol: 'rdp', name, host: 'h', port: 3389, username: 'u' }) as unknown as VaultNode;
 const folder = (id: string, name: string, children: VaultNode[] = []) => ({ id, type: 'folder', name, children }) as unknown as VaultNode;
 const noop = () => {};
 const handlers = { onSelect: noop, onConnect: noop, onEdit: noop, onRename: async () => true, onOpenFiles: noop, onConnectAll: noop, onSetupCluster: noop, onOpenContainerView: noop, onToggleDisabled: noop, onDelete: noop };
 const render = (nodes: VaultNode[], extra: Record<string, unknown> = {}) =>
   renderToStaticMarkup(createElement(VaultTree, { nodes, selectedNodeId: null, disabled: false, ...handlers, ...extra } as never));
-const actionsOf = (markup: string): string[] => [...markup.matchAll(/<span class="tree-row-actions">(.*?)<\/span>/g)].map(m => m[1]);
-const labels = (html: string): string[] => [...html.matchAll(/aria-label="([^"]*)"/g)].map(m => m[1]);
+const rowOf = (markup: string): string => markup.match(/<div class="vault-tree-row[^"]*"[^>]*>(.*?)<\/div>/)![1];
+const buttons = (html: string): string[] => [...html.matchAll(/<button[^>]*>/g)].map(m => m[0]);
 
-describe('VaultTree row actions', () => {
-  it('shows the two default quick actions of an SSH row plus the fixed more button', () => {
-    const [row] = actionsOf(render([ssh('a', 'web-01')], { selectedNodeId: 'a' }));
-    expect(labels(row)).toEqual(['SSH verbinden: web-01', 'SFTP öffnen: web-01', 'Weitere Aktionen für web-01']);
-    expect(row).toContain('aria-haspopup="menu"');
-    expect(row).toContain('aria-expanded="false"');
+describe('VaultTree row', () => {
+  it('renders no row buttons on an SSH row, even selected and with a configured bar', () => {
+    const settings = { treeActions: { ssh: { quick: ['connect', 'docker', 'edit'] } } } as unknown as VaultSettings;
+    for (const markup of [render([ssh('a', 'web-01')]), render([ssh('a', 'web-01')], { selectedNodeId: 'a', settings })]) {
+      expect(markup).not.toContain('tree-row-actions');
+      expect(markup).not.toContain('aria-haspopup');
+      expect(markup).not.toContain('Weitere Aktionen');
+      const found = buttons(rowOf(markup));
+      expect(found).toHaveLength(1);
+      expect(found[0]).toContain('tree-node-button');
+    }
   });
-  it('shows Bearbeiten and Umbenennen on a folder row', () => {
-    const [row] = actionsOf(render([folder('f', 'Prod')]));
-    expect(labels(row)).toEqual(['Bearbeiten…: Prod', 'Umbenennen: Prod', 'Weitere Aktionen für Prod']);
+  it('has exactly the toggle and the name button on a folder row', () => {
+    const found = buttons(rowOf(render([folder('f', 'Prod')])));
+    expect(found).toHaveLength(2);
+    expect(found[0]).toContain('tree-toggle');
+    expect(found[1]).toContain('tree-node-button');
   });
-  it('marks the connect action of a disabled host aria-disabled with the reason in the tooltip', () => {
-    const [row] = actionsOf(render([ssh('a', 'web-01', { disabled: true })]));
-    expect(row).toContain('aria-disabled="true"');
-    expect(row).toMatch(/title="SSH verbinden — [^"]+"/);
+  it('keeps the title of a disabled connection on the name button', () => {
+    const [button] = buttons(rowOf(render([ssh('a', 'web-01', { disabled: true })])));
+    expect(button).toMatch(/title="[^"]*deaktiviert[^"]*"/);
   });
-  it('renders only the more button for an empty quick list', () => {
-    const settings = { treeActions: { ssh: { quick: [] } } } as unknown as VaultSettings;
-    const [row] = actionsOf(render([ssh('a', 'web-01')], { settings }));
-    expect(labels(row)).toEqual(['Weitere Aktionen für web-01']);
-  });
-  it('does not render actions of another connection type (files on RDP)', () => {
-    const settings = { treeActions: { rdp: { quick: ['files', 'connect'] } } } as unknown as VaultSettings;
-    const [row] = actionsOf(render([rdp('r', 'win-01')], { settings }));
-    expect(labels(row)).toEqual(['Verbinden: win-01', 'Weitere Aktionen für win-01']);
+  it('marks the name button with data-node-id', () => {
+    expect(buttons(rowOf(render([ssh('a', 'web-01')])))[0]).toContain('data-node-id="a"');
   });
   it('keeps the old Enter tooltip text out of the row', () => {
     expect(render([ssh('a', 'web-01')])).not.toContain('verbinden (Enter)');

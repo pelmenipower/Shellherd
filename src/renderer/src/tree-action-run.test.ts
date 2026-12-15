@@ -3,7 +3,7 @@ import type { ConnectionNode, FolderNode, KubernetesConnectionNode, SshConnectio
 import type { HostDiscovery } from './container-tree';
 import { TREE_ACTION_IDS, treeBlockedText } from './tree-actions';
 import type { TreeActionContext, TreeActionId } from './tree-actions';
-import { ignoreRepeatClick, runTreeAction } from './tree-action-run';
+import { runTreeAction } from './tree-action-run';
 import type { TreeActionRunHandlers } from './tree-action-run';
 import { disabledNotice, disabledTitle } from './vault-notices';
 
@@ -110,17 +110,5 @@ describe('runTreeAction', () => {
     const h = handlers();
     runTreeAction(ssh('a'), 'none', ctx(), h);
     expect(calls(h)).toBe(0);
-  });
-});
-
-describe('ignoreRepeatClick', () => {
-  it('runs for detail 0 and 1 and ignores the repeat clicks of a double-click', () => {
-    const run = vi.fn();
-    ignoreRepeatClick({ detail: 0 }, run);
-    ignoreRepeatClick({ detail: 1 }, run);
-    expect(run).toHaveBeenCalledTimes(2);
-    ignoreRepeatClick({ detail: 2 }, run);
-    ignoreRepeatClick({ detail: 3 }, run);
-    expect(run).toHaveBeenCalledTimes(2);
   });
 });

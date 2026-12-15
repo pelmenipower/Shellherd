@@ -150,13 +150,12 @@ describe('treeActionState', () => {
 
 describe('visibleQuickActions', () => {
   const host = ssh('h');
-  it('uses the effective list and limit', () => {
+  it('uses the effective list', () => {
     expect(visibleQuickActions(host, undefined, ctx())).toEqual(['connect', 'files', 'edit']);
-    expect(visibleQuickActions(host, undefined, ctx(), 2)).toEqual(['connect', 'files']);
   });
   it('skips hidden entries and moves up', () => {
     const wired = new Set<TreeActionId>(['connect', 'edit']);
-    expect(visibleQuickActions(host, undefined, ctx({ wired }), 2)).toEqual(['connect', 'edit']);
+    expect(visibleQuickActions(host, undefined, ctx({ wired }))).toEqual(['connect', 'edit']);
   });
   it('keeps blocked entries', () => {
     const settings = { theme: 'dark', treeActions: { ssh: { quick: ['docker', 'edit'] } } } as unknown as VaultSettings;

@@ -138,10 +138,9 @@ export function treeActionState(id: TreeActionId, node: VaultNode, ctx: TreeActi
   }
 }
 
-/** Effective quick ids of the node's group without 'hidden' ones, in order; limit 2 for the row, undefined for the menu bar. */
-export function visibleQuickActions(node: VaultNode, settings: VaultSettings | undefined, ctx: TreeActionContext, limit?: number): TreeActionId[] {
-  const visible = effectiveTreeActions(settings, treeActionGroup(node)).quick.filter(id => treeActionState(id, node, ctx).kind !== 'hidden');
-  return limit === undefined ? visible : visible.slice(0, limit);
+/** Effective quick ids of the node's group without 'hidden' ones, in order (context menu bar). */
+export function visibleQuickActions(node: VaultNode, settings: VaultSettings | undefined, ctx: TreeActionContext): TreeActionId[] {
+  return effectiveTreeActions(settings, treeActionGroup(node)).quick.filter(id => treeActionState(id, node, ctx).kind !== 'hidden');
 }
 
 /** New object; deletes the group when value equals the default, deletes treeActions when it becomes empty. Never mutates. */

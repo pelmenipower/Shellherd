@@ -97,8 +97,6 @@
     "renameFolder": "Rename folder",
     "renameConnection": "Rename connection",
     "ok": "OK",
-    "moreActions": "More actions for {{name}}",
-    "actionFor": "{{action}}: {{name}}",
     "typeFolder": "Folder",
     "groupServices": "Detected services",
     "openCluster": "Open cluster “{{name}}”",

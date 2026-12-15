@@ -24,7 +24,7 @@ export interface TreeActionRunHandlers {
   notify: (title: string, body?: string) => void;
 }
 
-/** The only execution path of double-click, quick actions and the menu: state is checked now, not at render. */
+/** The only execution path of double-click and the menu: state is checked now, not at render. */
 export function runTreeAction(node: VaultNode, id: TreeActionId, ctx: TreeActionContext, h: TreeActionRunHandlers): void {
   if (h.busy) return;
   const state = treeActionState(id, node, ctx);
@@ -51,8 +51,3 @@ export function runTreeAction(node: VaultNode, id: TreeActionId, ctx: TreeAction
   }
 }
 
-/** Runs `run` for single clicks only; the repeat clicks of a double-click (detail > 1) are ignored. */
-export function ignoreRepeatClick(event: { detail: number }, run: () => void): void {
-  if (event.detail > 1) return;
-  run();
-}
