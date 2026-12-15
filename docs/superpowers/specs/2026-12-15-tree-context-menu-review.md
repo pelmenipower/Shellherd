@@ -185,3 +185,111 @@ Lokal geprüft: `npm run typecheck` grün. `npx vitest run` grün (256 Dateien b
 ### 6.5 Endurteil
 
 **ready** · 0 Critical · 0 Important · 1 Minor (neu: N1) · alle 10 Befunde ADDRESSED (M2-Grenzfall und M8-Rest ACCEPTED)
+
+---
+
+## 7. Review Nachtrag 1
+
+Stand 2026-12-15 · Diff `02847a2..HEAD` (6 Commits, `bcad6e5`…`d4becfa`) · Maßstab: `2026-12-15-tree-context-menu-followup.md`, bindend `…-followup-validation.md`, `CLAUDE.md`, `docs/design-system.md` · Prüfer: Opus (Stufe 4).
+Ausgangslage laut Auftrag: `npm run typecheck` grün, `npx vitest run` grün (4303). Stichprobe hier: 7 betroffene Testdateien (ContextMenu, VaultTree, TreeActionsDialog, ConnectionForm, tab-keys, i18n-catalog, design-tokens) mit 119 Tests grün. run-app `tree-actions` rot in Schritt 6, sonst grün, 0 CSP.
+
+### 7.1 Sicherheit (zuerst geprüft)
+
+- **Bestätigungspfad / Exec ohne Klick:** Der Nachtrag entfernt nur Auslöser (Zeilenknöpfe, „…“). Es kommt kein neuer Ausführungspfad hinzu. `runTreeAction` (`tree-action-run.ts:28`) bleibt der einzige Pfad für Doppelklick und Menü, Prüfreihenfolge unverändert. Löschen läuft weiter über `onDelete` → Bestätigungsdialog. Der Fehler aus I1 öffnet nur das Menü „Neu anlegen“. Dessen Einträge öffnen Formulare und führen nichts aus.
+- **Main, „Nur lesen“, Secrets, kubeconfig:** Der Diff berührt weder `src/main` noch `src/preload` noch IPC. Der Farbwert in `ConnectionForm.tsx:166` ist ein Vault-Feld (kein Secret) und wird als Text gerendert, nicht als HTML.
+- **CSP:** 0 Meldungen (run-app).
+
+Ergebnis: keine Sicherheitsbefunde.
+
+### 7.2 Abgleich mit Vertrag und Anhang
+
+| Vertrag | Status | Beleg |
+|---|---|---|
+| §2.1 VaultTree ohne `.tree-row-actions`, Fokusrückgabe bleibt (B3) | erfüllt | `VaultTree.tsx:213-254`; `menuTrigger`/`closeMenu` `:83-93`, `openMenu(…, trigger)` `:204-208`, `data-node-id` `:229` unverändert |
+| §2.2 `visibleQuickActions` ohne `limit` (B1) | erfüllt | `tree-actions.ts:141-144`, Tests angepasst |
+| §2.3 `ignoreRepeatClick` entfällt (B4) | erfüllt | `tree-action-run.ts`, Test entfernt |
+| §2.4 CSS Zeile | erfüllt | `navigation-ui.css:19,22`, `.tree-row-actions` weg, Innenabstand per Token (K5) |
+| §2.5 `tab-keys.ts` + Test | erfüllt | Signatur wörtlich, alle vier Testfälle |
+| §2.6 SettingsDialog nutzt `nextTabIndex` (K2) | erfüllt, Verhalten gleich | `preventDefault` nur bei behandelter Taste, Wächter unverändert |
+| §2.7 TreeActionsDialog mit Tabs, Fokus auf aktiven Tab (K1), `setCandidate('')` (K3), Tabs bei `busy` bedienbar (R8) | erfüllt | `TreeActionsDialog.tsx:53-57, 101-109, 115-120` |
+| §2.8 `settings-ui.css` | erfüllt | Vorschauzeilen-Regeln weg, `.tree-actions-preview-empty` nur Tokens |
+| §2.9 ConnectionForm Farbwähler (K4, R10) | erfüllt | `ConnectionForm.tsx:120, 163-169`, Textfeld `:233` entfernt |
+| §3 Symbole / T4-grep | erfüllt | grep `TreeMoreIcon\|tree-row-actions\|ignoreRepeatClick\|moreActions\|actionFor` in `src/`: nur die Negativprüfung in `VaultTree.test.ts:21` |
+| §4 i18n-Keys wörtlich, beide Sprachen | erfüllt | `app.json`, `connection.json`, `vault.json` (de/en) entsprechen §4.1-4.3 wörtlich; Regel (f) eingehalten |
+| §5 T5 Doku / CHANGELOG / README / design-system (B6, B8) | erfüllt | Zeilen wie vorgegeben; `Schnellzugriff` in Locales, Handbuch, Manual, README: 0 Treffer |
+| §5 T5 run-app | erfüllt bis auf Schritt 6 | siehe I1 |
+| §8 Abnahme „Menütaste, dann Esc → Fokus auf Namensknopf“ | **nicht erfüllt** | I1 |
+
+### 7.3 Befunde
+
+**Critical:** keine.
+
+#### Important
+
+**I1 – Die Menütaste am Namensknopf öffnet das Zeilenmenü, beim Loslassen ersetzt das Menü „Neu anlegen“ es. Der Fokus kommt nach Esc nicht zurück.** (Befund aus der run-app-Abnahme: bestätigt.)
+
+- **Stellen:**
+  - `src/renderer/src/components/ContextMenu.tsx:75`: `onContextMenu={event => event.preventDefault()}` ruft kein `stopPropagation()` auf.
+  - `src/renderer/src/components/VaultTree.tsx:265`: `onContextMenu` am `<nav>` ruft ohne Tastaturprüfung `openMenu(event.clientX, event.clientY, null)` auf.
+- **Ursache (eingeordnet):**
+  1. `keydown` `ContextMenu` am Namensknopf (`VaultTree.tsx:236-241`) setzt `markKeyMenu()` und ruft `openMenu(…, node, event.currentTarget)` auf.
+  2. React 19 rendert das diskrete Ereignis synchron. Der `useLayoutEffect` in `ContextMenu.tsx:58` fokussiert sofort den ersten `menuitem`, meist den ersten Eintrag der Leiste. Das passiert noch vor dem `keyup`.
+  3. Chromium unter Windows löst das native `contextmenu` der Menütaste beim `keyup` aus, und zwar am **jetzt** fokussierten Element, also am Leisteneintrag im Menü.
+  4. **Korrektur zur Befundbeschreibung:** Das Menü ist kein React-Portal. `ContextMenu` wird als direktes Kind des `<nav>` gerendert (`VaultTree.tsx:266`, `position: fixed`). Das Ereignis blubbert also normal durch das DOM: Leisteneintrag → `div.context-menu` (nur `preventDefault`) → `<nav>`. Die Zeile mit ihrem Tastatur-Filter (`:215`, `isKeyboardContextMenu`) ist kein Vorfahre des Menüs und filtert deshalb nichts.
+  5. Der `<nav>`-Handler ruft `openMenu(…, null)` ohne `trigger` auf. Dadurch wird `menuTrigger.current = null`, und das Wurzelmenü „Neu anlegen“ ersetzt das Zeilenmenü. Esc → `closeMenu` findet keinen Auslöser, der Fokus bleibt auf `body`.
+  - Die Analyse „M1, Doppelung mit nativem `contextmenu`: Keine“ in §6.2 dieses Reviews war unvollständig: Sie nahm den Namensknopf als Ziel des nativen Ereignisses an. Der Fehler steckt schon in der Basis von 0.39.0 (derselbe, noch nicht gemergte PR #72). Er fiel erst auf, als der Nachtrag Schritt 6 um die Menütaste erweitert hat.
+  - Derselbe Weg betrifft auch die Maus: Ein Rechtsklick auf einen Eintrag im offenen Baummenü blubbert ebenfalls zum `<nav>` und ersetzt das Menü durch „Neu anlegen“.
+- **Fehlerszenario:**
+  1. Tastaturnutzer: Tab bis web-01, Menütaste.
+  2. Kurz erscheint das Menü von web-01, nach dem Loslassen der Taste steht dort „Neu anlegen“ (Neue Verbindung, Neuer Ordner) an der Position des Leisteneintrags.
+  3. Esc schließt es, der Fokus liegt auf `body`, die Position im Baum ist verloren.
+  - Folgen: Abnahme 2 des Nachtrags („Menütaste … öffnet das Menü mit Kopf, Leiste und Gruppen“) und §8 des Anhangs sind nicht erfüllt. Umschalt+F10 ist laut Abnahme nicht betroffen (der `keydown` wird per `preventDefault` abgefangen, Chromium sendet dann kein natives `contextmenu`), wird aber im Fix mitgeprüft.
+- **Fix (verbindlich, beide Teile):**
+  1. `ContextMenu.tsx`: neuer, reiner Export
+     ```ts
+     /** A contextmenu inside an open menu (right-click, or the menu key's keyup on a focused item) must not reach the host's handler. */
+     export function swallowContextMenu(event: { preventDefault(): void; stopPropagation(): void }): void {
+       event.preventDefault();
+       event.stopPropagation();
+     }
+     ```
+     `:75` wird zu `onContextMenu={swallowContextMenu}`. Das wirkt für alle 13 Nutzer von `ContextMenu`. Keiner davon braucht ein `contextmenu` aus dem offenen Menü (per grep geprüft; der einzige native Listener, `TerminalPanel.tsx:249`, hängt am Terminal-Element und ist kein Vorfahre eines Menüs).
+  2. `VaultTree.tsx:265` (Absicherung, falls ein späteres Kind des `<nav>` das Ereignis nicht schluckt): `onContextMenu={event => { if ((event.target as HTMLElement).closest('input')) return; event.preventDefault(); if (isKeyboardContextMenu(event)) return; openMenu(event.clientX, event.clientY, null); }}`. Die Reihenfolge bleibt: zuerst die Ausnahme `input`, dann `preventDefault`, dann der Tastaturfilter. Ein Tastaturweg zum Wurzelmenü existiert nicht (alle fokussierbaren Elemente im `<nav>` liegen in Zeilen, in `ContainerChildren` mit eigenem `stopPropagation` oder im Suchfeld), es geht also kein Verhalten verloren. `isKeyboardContextMenu` ist schon importiert (`:15`).
+  - Test: `ContextMenu.test.ts` bekommt `describe('swallowContextMenu')`. Es prüft mit zwei `vi.fn()`, dass `preventDefault` und `stopPropagation` je genau einmal aufgerufen werden. Weitere Unit-Tests gibt es nicht, weil die Suite keine DOM-Umgebung hat. Den Nachweis im Zusammenspiel liefert run-app Schritt 6 (siehe Fix-Welle, U2).
+
+#### Minor
+
+**M1 – Schritt 6 der run-app-Szene erkennt den Fehler nur indirekt.** `.claude/skills/run-app/screens.mjs:1975-1977`: `waitFor` auf den Menütitel `web-01` kann schon nach dem `keydown` erfüllt sein. Rot wurde der Schritt erst durch die Fokusprüfung (`:1981`).
+*Fehlerszenario:* Ein künftiger Fix, der den Fokus anders zurückgibt, könnte den Austausch des Menüs wieder verdecken.
+*Fix:* Nach `await key('ContextMenu')` zuerst `await pause(300)` (der `keyup` samt nativem `contextmenu` ist dann sicher durch), dann prüfen, dass `.context-menu` genau einmal existiert, der Titel `web-01` lautet und eine `.context-menu-bar` vorhanden ist. Fehltext: `fail('Schritt 6: Menü nach Loslassen der Menütaste', 'Menü von web-01 mit Leiste', await menuTitle())`. Dieselbe Folge (fokussieren, Taste, Pause, Prüfung, Esc, Fokusprüfung) einmal mit `Shift+F10` wiederholen, sofern der Treiber Modifikatoren über `key` unterstützt. Andernfalls entfällt das mit einem Hinweis per `console.log`.
+
+**M2 – Veralteter Begriff in der run-app-Szene.** `.claude/skills/run-app/screens.mjs:2138`: Der Fehltext heißt noch „Schritt 11: Schnellzugriffe entfernen“.
+*Fehlerszenario:* Ein Abnahmeprotokoll mit dem alten Begriff widerspricht R2 des Nachtrags (UI-Begriff „Leiste im Kontextmenü“). Keine Auswirkung auf die App.
+*Fix:* `'Schritt 11: Leiste im Kontextmenü leeren'`.
+
+**M3 – Übernommen aus §6.3 (N1), weiterhin offen:** `src/renderer/src/App.tsx:732` löscht beim Sperren `treeReturnNodeId` (`:176`) nicht. Fehlerszenario und Fix wie in §6.3: in `:732` zusätzlich `treeReturnNodeId.current = null;`. Die Datei lag nicht im Umfang des Nachtrags (Anhang §3: „`App.tsx` wird nicht angefasst“), das ist also kein neuer Fehler. Der Fix kostet eine Zeile und passt in die Fix-Welle.
+
+### 7.4 Geprüft und ohne Befund (Auswahl)
+
+- **Tabs im Dialog:**
+  - `onTabKeyDown` (`TreeActionsDialog.tsx:102-109`) nimmt den aktiven Tab als `current`. Weil nur der aktive Tab `tabIndex=0` hat und ein Klick den Tab aktiviert, sind fokussierter und aktiver Tab immer gleich.
+  - Der Fokus beim Öffnen liegt auf dem aktiven Tab (K1).
+  - `aria-controls` zeigt bei allen Tabs auf dasselbe Panel. Das ist zulässig, denn es gibt nur ein Panel mit wechselndem `aria-labelledby`.
+- **Entwurf über Tabs:** `draft`/`initial` unverändert, `settingsFromDraft` speichert alle geänderten Gruppen auf einmal (run-app Schritt 9 und 12 grün).
+- **Farbwähler:** `id`, `aria-invalid`, `aria-describedby` und die Fehlermeldung sind wie in §2.9 umgesetzt. Ein Fehler an `color` öffnet die Details nicht mehr und fokussiert über `:122` den Farbwähler. Der Rohwert wird als Text gezeigt (R10).
+- **Tokens/Motion:** Neue CSS-Regeln (`.connection-color-value`, `.tree-actions-preview-empty`, Padding `.tree-node-button`) nutzen nur Tokens, und es gibt keine neue Bewegung. Die Zeilen im Motion-Gate sind wie in B6 angepasst. `width: 26px` an `.tree-toggle` stand schon vorher dort, es wurde nur der Selektor gekürzt.
+- **i18n:** Keine Literale, Parität und Platzhalter grün. Die en-US-Anführungszeichen in `colorInvalid` entsprechen Regel (f).
+- **Doku:** Handbuch und Manual (§„Verbindungsbaum bedienen“, Editor-Absatz), CHANGELOG 0.39.0 (ersetzt, keine neue Version), README und SKILL.md (`connection-color.png` ergänzt) sind stimmig.
+
+### 7.5 Fix-Welle (eine Welle, zwei Umsetzer, exklusive Dateien)
+
+| Umsetzer | Dateien (exklusiv) | Inhalt |
+|---|---|---|
+| **U1 Menü-Ereignis** | `src/renderer/src/components/ContextMenu.tsx`, `src/renderer/src/components/ContextMenu.test.ts`, `src/renderer/src/components/VaultTree.tsx` | I1 Teil 1 und 2, Test `swallowContextMenu` |
+| **U2 Abnahme + Sperren** | `.claude/skills/run-app/screens.mjs`, `src/renderer/src/App.tsx` | M1, M2, M3 |
+
+Danach: `npm run typecheck`, `npx vitest run` grün. run-app-Block `tree-actions` komplett grün (Schritt 6 mit Menütaste und Fokus-Rückkehr), 0 CSP-Meldungen.
+
+### 7.6 Urteil
+
+**ready after fixes** · 0 Critical · 1 Important (I1) · 3 Minor (M1, M2, M3, davon M3 übernommen aus §6.3/N1)
