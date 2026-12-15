@@ -119,9 +119,7 @@
     "nameRequired": "Enter a folder name.",
     "discard": "Discard",
     "saveChanges": "Save changes",
-    "manage": "Manage folder",
-    "manageHint": "Deleting also removes all subfolders and connections.",
-    "deleteFolder": "Delete folder",
+    "deleteFolder": "Delete…",
     "confirmTitle": "Delete folder “{{name}}”?",
     "confirmDescription": "All contents of this folder will be permanently removed. Connections are also removed from saved workspaces. Active SSH sessions in this folder will be ended."
   },

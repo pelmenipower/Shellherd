@@ -119,9 +119,7 @@
     "nameRequired": "Gib einen Ordnernamen ein.",
     "discard": "Verwerfen",
     "saveChanges": "Änderungen speichern",
-    "manage": "Ordner verwalten",
-    "manageHint": "Beim Löschen werden auch alle Unterordner und Verbindungen entfernt.",
-    "deleteFolder": "Ordner löschen",
+    "deleteFolder": "Löschen…",
     "confirmTitle": "Ordner „{{name}}“ löschen?",
     "confirmDescription": "Der gesamte Inhalt dieses Ordners wird unwiderruflich entfernt. Verbindungen werden auch aus gespeicherten Workspaces entfernt. Aktive SSH-Sessions in diesem Ordner werden beendet."
   },
