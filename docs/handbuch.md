@@ -50,8 +50,8 @@ Unter `Symbol und Farbe` sind sechs Symbole und eine frei wählbare Farbe pro
 Verbindung verfügbar. Sie erscheinen in Verbindungsliste, Terminal-Tabs und
 Verbindungsauswahl. Änderungen gelten auch für bereits laufende Tabs und werden
 im verschlüsselten Vault gespeichert; bestehende Vaults verwenden das Terminalsymbol.
-Die Eigenschaften öffnest du über das Bearbeiten-Symbol der Zeile oder Rechtsklick → „Bearbeiten…“. Ungespeicherte
-Eingaben sind beim Wechsel geschützt. Ordner lassen sich über F2 direkt umbenennen. Verbindungen und Ordner löschst du per Rechtsklick → „Löschen“ oder mit Entf; vorher fragt ein Dialog nach.
+Die Eigenschaften öffnest du über das Bearbeiten-Symbol der Zeile (sofern es dort als Schnellzugriff steht, bei SSH standardmäßig nicht) oder Rechtsklick → „Bearbeiten…“. Ungespeicherte
+Eingaben sind beim Wechsel geschützt. Ordner lassen sich über F2 direkt umbenennen. Verbindungen und Ordner löschst du per Rechtsklick → „Löschen…“ oder mit Entf; vorher fragt ein Dialog nach.
 Rechtsklick → `Deaktivieren` graut eine Verbindung aus: Sie lässt sich nicht mehr
 öffnen, `Alle verbinden` und Workspaces überspringen sie, Zugangsdaten bleiben
 erhalten. Bereits laufende Tabs bleiben offen. `Aktivieren` gibt sie wieder frei.
@@ -470,15 +470,15 @@ Das Rechtsklickmenü einer Verbindung ist in Gruppen aufgebaut, jede Aktion steh
 1. Kopf mit Name und Verbindungstyp
 2. Leiste mit allen Schnellzugriffen
 3. Öffnen: die Standardaktionen, die nicht in der Leiste stehen
-4. Erkannte Dienste (Docker, Podman), nur wenn die Erkennung sie gefunden hat
-5. Weitere Hostfunktionen: Laufzeiten anzeigen, Container-Ansicht, Kubernetes-Cluster
+4. Erkannte Dienste (Docker, Podman) und über Zugangshosts verknüpfte Cluster („Cluster „X“ öffnen“), nur wenn vorhanden
+5. Weitere Hostfunktionen: Laufzeiten anzeigen, Container-Ansicht, „Als Kubernetes-Cluster einrichten…“
 6. Verwaltung: Bearbeiten…, Umbenennen (F2), Deaktivieren bzw. Aktivieren
 7. Einstellungen…
 8. Löschen… (Entf), getrennt am Ende
 
-Entfernte Schnellzugriffe bleiben als normale Menüeinträge erreichbar. Hover und Menüöffnen starten keine Verbindung und keine Erkennung. Ist ein Dienst gerade nicht verfügbar oder die Verbindung deaktiviert, zeigt die Aktion einen kurzen Hinweis und öffnet nichts anderes. Das Menü enthält keine Einträge zum Anlegen mehr; dafür gibt es `Neu`.
+Entfernte Schnellzugriffe bleiben als normale Menüeinträge erreichbar. Hover und Menüöffnen starten keine Verbindung und keine Erkennung. Ist ein Dienst gerade nicht verfügbar oder die Verbindung deaktiviert, zeigt die Aktion einen kurzen Hinweis und öffnet nichts anderes. Das Menü einer Verbindung enthält keine Einträge zum Anlegen; dafür gibt es `Neu`. Das Ordnermenü hat „Neu in „X“…“, das das Neu-Menü öffnet.
 
-Rechtsklick → `Einstellungen…` oder Einstellungen → Verbindungen → `Bedienung des Verbindungsbaums…` öffnet den Dialog. Oben wählst du, für welchen Typ er gilt (SSH, SFTP, Remotedesktop, Lokale Terminals und KI-Agenten, Kubernetes-Cluster, Ordner); die Änderung gilt für alle Einträge dieses Typs im Vault, auch auf anderen Geräten mit Sync. Dort stellst du den Doppelklick ein und fügst Schnellzugriffe hinzu, entfernst und sortierst sie, per Ziehen oder Alt+Pfeil nach oben/unten. Eine Vorschau zeigt Hostzeile und Menüleiste. `Standard wiederherstellen` setzt den Entwurf zurück, `Speichern` übernimmt ihn dauerhaft, `Abbrechen` verwirft alles. Enter, F2 und Entf bleiben unabhängig davon unverändert.
+Rechtsklick → `Einstellungen…` oder Einstellungen → Verbindungen → `Bedienung des Verbindungsbaums…` öffnet den Dialog. Oben wählst du, für welchen Typ er gilt (SSH, SFTP, Remotedesktop, Lokale Terminals und KI-Agenten, Kubernetes-Cluster, Ordner); die Änderung gilt für alle Einträge dieses Typs im Vault, auch auf anderen Geräten mit Sync. Dort stellst du den Doppelklick ein und fügst Schnellzugriffe hinzu, entfernst und sortierst sie, per Ziehen oder Alt+Pfeil nach oben/unten. Eine Vorschau zeigt Hostzeile und Menüleiste. `Standard wiederherstellen` setzt nur den gewählten Typ im Entwurf zurück (Änderungen an anderen Typen bleiben), `Speichern` übernimmt ihn dauerhaft, `Abbrechen` verwirft alles. Enter, F2 und Entf bleiben unabhängig davon unverändert.
 
 ## Container und VMs
 

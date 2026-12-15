@@ -51,8 +51,8 @@ Under `Icon and color` there are six icons and a freely selectable color per
 connection. They appear in the connection list, terminal tabs and
 connection picker. Changes also apply to tabs that are already running and are saved
 in the encrypted vault; existing vaults use the terminal icon.
-Open the properties with the edit icon of a row or right-click → “Edit…”. Unsaved
-input is protected when you switch away. Folders can be renamed directly with F2. Delete connections and folders with right-click → “Delete” or the Del key; a dialog asks first.
+Open the properties with the edit icon of a row (only if it is a quick action there, not by default for SSH) or right-click → “Edit…”. Unsaved
+input is protected when you switch away. Folders can be renamed directly with F2. Delete connections and folders with right-click → “Delete…” or the Del key; a dialog asks first.
 Right-click → `Disable` grays out a connection: it can no longer be
 opened, `Connect all` and workspaces skip it, and credentials are
 kept. Tabs that are already running stay open. `Enable` releases it again.
@@ -442,22 +442,22 @@ Imported are host, port, user name, key path, port forwards and, for WinSCP and 
 
 On hover, keyboard focus or selection, the first two quick actions appear as icons at the right of the row, followed by a permanent `…`. `…` opens the same menu as a right-click and stays even if you removed all quick actions. Long names are truncated; the tooltip shows the full name. Right-click and quick actions always apply to the row you clicked, not to the selection.
 
-SSH default: double-click connects, quick actions are `Connect SSH`, `Open SFTP` and `Edit…`. Other types get `Connect` and `Edit…`; folders expand or collapse on double-click and have `Edit…` and `Rename`.
+SSH default: double-click connects, quick actions are `Connect via SSH`, `Open SFTP` and `Edit…`. Other types get `Connect` and `Edit…`; folders expand or collapse on double-click and have `Edit…` and `Rename`.
 
 The right-click menu of a connection is built in groups, and each action appears only once:
 
 1. Header with name and connection type
 2. Bar with all quick actions
 3. Open: the default actions not in the bar
-4. Detected services (Docker, Podman), only if detection found them
-5. More host functions: show runtimes, container view, Kubernetes clusters
+4. Detected services (Docker, Podman) and clusters linked via access hosts (“Open cluster “X””), only if present
+5. More host functions: show runtimes, container view, “Set up as Kubernetes cluster…”
 6. Manage: Edit…, Rename (F2), Disable or Enable
 7. Settings…
 8. Delete… (Del), separated at the end
 
-Removed quick actions stay available as normal menu entries. Hover and opening the menu start no connection and no detection. If a service is temporarily unavailable or the connection is disabled, the action shows a short notice and opens nothing else. The menu no longer contains entries for creating things; use `New`.
+Removed quick actions stay available as normal menu entries. Hover and opening the menu start no connection and no detection. If a service is temporarily unavailable or the connection is disabled, the action shows a short notice and opens nothing else. The menu of a connection contains no entries for creating things; use `New`. The folder menu has “New in “X”…”, which opens the New menu.
 
-Right-click → `Settings…` or Settings → Connections → `Connection tree controls…` opens the dialog. At the top you choose the type it applies to (SSH, SFTP, remote desktop, local terminals and AI agents, Kubernetes clusters, folders); the change applies to all entries of that type in the vault, also on other devices with sync. There you set the double-click and add, remove and sort quick actions by dragging or Alt+Up/Down. A preview shows the host row and the menu bar. `Restore defaults` resets the draft, `Save` keeps it permanently, `Cancel` discards everything. Enter, F2 and Del stay unchanged regardless.
+Right-click → `Settings…` or Settings → Connections → `Connection tree controls…` opens the dialog. At the top you choose the type it applies to (SSH, SFTP, remote desktop, local terminals and AI agents, Kubernetes clusters, folders); the change applies to all entries of that type in the vault, also on other devices with sync. There you set the double-click and add, remove and sort quick actions by dragging or Alt+Up/Down. A preview shows the host row and the menu bar. `Restore defaults` resets only the selected type in the draft (changes to other types are kept), `Save` keeps it permanently, `Cancel` discards everything. Enter, F2 and Del stay unchanged regardless.
 
 ## Containers and VMs
 
