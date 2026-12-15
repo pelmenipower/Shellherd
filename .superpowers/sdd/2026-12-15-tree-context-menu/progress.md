@@ -39,3 +39,6 @@ Branch: `claude/feature/tree-context-menu` (gestapelt auf `claude/fix/tree-delet
 - Spec: docs/superpowers/specs/2026-12-15-tree-context-menu-followup.md (Rulings R1–R5)
 - Ruling: Kein konzept-Lauf — Nutzerwünsche sind konkret, Auslegung als Rulings in der Spec — Kosten: Nachbesserung, falls Auslegung falsch.
 - [ ] Validierung  - [ ] Umsetzung  - [ ] Doku  - [ ] Review/Fix/Nachprüfung  - [ ] exe
+- Nachtrag 1: Validierung bcad6e5; Welle 1 (T1 07530d6, T2 6051656, T3 43650c8), Welle 2 (T4 8cf51bf, T5 d4becfa); Review ed75adb (I1 + M1–M3); Fix ac74861, b8058c8; Nachprüfung: ready, 0 Befunde. vitest 4304, run-app tree-actions grün.
+- Ruling: 600 ms Pause in der Szene vor Rechtsklick nach Menütaste — DEDUPE 500 ms in kube-menu-trigger — für Nutzer folgenlos (Nachprüfung ACCEPTED).
+- Behoben nebenbei: alter Restbefund M7 (Fokus nach Esc) und N1 (treeReturnNodeId beim Sperren).

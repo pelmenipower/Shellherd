@@ -293,3 +293,42 @@ Danach: `npm run typecheck`, `npx vitest run` grün. run-app-Block `tree-actions
 ### 7.6 Urteil
 
 **ready after fixes** · 0 Critical · 1 Important (I1) · 3 Minor (M1, M2, M3, davon M3 übernommen aus §6.3/N1)
+
+## 8. Nachprüfung Nachtrag 1
+
+Stand 2026-12-15 · Diff `ed75adb..HEAD` (`ac74861`, `b8058c8`, darin auch die Ergänzungen des Orchestrators in `screens.mjs` und `SKILL.md`) · Prüfer: Opus (Stufe 4).
+Ausgangslage laut Auftrag: `npm run typecheck` grün, `npx vitest run` grün (4304), run-app-Block `tree-actions` komplett grün (Menütaste und Umschalt+F10 mit Fokusrückgabe nach Esc), 0 CSP. Stichprobe hier: `ContextMenu.test.ts` und `VaultTree.test.ts` mit 15 Tests grün.
+
+### 8.1 Sicherheit
+
+Der Fix-Diff berührt weder `src/main`, `src/preload` noch IPC. Es entsteht kein neuer Ausführungspfad: `swallowContextMenu` und der Tastaturfilter am `<nav>` unterdrücken nur Menüöffnungen. `treeReturnNodeId.current = null` beim Sperren verringert, was nach dem Sperren übrig bleibt. Keine Befunde.
+
+### 8.2 Befunde
+
+| Befund | Status | Beleg |
+|---|---|---|
+| **I1** Menütaste ersetzt das Zeilenmenü durch „Neu anlegen“ | **ADDRESSED** | Teil 1: `ContextMenu.tsx:25-29` ist ein wörtlicher Export von `swallowContextMenu`, `:81` lautet `onContextMenu={swallowContextMenu}`. Das native `contextmenu` beim `keyup` (Ziel: fokussierter `menuitem`) endet am `div.context-menu` und erreicht den `<nav>` nicht mehr. Der Rechtsklick auf einen Menüeintrag ist damit ebenfalls behoben. Teil 2: `VaultTree.tsx:265` hat die vorgegebene Reihenfolge (`input`-Ausnahme, `preventDefault`, `isKeyboardContextMenu`, `openMenu`). Test: `ContextMenu.test.ts:18-25` prüft je genau einen Aufruf. Zusammenspiel: run-app Schritt 6 ist grün und prüft „genau ein Menü, Titel web-01, Leiste vorhanden“ nach dem Loslassen. Kosmetik ohne Wertung: `ContextMenu.test.ts:5` `swallowContextMenu,type` ohne Leerzeichen. |
+| **M1** Schritt 6 erkennt den Austausch nur indirekt | **ADDRESSED** | `screens.mjs:1974-1985`: Schleife über `ContextMenu` und `Shift+F10`, jeweils Fokus, Taste, `pause(300)`, Zustandsprüfung (`menus === 1`, Titel `web-01`, `.context-menu-bar` ≥ 1) mit dem Fehltext aus der Vorgabe (um die Taste ergänzt), danach Esc und Fokusprüfung. Der Treiber unterstützt `Shift+F10` (Block grün), der Ausweichweg per `console.log` entfällt deshalb zu Recht. |
+| **M2** Veralteter Begriff in Schritt 11 | **ADDRESSED** | `screens.mjs:2144`: `'Schritt 11: Leiste im Kontextmenü leeren'`. In `screens.mjs` gibt es keinen Treffer mehr für `Schnellzugriff`. Die `SKILL.md`-Beschreibung des Blocks ist ebenfalls auf „Leiste“ umgestellt. |
+| **M3** `treeReturnNodeId` bleibt beim Sperren stehen | **ADDRESSED** | `App.tsx:732`: `treeReturnNodeId.current = null;` steht im selben Zweig wie `settingsReturnFocus.current = null`. |
+
+### 8.3 Wechselwirkung mit DEDUPE (Zusatz des Orchestrators)
+
+- **Befund im Test:** `isKeyboardContextMenu` (`kube-menu-trigger.ts:20-22`) wertet jedes `contextmenu` als Tastatur-Ereignis, wenn `button !== 2` gilt oder seit `markKeyMenu()` weniger als 500 ms vergangen sind. Der Zeilenhandler `VaultTree.tsx:215` und jetzt auch der `<nav>`-Handler `:265` verwerfen einen echten Rechtsklick in diesem Fenster still. Die 600 ms Pause vor `openMenu('ops-01')` in `screens.mjs:1987-1988` ist dafür die richtige Antwort, und der Kommentar nennt den Grund. Die Szene verdeckt damit keinen Fehler: Der Austausch des Menüs aus I1 wird unabhängig davon in der Schleife davor geprüft.
+- **Für echte Nutzer: kein Problem, ACCEPTED.**
+  1. Um das Fenster zu treffen, müsste ein Nutzer die Menütaste drücken, das Menü schließen und innerhalb von 0,5 s mit der Maus rechtsklicken. Das ist ein Wechsel von der Tastatur zur Maus und kommt praktisch nicht vor.
+  2. Die Folge ist harmlos: Es öffnet sich kein Menü, das Browsermenü erscheint ebenfalls nicht (`preventDefault` läuft vorher), und der nächste Rechtsklick wirkt normal. Es geht nichts verloren und nichts wird ausgeführt.
+  3. Das Verhalten ist nicht neu. Zeilenhandler, `menuHandlers` (Cluster-Tab), `DetailDock` und `ContainerDock` hatten das Fenster schon vor dem Fix. Teil 2 überträgt es nur auf die freie Fläche des `<nav>`.
+  4. Der Fix für I1 hängt nicht vom Zeitfenster ab: Auch wer die Menütaste länger als 500 ms hält, löst das native `contextmenu` am fokussierten `menuitem` aus, und `swallowContextMenu` schluckt es dort. Unter Windows hat das tastaturerzeugte `contextmenu` zudem `button === 0` und wird schon über diese Bedingung erkannt.
+- **Kein Handlungsbedarf.** Wer das Fenster später verkleinern will, sollte `DEDUPE_MS` nicht ändern, ohne alle vier Nutzer zu prüfen. Das gehört nicht in diesen PR.
+
+### 8.4 Neue Fehler im Fix-Diff
+
+Keine. Geprüft wurde:
+- Der Tastaturfilter am `<nav>` nimmt kein erreichbares Verhalten weg. Den Nachweis liefert §7.3 I1 Teil 2; der Diff ändert daran nichts.
+- `swallowContextMenu` wirkt nur innerhalb von `div.context-menu`. Der einzige native Listener (`TerminalPanel.tsx`) ist kein Vorfahre eines Menüs.
+- `J` ist im Block definiert (`screens.mjs:1731`).
+
+### 8.5 Urteil
+
+**ready** · 4 von 4 Befunden ADDRESSED (I1, M1, M2, M3) · DEDUPE-Wechselwirkung ACCEPTED (nur Testtakt, für Nutzer folgenlos) · 0 neue Befunde
