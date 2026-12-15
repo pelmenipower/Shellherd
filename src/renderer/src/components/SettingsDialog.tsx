@@ -30,10 +30,12 @@ export interface SettingsDialogProps {
   /** Skip the open animation (Ctrl+, and the return from the AI providers). */
   instant?: boolean;
   /** Element focused after showModal(); 'manageAi' falls back to 'close' without a vault. Default 'close'. */
-  initialFocus?: 'close' | 'manageAi' | 'manageHostKeys';
+  initialFocus?: 'close' | 'manageAi' | 'manageHostKeys' | 'manageTreeActions';
   onClose: () => void;
   onManageAi: () => void;
   onManageHostKeys: () => void;
+  /** Opens the connection tree controls dialog; the button is hidden without it. */
+  onManageTreeActions?: () => void;
   /** Vault sync (beta): the shared status, its updates and the entry into the sync dialog (autoSync = connect and sync at once). */
   sync?: { status: SyncStatus | null; onStatus: (status: SyncStatus) => void; onOpen: (autoSync: boolean) => void;
     /** Restores device-local parts from a sync backup; resolves when done (the caller reports the result). */
@@ -143,13 +145,14 @@ function FontSetting({ id, value, busy, hintId, onCommit }: FontSettingProps) {
 }
 
 /** Language, colour scheme, file association, vault, terminal and AI provider entry points; every value applies immediately. */
-export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus = 'close', onClose, onManageAi, onManageHostKeys, onSaveSettings, sync, onRemoteLab }: SettingsDialogProps) {
+export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus = 'close', onClose, onManageAi, onManageHostKeys, onManageTreeActions, onSaveSettings, sync, onRemoteLab }: SettingsDialogProps) {
   const { t } = useT();
   const id = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const manageRef = useRef<HTMLButtonElement>(null);
   const hostKeysRef = useRef<HTMLButtonElement>(null);
+  const treeActionsRef = useRef<HTMLButtonElement>(null);
   const terminal = effectiveTerminalSettings(vault?.settings);
   const [selected, setSelected] = useState<SettingsSection>(() => initialSettingsSection(vault, initialFocus));
   const sections = settingsSections(vault);
@@ -176,7 +179,7 @@ export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus =
   useEffect(() => {
     dialogRef.current?.showModal();
     // Not the language select: an arrow key there would switch the language of every window.
-    const first = initialFocus === 'manageAi' ? manageRef.current : initialFocus === 'manageHostKeys' ? hostKeysRef.current : null;
+    const first = initialFocus === 'manageAi' ? manageRef.current : initialFocus === 'manageHostKeys' ? hostKeysRef.current : initialFocus === 'manageTreeActions' ? treeActionsRef.current : null;
     (first ?? closeRef.current)?.focus();
   }, []);
 
@@ -274,6 +277,11 @@ export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus =
           <button ref={hostKeysRef} type="button" className="secondary-button settings-host-keys" disabled={busy}
             aria-describedby={`${id}-hostkeys-hint`} onClick={onManageHostKeys}>{t('app:settings.hostKeys.manage')}</button>
           <p className="settings-hint" id={`${id}-hostkeys-hint`}>{t('app:settings.hostKeys.hint')}</p>
+          {onManageTreeActions && <>
+            <button ref={treeActionsRef} type="button" className="secondary-button settings-tree-actions" disabled={busy}
+              aria-describedby={`${id}-treeactions-hint`} onClick={onManageTreeActions}>{t('app:settings.treeActions.manage')}</button>
+            <p className="settings-hint" id={`${id}-treeactions-hint`}>{t('app:settings.treeActions.hint')}</p>
+          </>}
         </>}
         {section === 'terminal' && vault && <>
           <FontSetting id={`${id}-font`} value={terminal.fontFamily} busy={busy} hintId={`${id}-terminal-hint`}

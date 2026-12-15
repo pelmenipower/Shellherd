@@ -157,6 +157,8 @@ describe('initialSettingsSection', () => {
     expect(initialSettingsSection(vault, 'manageHostKeys')).toBe('connections');
     expect(initialSettingsSection(null, 'manageAi')).toBe('general');
     expect(initialSettingsSection(null, 'manageHostKeys')).toBe('general');
+    expect(initialSettingsSection(vault, 'manageTreeActions')).toBe('connections');
+    expect(initialSettingsSection(null, 'manageTreeActions')).toBe('general');
     expect(initialSettingsSection(vault, 'close')).toBe('general');
   });
 

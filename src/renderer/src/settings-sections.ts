@@ -21,10 +21,10 @@ export function rememberSettingsSection(section: SettingsSection): void {
   remembered = section;
 }
 
-/** manageAi -> 'assistant', manageHostKeys -> 'connections' (only with a vault); else the remembered section if offered; else 'general'. */
-export function initialSettingsSection(vault: Vault | null, initialFocus?: 'close' | 'manageAi' | 'manageHostKeys'): SettingsSection {
+/** manageAi -> 'assistant', manageHostKeys and manageTreeActions -> 'connections' (only with a vault); else the remembered section if offered; else 'general'. */
+export function initialSettingsSection(vault: Vault | null, initialFocus?: 'close' | 'manageAi' | 'manageHostKeys' | 'manageTreeActions'): SettingsSection {
   const offered = settingsSections(vault);
-  const wanted: SettingsSection | null = initialFocus === 'manageAi' ? 'assistant' : initialFocus === 'manageHostKeys' ? 'connections' : null;
+  const wanted: SettingsSection | null = initialFocus === 'manageAi' ? 'assistant' : initialFocus === 'manageHostKeys' || initialFocus === 'manageTreeActions' ? 'connections' : null;
   if (wanted && offered.includes(wanted)) return wanted;
   return offered.includes(remembered) ? remembered : 'general';
 }

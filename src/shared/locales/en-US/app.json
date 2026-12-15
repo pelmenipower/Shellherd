@@ -342,6 +342,10 @@
         "button": "Restore local parts from a backup…",
         "hint": "Brings back toolbar commands, windows and device-local connection data (startup commands, forwards, auto upload, key paths) from a backup “…sync-backup-….term” next to the vault file. Existing values stay unchanged."
       }
+    },
+    "treeActions": {
+      "manage": "Connection tree controls…",
+      "hint": "Double-click and quick actions per connection type."
     }
   },
   "icons": {
@@ -428,5 +432,35 @@
     "unavailable": "Windows Hello is not set up on this device. Set it up under Windows Settings → Accounts → Sign-in options.",
     "enabledMessage": "Windows Hello is on for this vault.",
     "disabledMessage": "Windows Hello is off; the stored key has been deleted."
+  },
+  "treeActionsDialog": {
+    "title": "Connection tree controls",
+    "appliesTo": "Applies to",
+    "scopeHint": "Applies to all entries of this type in this vault, also on other synced devices.",
+    "group": {
+      "ssh": "SSH connections",
+      "sftp": "SFTP connections",
+      "rdp": "Remote desktop connections",
+      "local": "Local terminals and AI agents",
+      "kubernetes": "Kubernetes clusters",
+      "folder": "Folders"
+    },
+    "doubleClick": "Double-click",
+    "quick": "Quick actions",
+    "quickHint": "The first two appear in the row, all of them in the context menu bar.",
+    "quickEmpty": "No quick actions. All actions stay available in the menu.",
+    "keyboardHint": "Change the order: drag or press Alt+Up/Down.",
+    "addLabel": "Add action",
+    "add": "Add",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "moveUpNamed": "Move {{action}} up",
+    "moveDownNamed": "Move {{action}} down",
+    "removeNamed": "Remove {{action}}",
+    "preview": "Preview",
+    "sampleName": "web-01",
+    "sampleFolder": "Production",
+    "reset": "Restore defaults",
+    "saveFailed": "Not saved."
   }
 }

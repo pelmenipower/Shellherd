@@ -342,6 +342,10 @@
         "button": "Lokale Teile aus Sicherung wiederherstellen …",
         "hint": "Holt Toolbar-Befehle, Fenster und gerätelokale Verbindungsdaten (Startbefehle, Weiterleitungen, Auto-Upload, Schlüsselpfade) aus einer Sicherung „…sync-backup-….term“ neben der Vault-Datei zurück. Vorhandene Werte bleiben unverändert."
       }
+    },
+    "treeActions": {
+      "manage": "Bedienung des Verbindungsbaums…",
+      "hint": "Doppelklick und Schnellzugriffe je Verbindungstyp."
     }
   },
   "icons": {
@@ -428,5 +432,35 @@
     "unavailable": "Windows Hello ist auf diesem Gerät nicht eingerichtet. Einrichten unter Windows-Einstellungen → Konten → Anmeldeoptionen.",
     "enabledMessage": "Windows Hello ist für diesen Vault eingeschaltet.",
     "disabledMessage": "Windows Hello ist ausgeschaltet, der gespeicherte Schlüssel ist gelöscht."
+  },
+  "treeActionsDialog": {
+    "title": "Bedienung des Verbindungsbaums",
+    "appliesTo": "Gilt für",
+    "scopeHint": "Gilt für alle Einträge dieses Typs in diesem Vault, auch auf anderen Geräten mit Sync.",
+    "group": {
+      "ssh": "SSH-Verbindungen",
+      "sftp": "SFTP-Verbindungen",
+      "rdp": "Remotedesktop-Verbindungen",
+      "local": "Lokale Terminals und KI-Agenten",
+      "kubernetes": "Kubernetes-Cluster",
+      "folder": "Ordner"
+    },
+    "doubleClick": "Doppelklick",
+    "quick": "Schnellzugriffe",
+    "quickHint": "Die ersten zwei erscheinen in der Zeile, alle in der Leiste des Rechtsklickmenüs.",
+    "quickEmpty": "Keine Schnellzugriffe. Alle Aktionen bleiben über das Menü erreichbar.",
+    "keyboardHint": "Reihenfolge ändern: ziehen oder Alt+Pfeil nach oben/unten.",
+    "addLabel": "Aktion hinzufügen",
+    "add": "Hinzufügen",
+    "moveUp": "Nach oben",
+    "moveDown": "Nach unten",
+    "moveUpNamed": "{{action}} nach oben",
+    "moveDownNamed": "{{action}} nach unten",
+    "removeNamed": "{{action}} entfernen",
+    "preview": "Vorschau",
+    "sampleName": "web-01",
+    "sampleFolder": "Produktion",
+    "reset": "Standard wiederherstellen",
+    "saveFailed": "Nicht gespeichert."
   }
 }
