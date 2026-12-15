@@ -52,6 +52,15 @@
     "clusterDirect": "Cluster · direct"
   },
   "disabled": "disabled",
+  "treeActions": {
+    "connectSsh": "Connect via SSH",
+    "edit": "Edit…",
+    "docker": "Open Docker",
+    "podman": "Open Podman",
+    "cluster": "Open cluster",
+    "toggle": "Expand/collapse",
+    "none": "No action"
+  },
   "tree": {
     "aria": "Connections and folders",
     "searchAria": "Search connections",
@@ -93,7 +102,13 @@
     "connectTitle": "Connect (Enter)",
     "editNamed": "Edit {{name}}",
     "renameNamed": "Rename {{name}}",
-    "renameTitle": "Rename (F2)"
+    "renameTitle": "Rename (F2)",
+    "blocked": {
+      "noDocker": "Docker was not detected on this host.",
+      "noPodman": "Podman was not detected on this host.",
+      "discoveryFailed": "The runtimes of this host could not be checked.",
+      "noCluster": "No cluster uses this host for access."
+    }
   },
   "folderEditor": {
     "title": "Edit folder",

@@ -52,6 +52,15 @@
     "clusterDirect": "Cluster · direkt"
   },
   "disabled": "deaktiviert",
+  "treeActions": {
+    "connectSsh": "SSH verbinden",
+    "edit": "Bearbeiten…",
+    "docker": "Docker öffnen",
+    "podman": "Podman öffnen",
+    "cluster": "Cluster öffnen",
+    "toggle": "Auf-/Zuklappen",
+    "none": "Keine Aktion"
+  },
   "tree": {
     "aria": "Verbindungen und Ordner",
     "searchAria": "Verbindungen suchen",
@@ -93,7 +102,13 @@
     "connectTitle": "Verbinden (Enter)",
     "editNamed": "{{name}} bearbeiten",
     "renameNamed": "{{name}} umbenennen",
-    "renameTitle": "Umbenennen (F2)"
+    "renameTitle": "Umbenennen (F2)",
+    "blocked": {
+      "noDocker": "Docker wurde auf diesem Host nicht erkannt.",
+      "noPodman": "Podman wurde auf diesem Host nicht erkannt.",
+      "discoveryFailed": "Die Laufzeiten dieses Hosts konnten nicht geprüft werden.",
+      "noCluster": "Kein Cluster nutzt diesen Host als Zugang."
+    }
   },
   "folderEditor": {
     "title": "Ordner bearbeiten",
