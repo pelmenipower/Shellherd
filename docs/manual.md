@@ -45,13 +45,13 @@ Search finds names, hosts, users, tags and folder paths. Folders can be
 collapsed; the connection list can be resized and hidden.
 
 `New` → `New connection` opens the compact form; `New` creates connections and folders in the selected folder (next to a selected connection, or at the top level with no selection). `Save and connect`
-saves encrypted and then starts SSH. Comment, tags, color and
+saves encrypted and then starts SSH. Comment, tags and
 target folder are under `More options`; key files can be selected.
 Under `Icon and color` there are six icons and a freely selectable color per
-connection. They appear in the connection list, terminal tabs and
+connection. You pick the color with the color picker, the value is shown next to it; `Default color` resets it. They appear in the connection list, terminal tabs and
 connection picker. Changes also apply to tabs that are already running and are saved
 in the encrypted vault; existing vaults use the terminal icon.
-Open the properties with the edit icon of a row (only if it is a quick action there, not by default for SSH) or right-click → “Edit…”. Unsaved
+Open the properties with right-click → “Edit…” (or double-click, if you set it up that way). Unsaved
 input is protected when you switch away. Folders can be renamed directly with F2. Delete connections and folders with right-click → “Delete…” or the Del key; a dialog asks first.
 Right-click → `Disable` grays out a connection: it can no longer be
 opened, `Connect all` and workspaces skip it, and credentials are
@@ -440,14 +440,14 @@ Imported are host, port, user name, key path, port forwards and, for WinSCP and 
 
 ### Connection tree controls
 
-On hover, keyboard focus or selection, the first two quick actions appear as icons at the right of the row, followed by a permanent `…`. `…` opens the same menu as a right-click and stays even if you removed all quick actions. Long names are truncated; the tooltip shows the full name. Right-click and quick actions always apply to the row you clicked, not to the selection.
+The row shows no buttons. Everything works via right-click, the menu key or Shift+F10 on the focused entry. The menu always applies to the row you clicked, not to the selection. Long names are truncated; the tooltip shows the full name.
 
-SSH default: double-click connects, quick actions are `Connect via SSH`, `Open SFTP` and `Edit…`. Other types get `Connect` and `Edit…`; folders expand or collapse on double-click and have `Edit…` and `Rename`.
+SSH default: double-click connects, the bar in the context menu has `Connect via SSH`, `Open SFTP` and `Edit…`. Other types get `Connect` and `Edit…`; folders expand or collapse on double-click and have `Edit…` and `Rename`.
 
 The right-click menu of a connection is built in groups, and each action appears only once:
 
 1. Header with name and connection type
-2. Bar with all quick actions
+2. Bar (the actions you set in the dialog)
 3. Open: the default actions not in the bar
 4. Detected services (Docker, Podman) and clusters linked via access hosts (“Open cluster “X””), only if present
 5. More host functions: show runtimes, container view, “Set up as Kubernetes cluster…”
@@ -455,9 +455,9 @@ The right-click menu of a connection is built in groups, and each action appears
 7. Settings…
 8. Delete… (Del), separated at the end
 
-Removed quick actions stay available as normal menu entries. Hover and opening the menu start no connection and no detection. If a service is temporarily unavailable or the connection is disabled, the action shows a short notice and opens nothing else. The menu of a connection contains no entries for creating things; use `New`. The folder menu has “New in “X”…”, which opens the New menu.
+Actions not in the bar stay available as normal menu entries. Hover and opening the menu start no connection and no detection. If a service is temporarily unavailable or the connection is disabled, the action shows a short notice and opens nothing else. The menu of a connection contains no entries for creating things; use `New`. The folder menu has “New in “X”…”, which opens the New menu.
 
-Right-click → `Settings…` or Settings → Connections → `Connection tree controls…` opens the dialog. At the top you choose the type it applies to (SSH, SFTP, remote desktop, local terminals and AI agents, Kubernetes clusters, folders); the change applies to all entries of that type in the vault, also on other devices with sync. There you set the double-click and add, remove and sort quick actions by dragging or Alt+Up/Down. A preview shows the host row and the menu bar. `Restore defaults` resets only the selected type in the draft (changes to other types are kept), `Save` keeps it permanently, `Cancel` discards everything. Enter, F2 and Del stay unchanged regardless.
+Right-click → `Settings…` or Settings → Connections → `Double-click and context menu…` opens the “Connection tree controls” dialog. It has one tab per connection type (SSH, SFTP, remote desktop, local terminals and AI agents, Kubernetes clusters, folders), switchable by click, Left/Right arrow, Home and End; the change applies to all entries of that type in the vault, also on other devices with sync. In a tab you first set the double-click, then add, remove and sort actions of the context menu bar by dragging or Alt+Up/Down. A preview shows the menu bar. `Save` keeps the changes of all tabs at once, `Restore defaults` resets only the active tab in the draft (changes in other tabs are kept), `Cancel` discards everything. Enter, F2 and Del stay unchanged regardless.
 
 ## Containers and VMs
 

@@ -44,13 +44,13 @@ Die Suche findet Namen, Hosts, Benutzer, Tags und Ordnerpfade. Ordner sind
 einklappbar; die Verbindungsliste lässt sich verstellen und ausblenden.
 
 `Neu` → `Neue Verbindung` öffnet das kompakte Formular; `Neu` legt Verbindungen und Ordner im Ordner der Auswahl an (bei einer ausgewählten Verbindung im selben Ordner, ohne Auswahl auf oberster Ebene). `Speichern und verbinden`
-speichert verschlüsselt und startet anschließend SSH. Kommentar, Tags, Farbe und
+speichert verschlüsselt und startet anschließend SSH. Kommentar, Tags und
 Zielordner stehen unter `Weitere Angaben`; Schlüsseldateien lassen sich auswählen.
 Unter `Symbol und Farbe` sind sechs Symbole und eine frei wählbare Farbe pro
-Verbindung verfügbar. Sie erscheinen in Verbindungsliste, Terminal-Tabs und
+Verbindung verfügbar. Die Farbe wählst du mit dem Farbwähler, der Wert steht lesbar daneben; `Standardfarbe` setzt sie zurück. Sie erscheinen in Verbindungsliste, Terminal-Tabs und
 Verbindungsauswahl. Änderungen gelten auch für bereits laufende Tabs und werden
 im verschlüsselten Vault gespeichert; bestehende Vaults verwenden das Terminalsymbol.
-Die Eigenschaften öffnest du über das Bearbeiten-Symbol der Zeile (sofern es dort als Schnellzugriff steht, bei SSH standardmäßig nicht) oder Rechtsklick → „Bearbeiten…“. Ungespeicherte
+Die Eigenschaften öffnest du über Rechtsklick → „Bearbeiten…“ (oder per Doppelklick, wenn du ihn so eingestellt hast). Ungespeicherte
 Eingaben sind beim Wechsel geschützt. Ordner lassen sich über F2 direkt umbenennen. Verbindungen und Ordner löschst du per Rechtsklick → „Löschen…“ oder mit Entf; vorher fragt ein Dialog nach.
 Rechtsklick → `Deaktivieren` graut eine Verbindung aus: Sie lässt sich nicht mehr
 öffnen, `Alle verbinden` und Workspaces überspringen sie, Zugangsdaten bleiben
@@ -461,14 +461,14 @@ Unter `Weitere Angaben` einer SSH-Verbindung legst du Port-Weiterleitungen fest
 
 ### Verbindungsbaum bedienen
 
-Rechts in der Zeile erscheinen bei Hover, Tastaturfokus oder Auswahl die ersten zwei Schnellzugriffe als Symbole, danach immer `…`. `…` öffnet dasselbe Menü wie ein Rechtsklick und bleibt auch dann, wenn du alle Schnellzugriffe entfernt hast. Lange Namen werden gekürzt; der Tooltip zeigt den vollen Namen. Rechtsklick und Schnellzugriffe gelten immer für die angeklickte Zeile, nicht für die Auswahl.
+Die Zeile zeigt keine Knöpfe. Alles geht über Rechtsklick, die Menütaste oder Umschalt+F10 am fokussierten Eintrag. Das Menü gilt immer für die angeklickte Zeile, nicht für die Auswahl. Lange Namen werden gekürzt; der Tooltip zeigt den vollen Namen.
 
-Standard für SSH: Doppelklick verbindet, Schnellzugriffe sind `SSH verbinden`, `SFTP öffnen` und `Bearbeiten…`. Andere Typen bekommen `Verbinden` und `Bearbeiten…`, Ordner klappen per Doppelklick auf oder zu und haben `Bearbeiten…` und `Umbenennen`.
+Standard für SSH: Doppelklick verbindet, die Leiste im Kontextmenü enthält `SSH verbinden`, `SFTP öffnen` und `Bearbeiten…`. Andere Typen bekommen `Verbinden` und `Bearbeiten…`, Ordner klappen per Doppelklick auf oder zu und haben `Bearbeiten…` und `Umbenennen`.
 
 Das Rechtsklickmenü einer Verbindung ist in Gruppen aufgebaut, jede Aktion steht nur einmal:
 
 1. Kopf mit Name und Verbindungstyp
-2. Leiste mit allen Schnellzugriffen
+2. Leiste (die Aktionen, die du im Dialog festlegst)
 3. Öffnen: die Standardaktionen, die nicht in der Leiste stehen
 4. Erkannte Dienste (Docker, Podman) und über Zugangshosts verknüpfte Cluster („Cluster „X“ öffnen“), nur wenn vorhanden
 5. Weitere Hostfunktionen: Laufzeiten anzeigen, Container-Ansicht, „Als Kubernetes-Cluster einrichten…“
@@ -476,9 +476,9 @@ Das Rechtsklickmenü einer Verbindung ist in Gruppen aufgebaut, jede Aktion steh
 7. Einstellungen…
 8. Löschen… (Entf), getrennt am Ende
 
-Entfernte Schnellzugriffe bleiben als normale Menüeinträge erreichbar. Hover und Menüöffnen starten keine Verbindung und keine Erkennung. Ist ein Dienst gerade nicht verfügbar oder die Verbindung deaktiviert, zeigt die Aktion einen kurzen Hinweis und öffnet nichts anderes. Das Menü einer Verbindung enthält keine Einträge zum Anlegen; dafür gibt es `Neu`. Das Ordnermenü hat „Neu in „X“…“, das das Neu-Menü öffnet.
+Aktionen, die nicht in der Leiste stehen, bleiben als normale Menüeinträge erreichbar. Hover und Menüöffnen starten keine Verbindung und keine Erkennung. Ist ein Dienst gerade nicht verfügbar oder die Verbindung deaktiviert, zeigt die Aktion einen kurzen Hinweis und öffnet nichts anderes. Das Menü einer Verbindung enthält keine Einträge zum Anlegen; dafür gibt es `Neu`. Das Ordnermenü hat „Neu in „X“…“, das das Neu-Menü öffnet.
 
-Rechtsklick → `Einstellungen…` oder Einstellungen → Verbindungen → `Bedienung des Verbindungsbaums…` öffnet den Dialog. Oben wählst du, für welchen Typ er gilt (SSH, SFTP, Remotedesktop, Lokale Terminals und KI-Agenten, Kubernetes-Cluster, Ordner); die Änderung gilt für alle Einträge dieses Typs im Vault, auch auf anderen Geräten mit Sync. Dort stellst du den Doppelklick ein und fügst Schnellzugriffe hinzu, entfernst und sortierst sie, per Ziehen oder Alt+Pfeil nach oben/unten. Eine Vorschau zeigt Hostzeile und Menüleiste. `Standard wiederherstellen` setzt nur den gewählten Typ im Entwurf zurück (Änderungen an anderen Typen bleiben), `Speichern` übernimmt ihn dauerhaft, `Abbrechen` verwirft alles. Enter, F2 und Entf bleiben unabhängig davon unverändert.
+Rechtsklick → `Einstellungen…` oder Einstellungen → Verbindungen → `Doppelklick und Kontextmenü…` öffnet den Dialog „Bedienung des Verbindungsbaums“. Er hat einen Tab je Verbindungstyp (SSH, SFTP, Remotedesktop, Lokale Terminals und KI-Agenten, Kubernetes-Cluster, Ordner), wechselbar per Klick, Pfeil links/rechts, Pos1 und Ende; die Änderung gilt für alle Einträge dieses Typs im Vault, auch auf anderen Geräten mit Sync. Im Tab stellst du zuerst den Doppelklick ein, dann fügst du Aktionen zur Leiste im Kontextmenü hinzu, entfernst und sortierst sie, per Ziehen oder Alt+Pfeil nach oben/unten. Eine Vorschau zeigt die Menüleiste. `Speichern` übernimmt die Änderungen aller Tabs auf einmal dauerhaft, `Standard wiederherstellen` setzt nur den aktiven Tab im Entwurf zurück (Änderungen in anderen Tabs bleiben), `Abbrechen` verwirft alles. Enter, F2 und Entf bleiben unabhängig davon unverändert.
 
 ## Container und VMs
 

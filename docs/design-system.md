@@ -302,14 +302,14 @@ Neue Bewegung braucht einen Eintrag in dieser Tabelle. Maßstab sind Häufigkeit
 | Statustext unten | häufig | nicht | Textwechsel, keine Bewegung | – | – |
 | Sperrbildschirm (`.lock-screen`) | Timer oder Klick, Entsperren per Enter | nicht | Sicherheitsfläche erscheint sofort, Tastatur schließt sie | – | – |
 | Willkommens-Tab (`.welcome-panel`) | Tab | nicht | wie Tabs | – | – |
-| Einstellungs-Tabs: Wechsel | gelegentlich, Tastatur | nicht | Tastatur bewegt nicht | – | – |
+| Einstellungs-Tabs und Tabs im Dialog „Bedienung des Verbindungsbaums“: Wechsel | gelegentlich, Tastatur | nicht | Tastatur bewegt nicht | – | – |
 | Ansichtskanten (Baum, Tab) | ständig | nicht | Kategorie, kein Ereignis | – | – |
 | Tabs: Wechsel, Hinzufügen, Schließen | 100+/Tag, Tastatur | nicht | Tastatur, Layout-Eigenschaften | – | – |
 | Tab-Drag: `.dock-preview`, `.tab-drop-marker`, `.is-dragging-tab` | Geste | nicht | folgt dem Zeiger | – | – |
 | Dock auf/zu (`.kube-dock`) | Strg+J | nicht | Tastatur, Höhe ist Layout, xterm fittet neu | – | – |
 | Seitenleiste auf/zu | mehrmals/Tag | nicht | Breite ist Layout, jedes Zwischenbild löst xterm-Resize aus | – | – |
-| Baum auf/zu, Schnellzugriffe und „…“ in der Zeile (`.tree-row-actions`, erscheinen per `display`) | zig/Tag, Tastatur | nicht | Listennavigation | – | – |
-| Schnellzugriff-Leiste im Kontextmenü (`.context-menu-bar`) | zig/Tag, Tastatur | nicht | wie Kontextmenü | – | – |
+| Baum auf/zu | zig/Tag, Tastatur | nicht | Listennavigation | – | – |
+| Leiste im Kontextmenü (`.context-menu-bar`) | zig/Tag, Tastatur | nicht | wie Kontextmenü | – | – |
 | Bedienung des Verbindungsbaums (`.tree-actions-dialog`) | gelegentlich, auch aus dem per Tastatur bedienbaren Kontextmenü | nicht, erscheint sofort (`data-instant`) | Tastatur bewegt nicht, ein Element hat ein Verhalten | greift über die Ausnahme `:not([data-instant])` in `styles.css` | – |
 | Drag-Markierungen im Dialog (`.is-dragging`, `.is-drop-before`, `.is-drop-after`) | Geste | nicht | folgt dem Zeiger | – | – |
 | Zeilenauswahl, Cursor (Baum, Datei, Kube) | 100+/Tag | nicht | Tastatur | – | – |

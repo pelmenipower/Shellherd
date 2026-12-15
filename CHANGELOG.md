@@ -6,9 +6,10 @@ Jede Version braucht hier einen Abschnitt `## [x.y.z] – JJJJ-MM-TT`; der Build
 
 ## [0.39.0] – 2026-12-15
 
-- Neu: Hostzeilen im Baum zeigen bei Hover, Tastaturfokus oder Auswahl rechts Schnellzugriffe (Standard bei SSH: SSH verbinden, SFTP öffnen) und einen festen Knopf „…“, der das Rechtsklickmenü öffnet. Rechtsklick und Schnellzugriffe gelten immer für die angeklickte Zeile.
-- Neu: Das Rechtsklickmenü ist in Gruppen gegliedert (Kopf, Schnellzugriff-Leiste, Öffnen, erkannte Dienste, Hostfunktionen, Verwaltung, Einstellungen, Löschen). Die Einträge zum Anlegen sind entfallen; Verbindungen und Ordner legst du über „Neu“ an, im Ordner der Auswahl.
-- Neu: Rechtsklick → „Einstellungen…“ (auch Einstellungen → Verbindungen) legt je Verbindungstyp fest, was der Doppelklick tut und welche Schnellzugriffe es gibt, mit Vorschau, Ziehen oder Alt+Pfeil zum Sortieren und „Standard wiederherstellen“. Die Wahl gilt für den ganzen Vault und wandert mit dem Sync. Enter, F2 und Entf bleiben unverändert.
+- Neu: Baumzeilen haben keine Knöpfe mehr. Alles läuft über das Kontextmenü (Rechtsklick, Menütaste oder Umschalt+F10) und gilt immer für die angeklickte Zeile.
+- Neu: Das Rechtsklickmenü ist in Gruppen gegliedert (Kopf, Leiste, Öffnen, erkannte Dienste, Hostfunktionen, Verwaltung, Einstellungen, Löschen). Die Einträge zum Anlegen sind entfallen; Verbindungen und Ordner legst du über „Neu“ an, im Ordner der Auswahl.
+- Neu: Einstellungen → Verbindungen → „Doppelklick und Kontextmenü…“ bzw. Rechtsklick → „Einstellungen…“ legt in Tabs je Verbindungstyp fest, was der Doppelklick tut und welche Aktionen die Leiste im Kontextmenü hat, mit Vorschau, Ziehen oder Alt+Pfeil zum Sortieren und „Standard wiederherstellen“. Die Wahl gilt für den ganzen Vault und wandert mit dem Sync. Enter, F2 und Entf bleiben unverändert.
+- Neu: Im Verbindungseditor wählst du die Farbe nur noch mit dem Farbwähler; der Wert steht lesbar daneben.
 
 ## [0.38.1] – 2026-12-11
 
