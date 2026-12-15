@@ -45,14 +45,13 @@ Search finds names, hosts, users, tags and folder paths. Folders can be
 collapsed; the connection list can be resized and hidden.
 
 `New` → `New connection` opens the compact form; `New` creates connections and folders in the selected folder (next to a selected connection, or at the top level with no selection). `Save and connect`
-saves encrypted and then starts SSH. Comment, tags and
-target folder are under `More options`; key files can be selected.
+saves encrypted and then starts SSH. The name is at the top, and tabs organize the editor below it: `Connection` (host, login, jump host; for clusters access and context), `Session` for SSH and SFTP (sudo, startup commands, timeouts), `Forwards` for SSH, `Cluster` for clusters (namespace, production, read-only, web interfaces) and finally `General` (icon and color, target folder, comment, tags). The arrow keys, Home and End switch tabs; an error on save or test jumps to the right tab. Key files can be selected.
 Under `Icon and color` there are six icons and a freely selectable color per
 connection. You pick the color with the color picker, the value is shown next to it; `Default color` resets it. They appear in the connection list, terminal tabs and
 connection picker. Changes also apply to tabs that are already running and are saved
 in the encrypted vault; existing vaults use the terminal icon.
 Open the properties with right-click → “Edit…” (or double-click, if you set it up that way). Unsaved
-input is protected when you switch away. Folders can be renamed directly with F2. Delete connections and folders with right-click → “Delete…” or the Del key; a dialog asks first.
+input is protected when you switch away. Folders can be renamed directly with F2. Delete connections and folders with right-click → “Delete…” or the Del key; a dialog asks first. In the editor, `Delete…` sits at the left of the bar.
 Right-click → `Disable` grays out a connection: it can no longer be
 opened, `Connect all` and workspaces skip it, and credentials are
 kept. Tabs that are already running stay open. `Enable` releases it again.
@@ -176,7 +175,7 @@ Settings → Connections (after unlocking only) holds four values for SSH and SF
 
 - **Applies from the next connection.** Open sessions keep their values; `Reconnect` picks up the new ones.
 - **Idle:** Input or output resets the time. Afterwards the bar shows “idle timeout” and `Reconnect` (`Enter`). This applies to SSH terminals, container tabs, pod terminals and the file view. Local shells, RDP and cluster views have no idle limit. A file view with a running transfer, active auto-upload or an open edit does not disconnect when idle.
-- **Per connection:** Under `More options` of an SSH or SFTP connection, the four values can be overridden one by one (`Idle disconnect (min)`, `Keepalive (s)`, `Keepalive misses`, `Connection timeout (s)`). Empty means: default from the settings. Containers and clusters inherit the values of the SSH node they use.
+- **Per connection:** In the `Session` tab of an SSH or SFTP connection, the four values can be overridden one by one (`Idle disconnect (min)`, `Keepalive (s)`, `Keepalive misses`, `Connection timeout (s)`). Empty means: default from the settings. Containers and clusters inherit the values of the SSH node they use.
 - **Short connection timeout:** It keeps running while the host key prompt is open. With a very short value, accepting a new key fails if you read for longer. Accept new keys through `Test connection` (its timer pauses in the prompt) or set a larger value.
 
 ### Terminal
@@ -316,7 +315,7 @@ tabs with prompts ask one after another.
 
 ### After login
 
-For each SSH connection, the form lets you define what happens after login.
+For each SSH connection, the form (`Session` tab) lets you define what happens after login.
 Both apply on every connect, including `Reconnect` and when a workspace is
 restored.
 
@@ -358,7 +357,7 @@ workspace does not save it.
 ## Jump host
 
 An SSH or SFTP connection can run through another SSH connection (jump host,
-bastion). In the form, choose the connection under `Jump host` in `More options`.
+bastion). In the form, choose the connection under `Jump host` in the `Connection` tab.
 Shellherd connects to the jump host first and continues from there to the host
 and port in the form; those are seen from the jump host.
 
@@ -392,7 +391,7 @@ Risks:
 
 ## Port forwards
 
-Under `More options` of an SSH connection you define port forwards (at most 16).
+In the `Forwards` tab of an SSH connection you define port forwards (at most 16).
 They belong to a terminal session of this connection.
 
 | Kind | What happens |
@@ -575,10 +574,10 @@ Older Shellherd versions do not open a vault that contains a direct cluster entr
 
 ### Setup and use
 
-In the setup form, “Production” is preselected; deselecting it is a deliberate
+In the setup form (`Cluster` tab), “Production” is preselected; deselecting it is a deliberate
 decision. “Read-only” blocks restart, scale, delete and the shell; logs, `Logs of all pods`, YAML,
 events, describe, `Forward port…` and `Analyze with AI` stay allowed. Every change asks for confirmation. For
-production you have to type the resource name before the button becomes active. Under “Web interfaces (optional)” you can enter the addresses of Argo CD and Harbor (see “Argo CD and Harbor”).
+production you have to type the resource name before the button becomes active. In the `Cluster` tab, under “Web interfaces (optional)”, you can enter the addresses of Argo CD and Harbor (see “Argo CD and Harbor”).
 
 The cluster tab shows nodes, workloads, pods and events live. A status bar below the
 header shows the state: “Live” with the age of the data (“updated 12 s ago”); while
@@ -681,7 +680,7 @@ Right-click a pod, a Deployment, StatefulSet, DaemonSet, a Job or an event → `
 
 ### Argo CD and Harbor
 
-In the cluster entry (`Edit` → “Web interfaces (optional)”) you can enter the address of Argo CD and of Harbor, for example `https://argocd.example.com` and `https://harbor.example.com`. Only `https` addresses without a user name are allowed.
+In the cluster entry (`Edit` → `Cluster` tab → “Web interfaces (optional)”) you can enter the address of Argo CD and of Harbor, for example `https://argocd.example.com` and `https://harbor.example.com`. Only `https` addresses without a user name are allowed.
 
 - **Recognizing Argo CD:** If an object carries the annotation `argocd.argoproj.io/tracking-id` (default since Argo CD 3) or the label `argocd.argoproj.io/instance`, its context menu shows “Argo CD: app …” at the top. Shellherd does not evaluate the label `app.kubernetes.io/instance`, because Helm sets it too.
 - **`Open in Argo CD`** opens the app in your browser. Without an address the entry is grayed out and says why.

@@ -4,6 +4,11 @@ Alle nennenswerten Änderungen an Shellherd (bis 0.9.0 unter dem Namen Terminus)
 MAJOR für inkompatible Änderungen (z. B. am Vault-Format), MINOR für neue Funktionen, PATCH für Fehlerbehebungen.
 Jede Version braucht hier einen Abschnitt `## [x.y.z] – JJJJ-MM-TT`; der Build bricht sonst ab.
 
+## [0.40.0] – 2026-12-15
+
+- Neu: Der Editor für Verbindungen und Cluster ist in Tabs gegliedert: Verbindung, Sitzung, Weiterleitungen, Cluster und Allgemein, je Typ nur die passenden. Der Name steht über den Tabs, Pfeiltasten, Pos1 und Ende wechseln den Tab, und ein Fehler beim Speichern oder Testen springt zum Feld im passenden Tab.
+- Neu: „Löschen…“ steht im Verbindungs- und im Ordner-Editor direkt links in der Leiste. Die Aufklapper „Weitere Angaben“, „Verbindung verwalten“ und „Ordner verwalten“ sind entfallen.
+
 ## [0.39.0] – 2026-12-15
 
 - Neu: Baumzeilen haben keine Knöpfe mehr. Alles läuft über das Kontextmenü (Rechtsklick, Menütaste oder Umschalt+F10) und gilt immer für die angeklickte Zeile.

@@ -4,6 +4,11 @@ All notable changes to Shellherd (called Terminus up to 0.9.0). Version numbers 
 MAJOR for incompatible changes (e.g. to the vault format), MINOR for new features, PATCH for bug fixes.
 Every version needs a section `## [x.y.z] – YYYY-MM-DD` here; the build fails otherwise.
 
+## [0.40.0] – 2026-12-15
+
+- New: The editor for connections and clusters is organized in tabs: Connection, Session, Forwards, Cluster and General, each type showing only the ones it needs. The name stays above the tabs, the arrow keys, Home and End switch tabs, and an error on save or test jumps to the field in its tab.
+- New: “Delete…” sits directly at the left of the bar in the connection and folder editor. The collapsible sections “More options”, “Manage connection” and “Manage folder” are gone.
+
 ## [0.39.0] – 2026-12-15
 
 - New: Tree rows no longer have buttons. Everything works via the context menu (right-click, menu key or Shift+F10) and always applies to the row you clicked.

@@ -1,5 +1,5 @@
 // Scenario script: takes the component screenshots (SFTP, containers, Kubernetes, settings, AI assistant, lock screen, secondary-window lock, login commands, welcome tab, import sources, update hint) through the running driver.
-// Usage: node .claude/skills/run-app/screens.mjs [sftp|containers|kubernetes|kube-forward|kube-logs|container-logs|kube-ai|kube-links|kube-direct|settings|assistant|masking|lock|lock-secondary|login-commands|welcome|auth-prompt|jump-form|forwards|file-drop|files-entry|container-shell-tab|terminal-search|terminal-link|terminal-link-osc8|settings-terminal|files-cwd|views|tree-actions|tab-activity|broadcast|import|update|recent|theme-light|vault-path|host-keys|hello …] [--readme]   (no argument = all)
+// Usage: node .claude/skills/run-app/screens.mjs [sftp|containers|kubernetes|kube-forward|kube-logs|container-logs|kube-ai|kube-links|kube-direct|settings|assistant|masking|lock|lock-secondary|login-commands|welcome|auth-prompt|jump-form|editor-tabs|forwards|file-drop|files-entry|container-shell-tab|terminal-search|terminal-link|terminal-link-osc8|settings-terminal|files-cwd|views|tree-actions|tab-activity|broadcast|import|update|recent|theme-light|vault-path|host-keys|hello …] [--readme]   (no argument = all)
 // --readme copies sftp, containers, kubernetes, settings and assistant to docs/images/screenshot-<name>.png
 // Needs the driver, the test server (`npm run drive:sshd`) and the unlocked demo vault (`demo-setup.mjs`).
 import fs from 'node:fs';
@@ -46,6 +46,11 @@ async function waitFor(step, expression, { timeout = 20000, every = 250 } = {}) 
 async function settingsTab(label) {
   await click(`dialog.settings-dialog [role="tab"]:has-text(${JSON.stringify(label)})`);
   await waitFor(`Einstellungs-Tab ${label}`, `[...document.querySelectorAll('dialog.settings-dialog [role="tab"]')].some(t => t.textContent.trim() === ${JSON.stringify(label)} && t.getAttribute('aria-selected') === 'true')`);
+}
+// The connection editor has tabs and remembers the last one: steps pick their tab explicitly.
+async function editorTab(label) {
+  await click(`section.node-editor [role="tab"]:text-is(${JSON.stringify(label)})`);
+  await waitFor(`Editor-Tab ${label}`, `[...document.querySelectorAll('section.node-editor [role="tab"]')].some(t => t.textContent.trim() === ${JSON.stringify(label)} && t.getAttribute('aria-selected') === 'true')`);
 }
 const count = selector => `document.querySelectorAll(${JSON.stringify(selector)}).length`;
 // The path comes from the driver; README images never show the real local container tree.
@@ -182,9 +187,8 @@ async function removeImportFolder(name) {
     // A plain click only selects the row; the folder editor opens through the context menu entry "Bearbeiten".
     await rclick(`.vault-tree-row >> text=${name} >> nth=0`);
     await menuItem('Bearbeiten');
-    await waitFor(`Ordner-Editor ${name}`, `document.querySelector('section.node-editor .editor-management > summary')`);
-    await click('section.node-editor .editor-management > summary');
-    await click('section.node-editor .editor-management .danger-button');
+    await waitFor(`Ordner-Editor ${name}`, `document.querySelector('section.node-editor .editor-action-bar .danger-button')`);
+    await click('section.node-editor .editor-action-bar .danger-button');
     await click('dialog.compact-confirm[open] .primary-button, dialog.compact-confirm[open] .danger-button');
     await waitFor(`Ordner ${name} entfernt`, `!${present}`);
   } catch (error) {
@@ -513,6 +517,7 @@ const blocks = {
     await rclick('.vault-tree-row >> text=lokal-k8s >> nth=0');
     await menuItem('Bearbeiten');
     await waitFor('Formular direkt', `document.querySelector('input[type=radio][value=file]')?.checked && document.querySelector('input[id$="-kubeconfigPath"]')?.value.includes('kubeconfig-direct.yaml')`);
+    await editorTab('Verbindung');
     // The path lies in the run dir; a home-based RUN_DIR would show the user name.
     if (insideHome(RUN_DIR)) console.log('Warnung: RUN_DIR liegt im Benutzerordner, kube-direct-form.png zeigt den Pfad mit dem Benutzernamen.');
     await pause(300);
@@ -755,6 +760,7 @@ const blocks = {
         await menuItem('Bearbeiten');
         await waitFor('Formular zum Zurücksetzen', `!!document.querySelector('input[id$="-argoUrl"]')`);
       }
+      await editorTab('Cluster');
       await fill('input[id$="-argoUrl"]', original.argo);
       await fill('input[id$="-harborUrl"]', original.harbor);
       // Nothing to save when the entry already holds the old addresses (the button stays disabled then).
@@ -769,6 +775,7 @@ const blocks = {
       await rclick('.vault-tree-row >> text=prod-k8s >> nth=0');
       await menuItem('Bearbeiten');
       await waitFor('Formular', `!!document.querySelector('input[id$="-argoUrl"]')`);
+      await editorTab('Cluster');
       original = await evaluate(`({ argo: document.querySelector('input[id$="-argoUrl"]').value, harbor: document.querySelector('input[id$="-harborUrl"]').value })`);
       await fill('input[id$="-argoUrl"]', `http://${ARGO_HOST}`);
       await fill('input[id$="-harborUrl"]', `https://${HARBOR_HOST}`);
@@ -1074,18 +1081,113 @@ const blocks = {
     await key('Escape');
     await waitFor('Anmeldedialog geschlossen', `!document.querySelector('dialog[open] input[type=password]')`);
   },
-  // Edit form of app-intern with "Weitere Angaben" open: jump host selection and port forward editor.
+  // Edit form of app-intern: jump host selection (tab Verbindung) and port forward editor (tab Weiterleitungen).
   async 'jump-form'() {
     await rclick('text=app-intern >> nth=0');
     await menuItem('Bearbeiten');
-    await waitFor('Formular', `document.querySelector('details.editor-details > summary')`);
-    await call('eval', `const details = [...document.querySelectorAll('details.editor-details')].find(d => d.querySelector('summary')?.textContent.includes('Weitere Angaben'));
-  if (!details) throw new Error('Abschnitt „Weitere Angaben“ fehlt'); details.open = true;`);
-    await waitFor('Weitere Angaben geöffnet', `[...document.querySelectorAll('details.editor-details')].find(d => d.querySelector('summary')?.textContent.includes('Weitere Angaben'))?.open`);
-    // The section sits below the fold; show the jump host and the forwards together.
+    await waitFor('Formular', `document.querySelector('section.node-editor [role=tablist]')`);
+    await editorTab('Verbindung');
     await call('eval', `[...document.querySelectorAll('label')].find(l => l.textContent.trim().startsWith('Sprunghost'))?.scrollIntoView({ block: 'start' });`);
     await pause(300);
     await shot('jump-form');
+    await editorTab('Weiterleitungen');
+    await pause(300);
+    await shot('forwards-form');
+  },
+  // Tabbed editor (0.40.0): tab set per type, keyboard, error jump, delete button in the bar, tab memory. Saves nothing.
+  async 'editor-tabs'() {
+    const fail = (step, expected, seen) => { throw new Error(`${step}: erwartet ${expected}, beobachtet ${typeof seen === 'string' ? seen : JSON.stringify(seen)}`); };
+    const visible = selector => evaluate(`!!document.querySelector(${JSON.stringify(selector)})?.offsetParent`);
+    const tabTexts = () => evaluate(`[...document.querySelectorAll('section.node-editor [role=tab]')].map(t => t.textContent.trim())`);
+    const activeTab = () => evaluate(`document.querySelector('section.node-editor [role=tab][aria-selected=true]')?.textContent.trim() ?? null`);
+    const expectTabs = async (step, expected) => { const seen = await tabTexts(); if (JSON.stringify(seen) !== JSON.stringify(expected)) fail(step, JSON.stringify(expected), seen); };
+    const expectActive = async (step, expected) => { const seen = await activeTab(); if (seen !== expected) fail(step, `aktiver Tab ${expected}`, String(seen)); };
+    const openEdit = async name => {
+      await rclick(`.vault-tree-row >> text=${name} >> nth=0`);
+      await menuItem('Bearbeiten');
+      await waitFor(`Editor ${name}`, `document.querySelector('section.node-editor [role=tablist]')`);
+    };
+    const cancel = async () => {
+      await click('section.node-editor button.secondary-button:has-text("Abbrechen")');
+      await waitFor('Editor geschlossen', `!document.querySelector('section.node-editor')`, { timeout: 8000 });
+    };
+    const inTree = name => evaluate(`document.body.innerText.includes(${JSON.stringify(name)})`);
+
+    // 1. Tab set, no details, delete button first in the bar.
+    await openEdit('web-01');
+    await editorTab('Verbindung');
+    await expectTabs('Schritt 1: Tabs von web-01', ['Verbindung', 'Sitzung', 'Weiterleitungen', 'Allgemein']);
+    const details = await evaluate(count('section.node-editor details'));
+    if (details !== 0) fail('Schritt 1: Aufklapper im Editor', '0 details', details);
+    const del = await evaluate(`(() => { const b = document.querySelector('section.node-editor .editor-action-bar')?.firstElementChild; return { cls: b?.matches('button.danger-button') ?? false, text: b?.textContent.trim() ?? null, shown: !!b?.offsetParent }; })()`);
+    if (!del.cls || del.text !== 'Löschen…' || !del.shown) fail('Schritt 1: Löschknopf als erstes Kind der Leiste', 'button.danger-button „Löschen…“ sichtbar', del);
+    await pause(300);
+    await shot('editor-tabs');
+
+    // 2. Keyboard on the tab list.
+    await evaluate(`(document.querySelector('section.node-editor [role=tab][aria-selected=true]').focus(), true)`);
+    for (const [pressed, expected] of [['ArrowRight', 'Sitzung'], ['ArrowLeft', 'Verbindung'], ['End', 'Allgemein'], ['Home', 'Verbindung']]) {
+      await key(pressed);
+      await waitFor(`Taste ${pressed}`, `document.querySelector('section.node-editor [role=tab][aria-selected=true]')?.textContent.trim() === ${JSON.stringify(expected)}`, { timeout: 4000 });
+      const focused = await evaluate(`document.activeElement?.getAttribute('role') === 'tab' && document.activeElement.textContent.trim() === ${JSON.stringify(expected)}`);
+      if (!focused) fail(`Schritt 2: ${pressed}`, `Fokus auf Tab ${expected}`, 'Fokus woanders');
+    }
+
+    // 3. A field keeps its value across tab switches; a save error jumps to the field in its tab.
+    await editorTab('Sitzung');
+    await fill('input[id$="-keepaliveSeconds"]', 'abc');
+    await editorTab('Verbindung');
+    const kept = await evaluate(`document.querySelector('input[id$="-keepaliveSeconds"]')?.value`);
+    if (kept !== 'abc') fail('Schritt 3: Wert bleibt beim Tabwechsel', 'abc', String(kept));
+    await click('button[type=submit]:has-text("Verbindung speichern")');
+    await waitFor('Sprung in den Tab Sitzung', `document.querySelector('section.node-editor [role=tab][aria-selected=true]')?.textContent.trim() === 'Sitzung' && document.activeElement?.id.endsWith('-keepaliveSeconds') && !!document.querySelector('[id$="-keepaliveSeconds-error"]')`, { timeout: 8000 });
+    await pause(300);
+    await shot('editor-tabs-error');
+
+    // 4. Back to the saved state: the editor is clean again.
+    await fill('input[id$="-keepaliveSeconds"]', '');
+    await waitFor('Editor nicht geändert', `document.querySelector('button[type=submit].busy-button')?.disabled`, { timeout: 8000 });
+
+    // 5. The delete button opens the dialog; cancelling keeps the connection.
+    await click('section.node-editor .editor-action-bar .danger-button');
+    await waitFor('Löschdialog', `(document.querySelector('dialog.compact-confirm[open]')?.textContent ?? '').includes('web-01')`, { timeout: 8000 });
+    await click('dialog.compact-confirm[open] .secondary-button');
+    await waitFor('Löschdialog zu', `!document.querySelector('dialog.compact-confirm[open]')`, { timeout: 8000 });
+    if (!await inTree('web-01')) fail('Schritt 5: web-01 nach Abbrechen', 'weiter im Baum', 'fehlt');
+
+    // 6. Tab memory: the last tab the user picked opens next, types without it fall back to "Verbindung".
+    await editorTab('Weiterleitungen');
+    await cancel();
+    await openEdit('app-intern');
+    await expectActive('Schritt 6: Gedächtnis bei app-intern', 'Weiterleitungen');
+    await cancel();
+    await openEdit('files-01');
+    await expectTabs('Schritt 6: Tabs von files-01', ['Verbindung', 'Sitzung', 'Allgemein']);
+    await expectActive('Schritt 6: Rückfall bei files-01', 'Verbindung');
+    await cancel();
+
+    // 7. Cluster: context in "Verbindung", namespace and links in "Cluster".
+    if (await inTree('prod-k8s')) {
+      await openEdit('prod-k8s');
+      await expectTabs('Schritt 7: Tabs von prod-k8s', ['Verbindung', 'Cluster', 'Allgemein']);
+      await expectActive('Schritt 7: Rückfall bei prod-k8s', 'Verbindung');
+      if (!await visible('input[id$="-context"]')) fail('Schritt 7: Context', 'sichtbar im Tab Verbindung', 'verborgen');
+      await editorTab('Cluster');
+      for (const id of ['namespace', 'argoUrl']) if (!await visible(`input[id$="-${id}"]`)) fail(`Schritt 7: ${id}`, 'sichtbar im Tab Cluster', 'verborgen');
+      await cancel();
+    } else console.log('editor-tabs: prod-k8s fehlt im Baum, Cluster-Schritt übersprungen.');
+
+    // 8. Folder editor: no tabs, no collapsible section, delete button first in the bar.
+    if (await inTree('Staging')) {
+      await rclick('.vault-tree-row >> text=Staging >> nth=0');
+      await menuItem('Bearbeiten');
+      await waitFor('Ordner-Editor', `document.querySelector('section.node-editor .editor-action-bar .danger-button')`);
+      const folder = await evaluate(`(() => { const e = document.querySelector('section.node-editor'); const b = e.querySelector('.editor-action-bar')?.firstElementChild; return { tabs: e.querySelectorAll('[role=tablist]').length, details: e.querySelectorAll('details').length, first: b?.matches('.danger-button') ?? false, text: b?.textContent.trim() ?? null }; })()`);
+      if (folder.tabs !== 0 || folder.details !== 0 || !folder.first || folder.text !== 'Löschen…') fail('Schritt 8: Ordner-Editor', 'keine Tabs, kein details, „Löschen…“ zuerst', folder);
+      await click('section.node-editor button.secondary-button:has-text("Abbrechen")');
+      await waitFor('Ordner-Editor geschlossen', `!document.querySelector('section.node-editor')`, { timeout: 8000 });
+    } else console.log('editor-tabs: Ordner Staging fehlt im Baum, Ordner-Schritt übersprungen.');
+    // The last picked tab stays; the following blocks choose their own.
   },
   // app-intern through web-01: the bar shows the automatic local forward as active and the SOCKS forward as off.
   async forwards() {
@@ -2177,12 +2279,14 @@ const blocks = {
       // 12b. Colour picker: the editor has no hex text field any more, the value is readable next to the picker. Look only, nothing is saved.
       await openMenu('web-01');
       await menuItem('Bearbeiten…');
-      await waitFor('Verbindungseditor von web-01', `document.querySelector('input[type=color]')`, { timeout: 8000 });
+      await waitFor('Verbindungseditor von web-01', `document.querySelector('section.node-editor [role=tablist]')`, { timeout: 8000 });
+      await editorTab('Allgemein');
+      await waitFor('Farbwähler sichtbar', `document.querySelector('input[type=color]')?.offsetParent`, { timeout: 8000 });
       const color = await evaluate(`(() => { const f = document.querySelector('input[type=color]').closest('.node-editor'); return {
         hexLabel: [...f.querySelectorAll('label')].some(l => /Farbe \\(optional/.test(l.textContent)),
-        hexInDetails: [...f.querySelectorAll('details label')].some(l => /Farbe/.test(l.textContent)),
+        details: f.querySelectorAll('details').length,
         picker: f.querySelectorAll('input[type=color]').length, value: f.querySelector('.connection-color-value')?.textContent.trim() ?? null }; })()`);
-      if (color.hexLabel || color.hexInDetails || color.picker !== 1 || color.value !== 'Standard') fail('Schritt 12b: Farbwähler im Editor von web-01', 'kein Textfeld „Farbe (optional, #RRGGBB)“, ein Farbwähler, Wert „Standard“', color);
+      if (color.hexLabel || color.details !== 0 || color.picker !== 1 || color.value !== 'Standard') fail('Schritt 12b: Farbwähler im Editor von web-01', 'kein Textfeld „Farbe (optional, #RRGGBB)“, ein Farbwähler, Wert „Standard“, kein `details`', color);
       await pause(300);
       await shot('connection-color');
       await click('button.secondary-button:has-text("Abbrechen")');

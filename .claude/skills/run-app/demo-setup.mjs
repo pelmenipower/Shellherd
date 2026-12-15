@@ -65,11 +65,18 @@ const formField = (label, value, index = 0) => call('eval', `const label = [...d
     el.dispatchEvent(new Event('input', { bubbles: true }));
   }`);
 
+// The connection editor has tabs and remembers the last one: steps pick their tab explicitly.
+async function editorTab(label) {
+  await click(`section.node-editor [role="tab"]:text-is(${JSON.stringify(label)})`);
+  const active = await waitFor(`[...document.querySelectorAll('section.node-editor [role="tab"]')].some(t => t.textContent.trim() === ${JSON.stringify(label)} && t.getAttribute('aria-selected') === 'true')`);
+  if (!active) throw new Error('Editor-Tab nicht aktiv: ' + label);
+}
+
 // app-intern: jump host web-01, local forward 15432 to db-internal:5432 (starts on connect), SOCKS 1080 (started by hand).
 async function appInternAdvanced() {
-  // Open "Weitere Angaben" directly: a click can toggle it shut again when it is already open.
-  await call('eval', `const d = [...document.querySelectorAll('details.editor-details')].find(x => x.querySelector('summary').textContent.includes('Weitere Angaben')); d.open = true; return true`);
+  // The jump host sits in the tab "Verbindung", the forwards in their own tab.
   await formField('Sprunghost', 'web-01');
+  await editorTab('Weiterleitungen');
   await click('button:has-text("Weiterleitung hinzufügen")');
   await formField('Lokaler Port', '15432', 0);
   await formField('Ziel-Host', 'db-internal', 0);
@@ -85,6 +92,7 @@ async function ensureOps() {
   await allConnections();
   if (await call('eval', `return document.body.innerText.includes('ops-01')`)) return false;
   await addConnection('SSH', 'ops-01', 2222, 'synthetic-demo', async () => {
+    await editorTab('Sitzung');
     await click('label:has-text("Nach dem Anmelden root werden (sudo -i)")');
     await fill('textarea[id$="-loginCommands"]', 'cd /var/www\nuptime');
   });

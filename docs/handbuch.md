@@ -44,14 +44,13 @@ Die Suche findet Namen, Hosts, Benutzer, Tags und Ordnerpfade. Ordner sind
 einklappbar; die Verbindungsliste lässt sich verstellen und ausblenden.
 
 `Neu` → `Neue Verbindung` öffnet das kompakte Formular; `Neu` legt Verbindungen und Ordner im Ordner der Auswahl an (bei einer ausgewählten Verbindung im selben Ordner, ohne Auswahl auf oberster Ebene). `Speichern und verbinden`
-speichert verschlüsselt und startet anschließend SSH. Kommentar, Tags und
-Zielordner stehen unter `Weitere Angaben`; Schlüsseldateien lassen sich auswählen.
+speichert verschlüsselt und startet anschließend SSH. Der Name steht oben, darunter gliedern Tabs den Editor: `Verbindung` (Host, Anmeldung, Sprunghost; bei Clustern Zugang und Context), bei SSH und SFTP `Sitzung` (sudo, Startbefehle, Zeitlimits), bei SSH `Weiterleitungen`, bei Clustern `Cluster` (Namespace, Produktion, Nur lesen, Weboberflächen) und zuletzt `Allgemein` (Symbol und Farbe, Zielordner, Kommentar, Tags). Pfeiltasten, Pos1 und Ende wechseln den Tab; ein Fehler beim Speichern oder Testen springt in den passenden Tab. Schlüsseldateien lassen sich auswählen.
 Unter `Symbol und Farbe` sind sechs Symbole und eine frei wählbare Farbe pro
 Verbindung verfügbar. Die Farbe wählst du mit dem Farbwähler, der Wert steht lesbar daneben; `Standardfarbe` setzt sie zurück. Sie erscheinen in Verbindungsliste, Terminal-Tabs und
 Verbindungsauswahl. Änderungen gelten auch für bereits laufende Tabs und werden
 im verschlüsselten Vault gespeichert; bestehende Vaults verwenden das Terminalsymbol.
 Die Eigenschaften öffnest du über Rechtsklick → „Bearbeiten…“ (oder per Doppelklick, wenn du ihn so eingestellt hast). Ungespeicherte
-Eingaben sind beim Wechsel geschützt. Ordner lassen sich über F2 direkt umbenennen. Verbindungen und Ordner löschst du per Rechtsklick → „Löschen…“ oder mit Entf; vorher fragt ein Dialog nach.
+Eingaben sind beim Wechsel geschützt. Ordner lassen sich über F2 direkt umbenennen. Verbindungen und Ordner löschst du per Rechtsklick → „Löschen…“ oder mit Entf; vorher fragt ein Dialog nach. Im Editor steht `Löschen…` links in der Leiste.
 Rechtsklick → `Deaktivieren` graut eine Verbindung aus: Sie lässt sich nicht mehr
 öffnen, `Alle verbinden` und Workspaces überspringen sie, Zugangsdaten bleiben
 erhalten. Bereits laufende Tabs bleiben offen. `Aktivieren` gibt sie wieder frei.
@@ -178,7 +177,7 @@ Unter Einstellungen → Verbindungen (erst nach dem Entsperren) stehen vier Wert
 
 - **Gilt ab der nächsten Verbindung.** Offene Sitzungen behalten ihre Werte; `Neu verbinden` übernimmt die neuen.
 - **Leerlauf:** Eingabe oder Ausgabe setzt die Zeit zurück. Danach zeigt die Leiste „wegen Leerlauf getrennt“ und `Neu verbinden` (`Enter`). Das gilt für SSH-Terminals, Container-Tabs, Pod-Terminals und die Dateiansicht. Lokale Shells, RDP und Cluster-Ansichten haben keinen Leerlauf. Eine Dateiansicht mit laufendem Transfer, aktivem Auto-Upload oder offener Bearbeitung trennt sich nicht durch Leerlauf.
-- **Pro Verbindung:** Unter `Weitere Angaben` einer SSH- oder SFTP-Verbindung lassen sich die vier Werte einzeln überschreiben (`Leerlauf-Trennung (min)`, `Keepalive (s)`, `Keepalive-Fehlversuche`, `Verbindungs-Timeout (s)`). Leer heißt: Vorgabe aus den Einstellungen. Container und Cluster erben die Werte des genutzten SSH-Knotens.
+- **Pro Verbindung:** Im Tab `Sitzung` einer SSH- oder SFTP-Verbindung lassen sich die vier Werte einzeln überschreiben (`Leerlauf-Trennung (min)`, `Keepalive (s)`, `Keepalive-Fehlversuche`, `Verbindungs-Timeout (s)`). Leer heißt: Vorgabe aus den Einstellungen. Container und Cluster erben die Werte des genutzten SSH-Knotens.
 - **Kurzer Verbindungs-Timeout:** Er läuft auch, solange die Rückfrage zum Server-Schlüssel offen ist. Bei sehr kurzem Wert scheitert das Annehmen eines neuen Schlüssels, wenn du länger liest. Nimm neue Schlüssel dann über `Verbindung testen` an (dessen Zeitmesser pausiert in der Rückfrage) oder stelle einen größeren Wert ein.
 
 ### Terminal
@@ -329,7 +328,7 @@ Mehrere Tabs mit Rückfragen fragen nacheinander.
 
 ### Nach dem Anmelden
 
-Pro SSH-Verbindung lässt sich im Formular festlegen, was nach dem Anmelden
+Pro SSH-Verbindung lässt sich im Formular (Tab `Sitzung`) festlegen, was nach dem Anmelden
 passiert. Beides gilt bei jedem Verbinden, auch bei `Neu verbinden` und beim
 Wiederherstellen eines Workspaces.
 
@@ -374,7 +373,7 @@ stellt den Verbindungsnamen wieder her. Ein Workspace speichert ihn nicht.
 ## Sprunghost
 
 Eine SSH- oder SFTP-Verbindung kann über eine andere SSH-Verbindung laufen
-(Sprunghost, Bastion). Im Formular wählst du unter `Weitere Angaben` bei
+(Sprunghost, Bastion). Im Formular wählst du im Tab `Verbindung` bei
 `Sprunghost` die Verbindung. Shellherd verbindet zuerst mit dem Sprunghost und
 von dort mit Host und Port aus dem Formular; diese gelten vom Sprunghost aus.
 
@@ -410,7 +409,7 @@ Risiken:
 
 ## Port-Weiterleitungen
 
-Unter `Weitere Angaben` einer SSH-Verbindung legst du Port-Weiterleitungen fest
+Im Tab `Weiterleitungen` einer SSH-Verbindung legst du Port-Weiterleitungen fest
 (höchstens 16). Sie gehören zu einer Terminal-Sitzung dieser Verbindung.
 
 | Art | Was passiert |
@@ -625,10 +624,10 @@ kubeconfig auf Zertifikatsdateien, nutze eingebettete Zertifikate (`…-data`) o
 
 ### Einrichtung und Bedienung
 
-Im Einrichtungsformular ist „Produktion“ vorausgewählt; abwählen ist eine bewusste
+Im Einrichtungsformular (Tab `Cluster`) ist „Produktion“ vorausgewählt; abwählen ist eine bewusste
 Entscheidung. „Nur lesen“ sperrt Restart, Scale, Löschen und die Shell; Logs, `Logs aller Pods`, YAML,
 Events, Describe, `Port weiterleiten…` und `Mit KI analysieren` bleiben erlaubt. Jede verändernde Aktion fragt nach. Bei
-Produktion muss man den Ressourcennamen eintippen, bevor der Knopf aktiv wird. Unter „Weboberflächen (optional)“ lassen sich die Adressen von Argo CD und Harbor hinterlegen (siehe „Argo CD und Harbor“).
+Produktion muss man den Ressourcennamen eintippen, bevor der Knopf aktiv wird. Im Tab `Cluster` lassen sich unter „Weboberflächen (optional)“ die Adressen von Argo CD und Harbor hinterlegen (siehe „Argo CD und Harbor“).
 
 Der Cluster-Tab zeigt Nodes, Workloads, Pods und Events live. Eine Statusleiste unter dem
 Kopf nennt den Zustand: „Live“ mit dem Alter der Daten („Stand vor 12 s“), beim Neuverbinden
@@ -732,7 +731,7 @@ Rechtsklick auf einen Pod, ein Deployment, StatefulSet, DaemonSet, einen Job ode
 
 ### Argo CD und Harbor
 
-Im Cluster-Eintrag (`Bearbeiten` → „Weboberflächen (optional)“) kannst du die Adresse von Argo CD und von Harbor hinterlegen, etwa `https://argocd.example.com` und `https://harbor.example.com`. Erlaubt sind nur `https`-Adressen ohne Benutzername.
+Im Cluster-Eintrag (`Bearbeiten` → Tab `Cluster` → „Weboberflächen (optional)“) kannst du die Adresse von Argo CD und von Harbor hinterlegen, etwa `https://argocd.example.com` und `https://harbor.example.com`. Erlaubt sind nur `https`-Adressen ohne Benutzername.
 
 - **Argo CD erkennen:** Trägt ein Objekt die Annotation `argocd.argoproj.io/tracking-id` (Standard ab Argo CD 3) oder das Label `argocd.argoproj.io/instance`, zeigt sein Kontextmenü oben „Argo CD: App …“. Das Label `app.kubernetes.io/instance` wertet Shellherd nicht aus, weil Helm es ebenfalls setzt.
 - **`In Argo CD öffnen`** öffnet die App im Browser. Ohne hinterlegte Adresse ist der Eintrag gesperrt und sagt, warum.
