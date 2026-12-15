@@ -447,7 +447,7 @@
     },
     "doubleClick": "Doppelklick",
     "quick": "Schnellzugriffe",
-    "quickHint": "Die ersten zwei erscheinen in der Zeile, alle in der Leiste des Rechtsklickmenüs.",
+    "quickHint": "Die ersten zwei erscheinen in der Zeile, sofern für den Eintrag verfügbar, alle in der Leiste des Rechtsklickmenüs.",
     "quickEmpty": "Keine Schnellzugriffe. Alle Aktionen bleiben über das Menü erreichbar.",
     "keyboardHint": "Reihenfolge ändern: ziehen oder Alt+Pfeil nach oben/unten.",
     "addLabel": "Aktion hinzufügen",

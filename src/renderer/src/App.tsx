@@ -173,6 +173,7 @@ export default function App() {
     return () => { unsubscribe(); controller.dispose(); setRemote(null); setRemoteView(null); };
   }, []);
   const settingsReturnFocus = useRef<HTMLElement | null>(null);
+  const treeReturnNodeId = useRef<string | null>(null);
 
   const [vault, setVault] = useState<Vault | null>(null);
   useEffect(() => { setSyncLabOpen(false); setRemoteLabOpen(false); }, [screen, vault?.id]);
@@ -297,6 +298,13 @@ export default function App() {
     const target = settingsReturnFocus.current;
     settingsReturnFocus.current = null;
     if (target) requestAnimationFrame(() => { if (target.isConnected) target.focus(); });
+    const rowId = treeReturnNodeId.current;
+    treeReturnNodeId.current = null;
+    // Back to the tree row the dialog was opened from, if it still exists.
+    if (rowId) requestAnimationFrame(() => {
+      const row = Array.from(document.querySelectorAll<HTMLElement>('[data-node-id]')).find(el => el.dataset.nodeId === rowId);
+      row?.focus();
+    });
   }
   useCtrlShortcut('Comma', () => {
     const open = [...document.querySelectorAll('dialog[open], [role="dialog"][aria-modal="true"]')].map(item => item.className);
@@ -1071,7 +1079,7 @@ export default function App() {
                 ? { kind: 'item', label: protocolLabel(item.protocol), hint: t('common:planned'), disabled: true, onSelect: () => {} }
                 : { kind: 'item', label: protocolLabel(item.protocol), onSelect: () => newConnection(item.protocol as ConnectionProtocol, newMenu.parentId) }),
               { kind: 'separator' },
-              { kind: 'item', label: t('app:sidebar.newFolder'), disabled: !canCreateFolder, onSelect: () => (newMenu.parentId !== undefined ? newFolder(newMenu.parentId) : setShowFolderForm(true)) },
+              { kind: 'item', label: t('app:sidebar.newFolder'), disabled: newMenu.parentId !== undefined ? false : !canCreateFolder, onSelect: () => (newMenu.parentId !== undefined ? newFolder(newMenu.parentId) : setShowFolderForm(true)) },
               { kind: 'separator' },
               { kind: 'heading', label: t('vault:import.heading') },
               ...(['openssh', 'putty', 'winscp', 'mremoteng'] as const).filter(source => (source !== 'putty' && source !== 'winscp') || window.desktopApi.capabilities?.registryImport !== false).map((source): ContextMenuEntry => ({
@@ -1092,7 +1100,7 @@ export default function App() {
           <LocalContainers containers={containerTree} viewColors={viewColors} disabled={busy} onOpenView={id => openContainerView(id)} />
           <VaultTree nodes={vault.nodes} selectedNodeId={selectedNodeId} disabled={busy} containers={containerTree} viewColors={viewColors}
             onSelect={id => navigateEditor(() => { setSelectedNodeId(id); setShowConnectionForm(false); setEditorDirty(false); })}
-            onConnect={connectNode} onOpenFiles={(id: string, reuse?: boolean) => openFiles(id, reuse)} onConnectAll={connectFolder} onToggleDisabled={id => void toggleDisabled(id)} onMove={(id, target) => void moveTreeNode(id, target)} onEdit={editNode} onRename={renameNode} onNewConnection={newConnection} onNewFolder={newFolder} settings={vault.settings} onOpenSettings={group => setAppDialog({ kind: 'treeActions', group, backToSettings: false })} onNewIn={(folderId, x, y) => setNewMenu({ x, y, parentId: folderId })} onDelete={setPendingDeleteId} onSetupCluster={id => void setupCluster(id)} onOpenContainerView={id => openContainerView(id)} />
+            onConnect={connectNode} onOpenFiles={(id: string, reuse?: boolean) => openFiles(id, reuse)} onConnectAll={connectFolder} onToggleDisabled={id => void toggleDisabled(id)} onMove={(id, target) => void moveTreeNode(id, target)} onEdit={editNode} onRename={renameNode} onNewConnection={newConnection} onNewFolder={newFolder} settings={vault.settings} onOpenSettings={(group, nodeId) => { treeReturnNodeId.current = nodeId ?? null; setAppDialog({ kind: 'treeActions', group, backToSettings: false }); }} onNewIn={(folderId, x, y) => setNewMenu({ x, y, parentId: folderId })} onDelete={setPendingDeleteId} onSetupCluster={id => void setupCluster(id)} onOpenContainerView={id => openContainerView(id)} />
           {!vault.nodes.length && <div className="empty-state"><p>{t('app:sidebar.emptyText')}</p><button type="button" className="secondary-button" onClick={() => newConnection()}>{t('app:sidebar.emptyAction')}</button></div>}
         </ResizableSidebar>
         <section className={`workspace${editorOpen ? ' with-editor' : ''}`}>

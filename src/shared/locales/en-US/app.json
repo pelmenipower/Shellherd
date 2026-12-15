@@ -447,7 +447,7 @@
     },
     "doubleClick": "Double-click",
     "quick": "Quick actions",
-    "quickHint": "The first two appear in the row, all of them in the context menu bar.",
+    "quickHint": "The first two appear in the row when available for the entry, all of them in the context menu bar.",
     "quickEmpty": "No quick actions. All actions stay available in the menu.",
     "keyboardHint": "Change the order: drag or press Alt+Up/Down.",
     "addLabel": "Add action",

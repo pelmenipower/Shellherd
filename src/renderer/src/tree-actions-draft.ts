@@ -10,8 +10,12 @@ export function draftFromSettings(settings: VaultSettings | undefined): TreeActi
   return Object.fromEntries(TREE_ACTION_GROUPS.map(group => [group, effectiveTreeActions(settings, group)])) as TreeActionsDraft;
 }
 
-export function settingsFromDraft(settings: VaultSettings, draft: TreeActionsDraft): VaultSettings {
-  return TREE_ACTION_GROUPS.reduce((acc, group) => withTreeActions(acc, group, draft[group]), settings);
+const same = (a: TreeActionBindingValue, b: TreeActionBindingValue): boolean =>
+  a.doubleClick === b.doubleClick && a.quick.length === b.quick.length && a.quick.every((id, index) => id === b.quick[index]);
+
+/** With `initial`, only groups that differ from it are written; untouched ones keep their stored form (unknown ids, newer syncs). */
+export function settingsFromDraft(settings: VaultSettings, draft: TreeActionsDraft, initial?: TreeActionsDraft): VaultSettings {
+  return TREE_ACTION_GROUPS.reduce((acc, group) => initial && same(initial[group], draft[group]) ? acc : withTreeActions(acc, group, draft[group]), settings);
 }
 
 /** Double-click-capable ids of the group, 'none' last. */

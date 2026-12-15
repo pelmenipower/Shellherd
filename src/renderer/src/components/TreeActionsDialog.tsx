@@ -39,7 +39,8 @@ export function TreeActionsDialog({ settings, initialGroup, busy, onSave, onClos
   const id = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
-  const [draft, setDraft] = useState<TreeActionsDraft>(() => draftFromSettings(settings));
+  const [initial] = useState<TreeActionsDraft>(() => draftFromSettings(settings));
+  const [draft, setDraft] = useState<TreeActionsDraft>(initial);
   const [group, setGroup] = useState<TreeActionGroup>(initialGroup);
   const [candidate, setCandidate] = useState<TreeActionId | ''>('');
   const [failed, setFailed] = useState(false);
@@ -85,7 +86,7 @@ export function TreeActionsDialog({ settings, initialGroup, busy, onSave, onClos
   };
   const save = async (): Promise<void> => {
     try {
-      if (await onSave(settingsFromDraft(settings, draft))) onClose();
+      if (await onSave(settingsFromDraft(settings, draft, initial))) onClose();
       else setFailed(true);
     } catch {
       setFailed(true);

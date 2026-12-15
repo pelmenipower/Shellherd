@@ -57,6 +57,22 @@ describe('tree actions draft', () => {
   });
 });
 
+describe('settingsFromDraft with an initial draft', () => {
+  const stored = { ...settings, treeActions: { rdp: { doubleClick: 'connect', quick: ['connect', 'futureAction'] }, ssh: { doubleClick: 'files', quick: ['connect'] } } } as unknown as VaultSettings;
+  it('keeps untouched groups verbatim, including ids unknown to this version', () => {
+    const initial = draftFromSettings(stored);
+    const saved = settingsFromDraft(stored, { ...initial, ssh: { doubleClick: 'connect', quick: ['connect', 'edit'] } }, initial);
+    expect(saved.treeActions?.rdp).toEqual({ doubleClick: 'connect', quick: ['connect', 'futureAction'] });
+    expect(saved.treeActions?.ssh).toEqual({ doubleClick: 'connect', quick: ['connect', 'edit'] });
+  });
+  it('writes a group that was reset to the default', () => {
+    const initial = draftFromSettings(stored);
+    const saved = settingsFromDraft(stored, resetGroup(initial, 'ssh'), initial);
+    expect(saved.treeActions?.ssh).toBeUndefined();
+    expect(saved.treeActions?.rdp).toBeDefined();
+  });
+});
+
 describe('dropIndex', () => {
   it('maps a drop position to the moveQuick target', () => {
     expect(dropIndex(0, 2, 'before')).toBe(1);
