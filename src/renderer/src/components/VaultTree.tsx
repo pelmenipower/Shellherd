@@ -6,13 +6,19 @@ import type { ConnectionProtocol, TreeActionGroup, VaultNode, VaultSettings } fr
 import { searchVaultNodes } from '../vault-search';
 import './navigation-ui.css';
 import { ConnectionIcon } from './ConnectionIcon';
-import { NEW_CONNECTION_KINDS, isDirectKubeconfig } from '../../../shared/vault/connections';
+import { NEW_CONNECTION_KINDS } from '../../../shared/vault/connections';
 import { connectionAddress, protocolLabel } from '../connection-labels';
 import { useT } from '../i18n';
 import { ContextMenu } from './ContextMenu';
 import type { ContextMenuEntry } from './ContextMenu';
-import { parentFolderId } from '../connection-form';
 import { firstActiveAccessHost } from '../cluster-form';
+import { notify } from '../notice-store';
+import { disabledNotice, disabledTitle } from '../vault-notices';
+import { isKeyboardContextMenu, markKeyMenu } from '../kube-menu-trigger';
+import { clusterTarget, effectiveTreeActions, treeActionGroup, treeActionLabel, treeActionState, treeBlockedText, visibleQuickActions } from '../tree-actions';
+import type { TreeActionContext, TreeActionId } from '../tree-actions';
+import { treeMenuFor } from '../vault-tree-menu';
+import { TreeActionIcon, TreeMoreIcon } from './TreeActionIcon';
 import type { ContainerTreeProps } from '../container-tree';
 import { ContainerChildren } from './ContainerChildren';
 import { LOCAL_CONTAINER_HOST } from '../../../shared/containers';
@@ -68,11 +74,11 @@ function findTreeNode(nodes: VaultNode[], id: string): VaultNode | undefined {
   return undefined;
 }
 const within = (node: VaultNode, id: string): boolean => node.id === id || (node.type === 'folder' && node.children.some(child => within(child, id)));
-function Icon({ kind }: { kind: 'folder' | 'terminal' | 'connect' | 'edit' | 'chevron' | 'rename' }) {
-  const paths = { folder: 'M3 7V5h7l2 2h9v13H3V7Z', terminal: 'm4 6 6 6-6 6m9 0h7', connect: 'm9 5 10 7-10 7V5Z', edit: 'm14 5 5 5M4 20l5-1L21 7l-5-5L4 14v6Z', chevron: 'm9 5 7 7-7 7', rename: 'M4 6h16M12 6v14M8 20h8' };
+function Icon({ kind }: { kind: 'folder' | 'chevron' }) {
+  const paths = { folder: 'M3 7V5h7l2 2h9v13H3V7Z', chevron: 'm9 5 7 7-7 7' };
   return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d={paths[kind]} /></svg>;
 }
-export function VaultTree({ nodes, selectedNodeId, disabled, onSelect, onConnect, onEdit, onRename, onNewConnection, onNewFolder, onOpenFiles, onConnectAll, onToggleDisabled, onDelete, onMove, containers, onSetupCluster, onOpenContainerView, viewColors }: VaultTreeProps) {
+export function VaultTree({ nodes, selectedNodeId, disabled, onSelect, onConnect, onEdit, onRename, onNewConnection, onNewFolder, onOpenFiles, onConnectAll, onToggleDisabled, onDelete, onMove, containers, onSetupCluster, onOpenContainerView, viewColors, settings, onOpenSettings, onNewIn }: VaultTreeProps) {
   const { t } = useT();
   const [menu, setMenu] = useState<{ x: number; y: number; node: VaultNode | null } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -155,36 +161,68 @@ export function VaultTree({ nodes, selectedNodeId, disabled, onSelect, onConnect
     { kind: 'separator' },
     { kind: 'item', label: t('vault:tree.newFolder'), disabled: !onNewFolder, onSelect: () => onNewFolder?.(parentId) },
   ];
-  const menuEntries = (node: VaultNode | null): ContextMenuEntry[] => {
-    if (!node) return [...createEntries('', t('vault:tree.newConnection')), ...(containers ? [{ kind: 'separator' as const },
-      { kind: 'item' as const, label: t('vault:tree.findRuntimes'), onSelect: () => containers.onExpand(LOCAL_CONTAINER_HOST) },
-      { kind: 'item' as const, label: t('vault:tree.openLocalView'), disabled: !onOpenContainerView, onSelect: () => onOpenContainerView?.(LOCAL_CONTAINER_HOST) }] : [])];
-    const edit: ContextMenuEntry[] = [
-      { kind: 'item', label: t('common:actions.edit'), disabled: !onEdit, onSelect: () => onEdit?.(node.id) },
-      { kind: 'item', label: t('common:actions.rename'), hint: 'F2', disabled: !onRename, onSelect: () => beginRename(node) },
-    ];
-    const remove: ContextMenuEntry[] = [{ kind: 'separator' },
-      { kind: 'item', label: t('common:actions.delete'), hint: t('common:keys.del'), disabled: !onDelete, onSelect: () => onDelete?.(node.id) }];
-    if (node.type === 'folder') return [
-      { kind: 'item', label: t('vault:tree.connectAll'), hint: t('vault:tree.connectAllHint'), disabled: !onConnectAll, onSelect: () => onConnectAll?.(node.id) },
-      { kind: 'separator' }, ...createEntries(node.id, t('vault:tree.newConnectionIn', { name: node.name })), { kind: 'separator' }, ...edit, ...remove];
-    const off = Boolean(node.disabled);
-    return [{ kind: 'item', label: t('common:actions.connect'), hint: off ? t('vault:disabled') : 'Enter', disabled: !onConnect || off, onSelect: () => onConnect?.(node.id) },
-      ...(node.protocol === 'ssh' && onOpenFiles ? [{ kind: 'item' as const, label: t('vault:tree.openFiles'), disabled: off, onSelect: () => onOpenFiles(node.id) }] : []),
-      ...(node.protocol === 'kubernetes' && !isDirectKubeconfig(node.kubeconfig) ? [(() => {
-        const access = firstActiveAccessHost(nodes, node);
-        return { kind: 'item' as const, label: t('vault:tree.openAccessHost'), hint: access ? access.name : t('vault:tree.noAccessHost'), disabled: !access || !onConnect, onSelect: () => { if (access) onConnect?.(access.id); } };
-      })()] : []),
-      ...(node.protocol === 'ssh' && onSetupCluster ? [{ kind: 'item' as const, label: t('vault:tree.setupCluster'), disabled: off, onSelect: () => onSetupCluster(node.id) }] : []),
-      ...(node.protocol === 'ssh' && containers ? [{ kind: 'item' as const, label: t('vault:tree.showRuntimes'), disabled: off, onSelect: () => { if (!expandedHosts.has(node.id)) toggleHost(node.id); else containers.onExpand(node.id); } },
-        { kind: 'item' as const, label: t('vault:tree.openContainerView'), disabled: off || !onOpenContainerView, onSelect: () => onOpenContainerView?.(node.id) }] : []), ...edit,
-      { kind: 'item', label: off ? t('vault:tree.enable') : t('vault:tree.disable'), hint: off ? undefined : t('vault:tree.disableHint'), disabled: !onToggleDisabled, onSelect: () => onToggleDisabled?.(node.id) },
-      { kind: 'separator' }, ...createEntries(parentFolderId(nodes, node.id) ?? '', t('vault:tree.newConnectionBeside')), ...remove];
+  const rootEntries = (): ContextMenuEntry[] => [...createEntries('', t('vault:tree.newConnection')), ...(containers ? [{ kind: 'separator' as const },
+    { kind: 'item' as const, label: t('vault:tree.findRuntimes'), onSelect: () => containers.onExpand(LOCAL_CONTAINER_HOST) },
+    { kind: 'item' as const, label: t('vault:tree.openLocalView'), disabled: !onOpenContainerView, onSelect: () => onOpenContainerView?.(LOCAL_CONTAINER_HOST) }] : [])];
+  /** Tree-action context of one node; evaluated when a row renders and again when an action runs. */
+  const ctxFor = (node: VaultNode): TreeActionContext => {
+    const wired = new Set<TreeActionId>(['toggle']);
+    if (onConnect) for (const id of ['connect', 'cluster', 'accessHost'] as const) wired.add(id);
+    if (onOpenFiles) wired.add('files');
+    if (onEdit) wired.add('edit');
+    if (onRename) wired.add('rename');
+    if (containers?.onOpenView) { wired.add('docker'); wired.add('podman'); }
+    if (onOpenContainerView) wired.add('containers');
+    if (containers) wired.add('runtimes');
+    if (onSetupCluster) wired.add('setupCluster');
+    if (onConnectAll) wired.add('connectAll');
+    return { nodes, discovery: containers?.state[node.id], containers: Boolean(containers), searching, wired };
+  };
+  /** The only execution path of double-click, quick actions and the menu: state is checked now, not at render. */
+  const runAction = (node: VaultNode, id: TreeActionId): void => {
+    if (disabled) return;
+    const state = treeActionState(id, node, ctxFor(node));
+    if (state.kind === 'hidden') return;
+    if (state.kind === 'blocked') {
+      if (state.reason === 'disabled' && node.type === 'connection') notify.info(disabledTitle(), { body: disabledNotice(node) });
+      else notify.info(treeBlockedText(state.reason));
+      return;
+    }
+    switch (id) {
+      case 'connect': onConnect?.(node.id); break;
+      case 'files': onOpenFiles?.(node.id); break;
+      case 'edit': onEdit?.(node.id); break;
+      case 'rename': beginRename(node); break;
+      case 'docker': case 'podman': containers?.onOpenView?.(node.id, id); break;
+      case 'cluster': { const target = clusterTarget(nodes, node.id); if (target) onConnect?.(target.id); break; }
+      case 'containers': onOpenContainerView?.(node.id); break;
+      case 'runtimes': if (expandedHosts.has(node.id)) containers?.onExpand(node.id); else toggleHost(node.id); break;
+      case 'setupCluster': onSetupCluster?.(node.id); break;
+      case 'accessHost': if (node.type === 'connection' && node.protocol === 'kubernetes') { const access = firstActiveAccessHost(nodes, node); if (access) onConnect?.(access.id); } break;
+      case 'connectAll': onConnectAll?.(node.id); break;
+      case 'toggle': if (node.type === 'folder') toggle(node.id); else toggleHost(node.id); break;
+      case 'none': break;
+    }
+  };
+  const menuFor = (node: VaultNode): ContextMenuEntry[] => treeMenuFor({ ...ctxFor(node), node, settings }, {
+    run: id => runAction(node, id),
+    openCluster: id => onConnect?.(id),
+    toggleDisabled: onToggleDisabled ? () => onToggleDisabled(node.id) : undefined,
+    remove: onDelete ? () => onDelete(node.id) : undefined,
+    openSettings: onOpenSettings,
+    newIn: onNewIn && menu ? () => onNewIn(node.id, menu.x, menu.y) : undefined,
+  });
+  const quickActionsOf = (node: VaultNode) => {
+    const ctx = ctxFor(node);
+    return visibleQuickActions(node, settings, ctx, 2).map(id => {
+      const state = treeActionState(id, node, ctx);
+      return { id, blocked: state.kind === 'blocked' ? state.reason : undefined };
+    });
   };
   const openMenu = (x: number, y: number, node: VaultNode | null) => { if (!disabled) setMenu({ x, y, node }); };
   const renderNode = (node: VaultNode, depth: number, path?: string): React.ReactNode => <li key={node.id}>
     <div className={`vault-tree-row${selectedNodeId === node.id ? ' is-selected' : ''}${node.type === 'connection' && node.disabled ? ' is-disabled' : ''}${node.type === 'connection' && node.protocol === 'kubernetes' && node.production ? ' vault-node-production' : ''}${hintClass(node)}`} style={{ paddingLeft: `${depth * 14}px` }} {...rowDrag(node)}
-      onContextMenu={event => { event.preventDefault(); event.stopPropagation(); openMenu(event.clientX, event.clientY, node); }}>
+      onContextMenu={event => { event.preventDefault(); event.stopPropagation(); if (isKeyboardContextMenu(event)) return; openMenu(event.clientX, event.clientY, node); }}>
       {node.type === 'folder' && !searching ? <button className={`tree-toggle${collapsed.has(node.id) ? '' : ' is-expanded'}`} type="button"
         aria-label={collapsed.has(node.id) ? t('vault:tree.expand', { name: node.name }) : t('vault:tree.collapse', { name: node.name })} aria-expanded={!collapsed.has(node.id)} disabled={disabled}
         onClick={() => toggle(node.id)}><Icon kind="chevron" /></button>
@@ -200,13 +238,14 @@ export function VaultTree({ nodes, selectedNodeId, disabled, onSelect, onConnect
       </form> : <>
         <button className="tree-node-button" type="button" aria-pressed={selectedNodeId === node.id} disabled={disabled}
           title={node.type === 'connection' ? `${node.name} — ${connectionAddress(node)}${node.disabled ? ` — ${t('vault:disabled')}` : ''}` : node.name}
-          onClick={() => onSelect(node.id)} onDoubleClick={() => { if (node.type === 'connection') onConnect?.(node.id); else if (!searching) toggle(node.id); }}
+          onClick={() => onSelect(node.id)} onDoubleClick={() => runAction(node, effectiveTreeActions(settings, treeActionGroup(node)).doubleClick)}
           onKeyDown={event => {
             if (event.key === 'Enter' && node.type === 'connection' && onConnect) { event.preventDefault(); onConnect(node.id); }
             if (event.key === 'F2' && onRename) { event.preventDefault(); beginRename(node); }
             if (event.key === 'Delete' && onDelete) { event.preventDefault(); onDelete(node.id); }
             if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
               event.preventDefault();
+              markKeyMenu();
               const rect = event.currentTarget.getBoundingClientRect();
               openMenu(rect.left + 24, rect.bottom, node);
             }
@@ -223,9 +262,15 @@ export function VaultTree({ nodes, selectedNodeId, disabled, onSelect, onConnect
           <span className="tree-node-text"><span>{node.name}{node.type === 'connection' && node.disabled && <em className="tree-node-badge">{t('vault:disabled')}</em>}</span>{path && <small>{path}</small>}</span>
         </button>
         <span className="tree-row-actions">
-          {node.type === 'connection' && onConnect && <button type="button" disabled={disabled || node.disabled} aria-label={t('vault:tree.connectNamed', { name: node.name })} title={t('vault:tree.connectTitle')} onClick={() => onConnect(node.id)}><Icon kind="connect" /></button>}
-          {onEdit && <button type="button" disabled={disabled} aria-label={t('vault:tree.editNamed', { name: node.name })} title={t('common:actions.edit')} onClick={() => onEdit(node.id)}><Icon kind="edit" /></button>}
-          {node.type === 'folder' && onRename && <button type="button" disabled={disabled} aria-label={t('vault:tree.renameNamed', { name: node.name })} title={t('vault:tree.renameTitle')} onClick={() => beginRename(node)}><Icon kind="rename" /></button>}
+          {quickActionsOf(node).map(({ id, blocked }) => {
+            const label = treeActionLabel(id, treeActionGroup(node));
+            return <button key={id} type="button" disabled={disabled} aria-disabled={blocked ? true : undefined}
+              aria-label={t('vault:tree.actionFor', { action: label, name: node.name })} title={blocked ? `${label} — ${treeBlockedText(blocked)}` : label}
+              onClick={event => { if (event.detail > 1) return; runAction(node, id); }}><TreeActionIcon id={id} /></button>;
+          })}
+          <button type="button" disabled={disabled} aria-haspopup="menu" aria-expanded={menu?.node?.id === node.id}
+            aria-label={t('vault:tree.moreActions', { name: node.name })} title={t('vault:tree.moreActions', { name: node.name })}
+            onClick={event => { if (event.detail > 1) return; const rect = event.currentTarget.getBoundingClientRect(); openMenu(rect.left, rect.bottom, node); }}><TreeMoreIcon /></button>
         </span>
       </>}
     </div>
@@ -240,7 +285,7 @@ export function VaultTree({ nodes, selectedNodeId, disabled, onSelect, onConnect
     onDrop={event => { event.preventDefault(); dropOn({ id: null, kind: 'into' }); }}
     onContextMenu={event => { if ((event.target as HTMLElement).closest('input')) return; event.preventDefault(); openMenu(event.clientX, event.clientY, null); }}>
     {menu && <ContextMenu x={menu.x} y={menu.y} label={menu.node ? t('vault:tree.menuLabel', { name: menu.node.name }) : t('vault:tree.menuCreate')}
-      entries={menuEntries(menu.node)} onClose={closeMenu} />}
+      entries={menu.node ? menuFor(menu.node) : rootEntries()} onClose={closeMenu} />}
     <input className="tree-search" type="search" aria-label={t('vault:tree.searchAria')} placeholder={t('vault:tree.searchPlaceholder')} value={query}
       onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Escape') setQuery(''); }} />
     {error && <p className="area-error" role="alert">{error}</p>}

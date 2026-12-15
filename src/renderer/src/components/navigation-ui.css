@@ -25,8 +25,10 @@
 .tree-node-text { min-width: 0; }
 .tree-node-text > span, .tree-node-text small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-node-text small { color: var(--color-text-muted); font-size: var(--fs-xs); }
-.tree-row-actions { display: flex; flex-shrink: 0; opacity: 0; }
-.vault-tree-row:hover .tree-row-actions, .vault-tree-row:focus-within .tree-row-actions { opacity: 1; }
+.tree-row-actions { display: flex; flex-shrink: 0; gap: var(--space-2); padding-right: var(--space-4); }
+/* Quick actions take space only on hover, focus or selection, so other rows show the full name (no motion, gate). */
+.vault-tree-row:not(:hover):not(:focus-within):not(.is-selected) .tree-row-actions { display: none; }
+.tree-row-actions button[aria-disabled='true'] { color: var(--color-text-muted); opacity: .5; }
 .tree-empty, .tree-error { font-size: var(--fs-sm); padding: var(--space-8); color: var(--color-text-muted); }
 .tree-error { color: var(--color-danger); }
 .tree-rename { display: flex; gap: var(--space-4); min-width: 0; }
