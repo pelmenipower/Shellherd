@@ -1,5 +1,5 @@
 // Scenario script: takes the component screenshots (SFTP, containers, Kubernetes, settings, AI assistant, lock screen, secondary-window lock, login commands, welcome tab, import sources, update hint) through the running driver.
-// Usage: node .claude/skills/run-app/screens.mjs [sftp|containers|kubernetes|kube-forward|kube-logs|container-logs|kube-ai|kube-links|kube-direct|settings|assistant|masking|lock|lock-secondary|login-commands|welcome|auth-prompt|jump-form|forwards|file-drop|files-entry|container-shell-tab|terminal-search|terminal-link|terminal-link-osc8|settings-terminal|files-cwd|views|tab-activity|broadcast|import|update|recent|theme-light|vault-path|host-keys|hello …] [--readme]   (no argument = all)
+// Usage: node .claude/skills/run-app/screens.mjs [sftp|containers|kubernetes|kube-forward|kube-logs|container-logs|kube-ai|kube-links|kube-direct|settings|assistant|masking|lock|lock-secondary|login-commands|welcome|auth-prompt|jump-form|forwards|file-drop|files-entry|container-shell-tab|terminal-search|terminal-link|terminal-link-osc8|settings-terminal|files-cwd|views|tree-actions|tab-activity|broadcast|import|update|recent|theme-light|vault-path|host-keys|hello …] [--readme]   (no argument = all)
 // --readme copies sftp, containers, kubernetes, settings and assistant to docs/images/screenshot-<name>.png
 // Needs the driver, the test server (`npm run drive:sshd`) and the unlocked demo vault (`demo-setup.mjs`).
 import fs from 'node:fs';
@@ -1724,6 +1724,441 @@ const blocks = {
     await menuItem('Logs als Tab öffnen');
     await waitFor('Tab Logs: redis @ web-01 verbunden', tabConnected('Logs: redis @ web-01'));
     if (!await evaluate(tabActive('Logs: redis @ web-01'))) throw new Error('Tab Logs: redis @ web-01 ist verbunden, aber nicht aktiv: der Menüweg lässt die Container-Ansicht aktiv');
+  },
+  // Tree controls (0.39.0, validation appendix §8): quick actions in the row, double-click, context menu, tree-actions dialog, persistence.
+  // Product faults are not worked around: a failing step names step, expectation and observation.
+  async 'tree-actions'() {
+    const J = JSON.stringify;
+    const DLG = 'dialog.tree-actions-dialog[open]';
+    const DEFAULT_QUICK = ['SSH verbinden', 'SFTP öffnen', 'Bearbeiten…'];
+    const SAMPLE_QUICK = ['SSH verbinden', 'Docker öffnen', 'Bearbeiten…'];
+    const LONG_NAME = 'sehr-langer-hostname-fuer-die-breitenpruefung-01';
+    const fail = (step, expected, seen) => { throw new Error(`${step}: erwartet ${expected}, beobachtet ${typeof seen === 'string' ? seen : J(seen)}`); };
+    const same = (a, b) => J(a) === J(b);
+    const dblclick = selector => call('dblclick', selector);
+    // Tree helpers: a node's name button (connection title "name — address", folder title "name"), its row and its quick buttons.
+    const nameSel = name => `.tree-node-button[title=${J(name)}], .tree-node-button[title^=${J(`${name} —`)}]`;
+    const nodeButton = name => `[...document.querySelectorAll('.vault-tree .tree-node-button')].find(b => b.title === ${J(name)} || b.title.startsWith(${J(`${name} —`)}))`;
+    const rowOf = name => `${nodeButton(name)}?.closest('.vault-tree-row')`;
+    const actionSel = (name, action) => `.vault-tree-row:has(${nameSel(name)}) .tree-row-actions button[aria-label=${J(`${action}: ${name}`)}]`;
+    const moreSel = name => `.vault-tree-row:has(${nameSel(name)}) .tree-row-actions button[aria-label=${J(`Weitere Aktionen für ${name}`)}]`;
+    const rowLabels = name => evaluate(`[...${rowOf(name)}.querySelectorAll('.tree-row-actions button')].map(b => b.getAttribute('aria-label'))`);
+    const rowHeight = name => evaluate(`Math.round(${rowOf(name)}.getBoundingClientRect().height * 10) / 10`);
+    const hover = async name => {
+      const at = await evaluate(`(() => { const r = ${nodeButton(name)}.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+      await call('move', undefined, `?x=${at.x}&y=${at.y}`);
+    };
+    const parkMouse = () => call('move', undefined, '?x=700&y=450');
+    const hasNode = name => `!!${nodeButton(name)}`;
+    // Tabs by name; a second check after a pause catches a tab that appears late.
+    const TABS = `[...document.querySelectorAll('.terminal-tab:not([data-fixed])')].map(b => b.querySelector('.tab-name')?.textContent ?? '')`;
+    const tabList = () => evaluate(TABS);
+    const expectTabs = async (step, expected) => {
+      try { await waitFor(step, `JSON.stringify(${TABS}) === ${J(J(expected))}`, { timeout: 15000 }); }
+      catch { fail(step, J(expected), await tabList()); }
+      await pause(1500);
+      const after = await tabList();
+      if (!same(after, expected)) fail(`${step} (nach 1,5 s)`, J(expected), after);
+    };
+    // Context menu helpers.
+    const menuTitle = () => evaluate(`document.querySelector('.context-menu .context-menu-title span')?.textContent.trim() ?? null`);
+    const menuLabels = () => evaluate(`[...document.querySelectorAll('.context-menu [role=menuitem]')].map(i => i.querySelector('span')?.textContent.trim() ?? i.textContent.trim())`);
+    const barLabels = () => evaluate(`[...document.querySelectorAll('.context-menu .context-menu-bar [role=menuitem]')].map(i => i.querySelector('span')?.textContent.trim() ?? '')`);
+    const openMenu = async name => {
+      await rclick(nameSel(name));
+      try { await waitFor(`Kontextmenü ${name}`, `document.querySelector('.context-menu .context-menu-title span')?.textContent.trim() === ${J(name)}`, { timeout: 5000 }); }
+      catch { fail(`Kontextmenü von ${name}`, `Menütitel „${name}“`, await menuTitle()); }
+    };
+    const closeMenu = async () => {
+      if (await evaluate(`!!document.querySelector('.context-menu')`)) { await key('Escape'); await waitFor('Menü schließen', `!document.querySelector('.context-menu')`, { timeout: 5000 }); }
+    };
+    const expectNoDuplicates = (step, labels) => {
+      const dup = labels.filter((l, i) => labels.indexOf(l) !== i);
+      if (dup.length) fail(step, 'jedes Label nur einmal', `doppelt: ${J(dup)}`);
+    };
+    // Dialog helpers.
+    const dialogList = () => evaluate(`[...document.querySelectorAll('${DLG} .tree-actions-list .tree-actions-label')].map(s => s.textContent.trim())`);
+    const dialogSelected = index => evaluate(`(() => { const s = document.querySelectorAll('${DLG} select')[${index}]; return s.options[s.selectedIndex]?.text ?? null; })()`);
+    const dialogButton = label => call('eval', `const b = [...document.querySelectorAll('${DLG} button')].find(b => b.textContent.trim() === ${J(label)} && !b.disabled);
+      if (!b) throw new Error('Dialogknopf fehlt: ' + ${J(label)}); b.click();`);
+    const dialogSelect = (index, text) => call('eval', `const el = document.querySelectorAll('${DLG} select')[${index}]; const o = [...el.options].find(o => o.text === ${J(text)});
+      if (!o) throw new Error('Option fehlt: ' + ${J(text)} + ' in ' + [...el.options].map(x => x.text).join('|'));
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, o.value); el.dispatchEvent(new Event('change', { bubbles: true }));`);
+    const dialogGone = () => waitFor('Dialog schließt', `!document.querySelector('dialog.tree-actions-dialog')`, { timeout: 8000 });
+    const settingsGone = async () => {
+      if (await evaluate(`!!document.querySelector('dialog.settings-dialog[open]')`)) { await key('Escape'); await waitFor('Einstellungen schließen', `!document.querySelector('dialog.settings-dialog[open]')`, { timeout: 8000 }); }
+    };
+    const openDialogFromMenu = async name => {
+      await openMenu(name);
+      await menuItem('Einstellungen…');
+      await waitFor('Dialog „Bedienung des Verbindungsbaums“', `document.querySelector('${DLG}')`, { timeout: 8000 });
+    };
+    const openDialogFromSettings = async () => {
+      await click('.settings-button');
+      await waitFor('Einstellungsdialog', `document.querySelector('dialog.settings-dialog[open]')`);
+      await settingsTab('Verbindungen');
+      await click('.settings-tree-actions');
+      await waitFor('Dialog „Bedienung des Verbindungsbaums“', `document.querySelector('${DLG}')`, { timeout: 8000 });
+    };
+    // Closing returns to the settings dialog when the dialog was opened from there.
+    const saveDialog = async () => { await dialogButton('Speichern'); await dialogGone(); await settingsGone(); };
+    const addQuick = async label => { await dialogSelect(2, label); await dialogButton('Hinzufügen'); };
+    // Synthetic HTML5 drag (the driver cannot drag): one event per call so React re-renders in between.
+    const dragEvent = (type, index, where) => call('eval', `const li = document.querySelectorAll('${DLG} .tree-actions-list > li')[${index}];
+      if (!li) throw new Error('Listeneintrag fehlt: ${index}');
+      globalThis.__taDt ??= new DataTransfer();
+      const r = li.getBoundingClientRect();
+      li.dispatchEvent(new DragEvent(${J(type)}, { bubbles: true, cancelable: true, dataTransfer: globalThis.__taDt, clientX: Math.round(r.left + 10), clientY: Math.round(r.top + r.height * ${where === 'before' ? 0.25 : 0.75}) }));`);
+    const dragTo = async (from, to, where) => {
+      await dragEvent('dragstart', from, 'before'); await pause(150);
+      await dragEvent('dragover', to, where); await pause(150);
+      await dragEvent('drop', to, where); await pause(150);
+      await dragEvent('dragend', to, where); await pause(150);
+      await call('eval', `globalThis.__taDt = undefined; return true`);
+    };
+    // Back to the SSH defaults (also used by the clean-up): dialog from settings, "Standard wiederherstellen", save.
+    const resetSsh = async () => {
+      await openDialogFromSettings();
+      await dialogButton('Standard wiederherstellen');
+      await saveDialog();
+    };
+    const createFolder = async (parent, name) => {
+      if (parent) {
+        await openMenu(parent);
+        await menuItem(`Neu in „${parent}“`);
+        await waitFor('Neu-Menü', `document.querySelector('.context-menu-heading')`, { timeout: 5000 });
+        await menuItem('Neuer Ordner');
+      } else {
+        await click('.new-node-button');
+        await menuItem('Neuer Ordner');
+      }
+      await waitFor('Ordnerformular', `document.querySelector('.sidebar-create-form input')`, { timeout: 5000 });
+      await fill('.sidebar-create-form input', name);
+      await click('.sidebar-create-form button[type=submit]');
+      await waitFor(`Ordner ${name} im Baum`, hasNode(name), { timeout: 8000 });
+    };
+    const deleteFolder = async name => {
+      await openMenu(name);
+      await menuItem('Löschen…');
+      await waitFor(`Löschbestätigung für ${name}`, `(document.querySelector('dialog.compact-confirm[open]')?.textContent ?? '').includes(${J(`„${name}“`)})`, { timeout: 5000 });
+      await click('dialog.compact-confirm[open] .primary-button, dialog.compact-confirm[open] .danger-button');
+      await waitFor(`Ordner ${name} gelöscht`, `!${hasNode(name)}`, { timeout: 8000 });
+    };
+    const targetFolderText = () => evaluate(`(() => { const l = [...document.querySelectorAll('label')].find(x => x.textContent.trim().startsWith('Zielordner')); const s = l?.querySelector('select'); return s ? s.options[s.selectedIndex]?.text ?? '' : null; })()`);
+    const opened = [];
+    let sized = false;
+    try {
+      // 1. Initial state: hosts collapsed, SSH group back to default through settings -> Verbindungen.
+      await evaluate(`[...document.querySelectorAll('.vault-tree .tree-toggle[aria-expanded=true][aria-label^="Ansichten von"]')].forEach(b => b.click())`);
+      await openDialogFromSettings();
+      if (await dialogSelected(0) !== 'SSH-Verbindungen') fail('Schritt 1: Gruppe vorbelegt', '„SSH-Verbindungen“', await dialogSelected(0));
+      await dialogButton('Standard wiederherstellen');
+      await saveDialog();
+      await closeTabs();
+      const sidebarWidth = await evaluate(`document.querySelector('.sidebar-container').getBoundingClientRect().width`);
+      if (sidebarWidth !== 240) fail('Schritt 1: Seitenleiste', 'Standardbreite 240 px', `${sidebarWidth} px`);
+
+      // 2. Acceptance 1: default double-click connects (one terminal tab, no file tab).
+      await dblclick(nameSel('web-01'));
+      await expectTabs('Schritt 2: Doppelklick auf web-01 öffnet genau ein Terminal', ['web-01']);
+      await closeTabs();
+
+      // 3. Row: quick actions on the selected and the hovered row only, stable height, long name at depth 2.
+      await click(nameSel('web-01'));
+      await parkMouse();
+      const webHeight = await rowHeight('web-01');
+      const opsBefore = await rowHeight('ops-01');
+      await hover('ops-01');
+      const opsAfter = await rowHeight('ops-01');
+      const webLabels = await rowLabels('web-01');
+      const opsLabels = await rowLabels('ops-01');
+      for (const [name, labels] of [['web-01', webLabels], ['ops-01', opsLabels]]) {
+        if (labels.length !== 3 || !labels[0].startsWith('SSH verbinden') || !labels[1].startsWith('SFTP öffnen') || !labels[2].startsWith('Weitere Aktionen')) fail(`Schritt 3: Zeile ${name}`, '2 Schnellzugriffe (SSH verbinden, SFTP öffnen) + „…“', labels);
+      }
+      if (!await evaluate(`${rowOf('web-01')}.querySelector('.tree-row-actions button[aria-haspopup=menu]') !== null`)) fail('Schritt 3: „…“ von web-01', 'aria-haspopup="menu"', 'fehlt');
+      const idleDisplay = await evaluate(`getComputedStyle(${rowOf('files-01')}.querySelector('.tree-row-actions')).display`);
+      if (idleDisplay !== 'none') fail('Schritt 3: nicht gehoverte, nicht ausgewählte Zeile files-01', '.tree-row-actions display: none', idleDisplay);
+      const webAfter = await rowHeight('web-01');
+      if (webHeight !== webAfter) fail('Schritt 3: Zeilenhöhe web-01 bleibt', `${webHeight} px`, `${webAfter} px`);
+      if (opsBefore !== opsAfter) fail('Schritt 3: Zeilenhöhe ops-01 vor/nach Hover', `${opsBefore} px`, `${opsAfter} px`);
+      await pause(300);
+      await shot('tree-row');
+      // Long name at depth 2 (Staging > Tiefe): created through "Neu in …", which also covers the target folder (acceptance 8).
+      if (!await evaluate(hasNode('Staging'))) { console.log('Hinweis: Ordner „Staging“ fehlte im Demo-Vault und wird angelegt.'); await createFolder(null, 'Staging'); }
+      await createFolder('Staging', 'Tiefe');
+      await openMenu('Tiefe');
+      await menuItem('Neu in „Tiefe“');
+      await waitFor('Neu-Menü für Tiefe', `document.querySelector('.context-menu-heading')`, { timeout: 5000 });
+      await menuItem('SSH');
+      await waitFor('Verbindungsformular', `document.querySelector('input[id$="-name"]')`, { timeout: 8000 });
+      const targetText = await targetFolderText();
+      if (!targetText?.includes('Tiefe')) fail('Schritt 3: Zielordner im Formular nach „Neu in „Tiefe““', 'Zielordner enthält „Tiefe“', targetText);
+      await fill('input[id$="-name"]', LONG_NAME);
+      await fill('input[id$="-host"]', '127.0.0.1');
+      await fill('input[id$="-port"]', '2222');
+      await fill('input[id$="-username"]', 'demo');
+      await call('eval', `const select = [...document.querySelectorAll('select')].find(s => [...s.options].some(o => o.text === 'Passwort'));
+        const option = [...select.options].find(o => o.text === 'Passwort');
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, option.value);
+        select.dispatchEvent(new Event('change', { bubbles: true }));`);
+      await fill('input[id$="-password"]', 'synthetic-demo');
+      await click('button:has-text("Verbindung speichern")');
+      await waitFor('Verbindung mit langem Namen im Baum', hasNode(LONG_NAME), { timeout: 10000 });
+      await hover(LONG_NAME);
+      await pause(300);
+      const longRow = await evaluate(`(() => { const b = ${nodeButton(LONG_NAME)}; const row = b.closest('.vault-tree-row'); const text = b.querySelector('.tree-node-text > span');
+        const rr = row.getBoundingClientRect(); const ar = row.querySelector('.tree-row-actions').getBoundingClientRect(); const list = document.querySelector('.vault-tree').getBoundingClientRect();
+        return { ellipsis: text.scrollWidth > text.clientWidth, title: b.title, depthPad: row.style.paddingLeft, actionsInside: ar.right <= rr.right + 1 && rr.right <= list.right + 1, overflowX: row.scrollWidth > row.clientWidth + 1 }; })()`);
+      if (!longRow.ellipsis) fail('Schritt 3: langer Name', 'abgeschnitten mit Ellipsis', longRow);
+      if (!longRow.title.startsWith(LONG_NAME)) fail('Schritt 3: langer Name', 'title enthält den vollständigen Namen', longRow.title);
+      if (longRow.depthPad !== '28px') fail('Schritt 3: langer Name', 'Tiefe 2 (padding-left 28px)', longRow.depthPad);
+      if (!longRow.actionsInside || longRow.overflowX) fail('Schritt 3: langer Name', 'Schnellzugriffe und Zeile innerhalb der Seitenleiste', longRow);
+      await shot('tree-row-long');
+      await deleteFolder('Tiefe');
+
+      // 4. Acceptance 5: a quick action in another row acts on that row, not on the selection; the menu title names the clicked row.
+      await click(nameSel('web-01'));
+      await hover('ops-01');
+      await click(actionSel('ops-01', 'SSH verbinden'));
+      await expectTabs('Schritt 4: „SSH verbinden“ in der Zeile von ops-01 öffnet nur ops-01', ['ops-01']);
+      await openMenu('ops-01');
+      await closeMenu();
+      await closeTabs();
+
+      // 5. Acceptance 6: chevron and double clicks on "…" / "SFTP öffnen" open no extra tabs.
+      await click(nameSel('web-01'));
+      await click('.tree-toggle[aria-label="Ansichten von web-01 anzeigen"]');
+      opened.push('web-01');
+      await pause(1200);
+      await expectTabs('Schritt 5: Pfeil von web-01 öffnet keinen Tab', []);
+      await click(nameSel('web-01'));
+      await dblclick(moreSel('web-01'));
+      await pause(800);
+      await closeMenu();
+      await dblclick(actionSel('web-01', 'SFTP öffnen'));
+      try { await waitFor('Dateien-Tab nach Doppelklick', `${TABS}.length >= 1`, { timeout: 15000 }); } catch { fail('Schritt 5: Doppelklick auf „SFTP öffnen“', 'ein Dateien-Tab', await tabList()); }
+      await pause(2000);
+      const afterFiles = await tabList();
+      if (afterFiles.length !== 1 || !afterFiles[0].endsWith('Dateien')) fail('Schritt 5: Doppelklick auf „SFTP öffnen“', 'höchstens ein Dateien-Tab, kein Terminal', afterFiles);
+      await closeMenu();
+      await closeTabs();
+
+      // 6. Host menu (acceptances 7, 8): detected services, unique labels, no creation entries, edge clamping.
+      await waitFor('Docker unter web-01 erkannt', `(${hostItem('web-01')}?.innerText ?? '').includes('Docker')`, { timeout: 30000 });
+      await openMenu('web-01');
+      await pause(300);
+      await shot('tree-menu-host');
+      const hostTitleHint = await evaluate(`document.querySelector('.context-menu .context-menu-title small')?.textContent.trim() ?? null`);
+      if (hostTitleHint !== 'SSH') fail('Schritt 6: Menütitel von web-01', 'Hinweis „SSH“', hostTitleHint);
+      const bar = await barLabels();
+      if (!same(bar, DEFAULT_QUICK)) fail('Schritt 6: Leiste', J(DEFAULT_QUICK), bar);
+      const labels = await menuLabels();
+      const hasCluster = await evaluate(hasNode('prod-k8s'));
+      const expected = ['Docker öffnen', 'Laufzeiten anzeigen', 'Container-Ansicht öffnen', 'Als Kubernetes-Cluster einrichten…', 'Umbenennen', 'Deaktivieren', 'Einstellungen…', 'Löschen…', ...(hasCluster ? ['Cluster „prod-k8s“ öffnen'] : [])];
+      for (const label of expected) if (!labels.includes(label)) fail('Schritt 6: Hostmenü', `Eintrag „${label}“`, labels);
+      for (const label of ['Neue Verbindung…', 'Neue Verbindung', 'SSH', 'FTP', 'Neuer Ordner']) if (labels.includes(label)) fail('Schritt 6: Hostmenü', `kein Eintrag „${label}“`, labels);
+      if (!await evaluate(`[...document.querySelectorAll('.context-menu-heading')].some(h => h.textContent.trim() === 'Erkannte Dienste')`)) fail('Schritt 6: Hostmenü', 'Überschrift „Erkannte Dienste“', 'fehlt');
+      expectNoDuplicates('Schritt 6: Hostmenü', labels);
+      await closeMenu();
+      // A host that was never checked (ops-01) and one that failed (legacy-app) offer no Docker entry.
+      await openMenu('ops-01');
+      const opsMenu = await menuLabels();
+      if (opsMenu.includes('Docker öffnen') || opsMenu.includes('Podman öffnen')) fail('Schritt 6: nicht geprüfter Host ops-01', 'kein „Docker öffnen“', opsMenu);
+      await closeMenu();
+      await click('.tree-toggle[aria-label="Ansichten von legacy-app anzeigen"]');
+      opened.push('legacy-app');
+      await waitFor('Fehlerzustand von legacy-app', `(${hostItem('legacy-app')}?.innerText ?? '').includes('Erneut versuchen')`, { timeout: 30000 });
+      await openMenu('legacy-app');
+      const legacyMenu = await menuLabels();
+      if (legacyMenu.includes('Docker öffnen') || legacyMenu.includes('Podman öffnen')) fail('Schritt 6: Host im Fehlerzustand legacy-app', 'kein „Docker öffnen“', legacyMenu);
+      await closeMenu();
+      // Edge: zoom to 200 % (a 450 px high viewport; the driver pins the viewport, so a window resize changes nothing) so the menu of the lowest row must be clamped, and open it through "…".
+      await call('main', `const c = electron.BrowserWindow.getAllWindows()[0].webContents; globalThis.__taZoom = c.getZoomFactor(); c.setZoomFactor(2); return true`);
+      sized = true;
+      await waitFor('Zoom 200 %', `innerHeight <= 500`, { timeout: 8000 });
+      await evaluate(`document.querySelectorAll('.vault-tree-list > li > .vault-tree-row')[document.querySelectorAll('.vault-tree-list > li > .vault-tree-row').length - 1].scrollIntoView({ block: 'end' })`);
+      const lowest = await evaluate(`(() => { const rows = [...document.querySelectorAll('.vault-tree-list > li > .vault-tree-row')]; return rows.at(-1).querySelector('.tree-node-button').title.split(' — ')[0]; })()`);
+      await click(nameSel(lowest));
+      await click(moreSel(lowest));
+      await waitFor('Menü der untersten Zeile', `document.querySelector('.context-menu')`, { timeout: 5000 });
+      await pause(300);
+      const fit = await evaluate(`(() => { const r = document.querySelector('.context-menu').getBoundingClientRect(); return { top: Math.round(r.top), left: Math.round(r.left), right: Math.round(r.right), bottom: Math.round(r.bottom), width: innerWidth, height: innerHeight }; })()`);
+      if (fit.top < 0 || fit.left < 0 || fit.right > fit.width || fit.bottom > fit.height) fail(`Schritt 6: Menü der untersten Zeile (${lowest}) im Fenster`, 'ganz innerhalb des Fensters', fit);
+      await closeMenu();
+      await call('main', `electron.BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(globalThis.__taZoom ?? 1); return true`);
+      sized = false;
+      await waitFor('Zoom zurück', `innerHeight >= 800`, { timeout: 8000 });
+      await collapseHosts(opened.splice(0));
+
+      // 7. Acceptance 9: a disabled connection stays greyed out, its quick action is blocked with a hint; F2 on a folder.
+      await openMenu('web-01');
+      await menuItem('Deaktivieren');
+      await waitFor('web-01 deaktiviert', `${rowOf('web-01')}?.classList.contains('is-disabled')`, { timeout: 8000 });
+      // The save after "Deaktivieren" keeps the tree busy (buttons natively disabled) for a moment.
+      await waitFor('Baum wieder bedienbar', `!${rowOf('web-01')}.querySelector('.tree-row-actions button').disabled`, { timeout: 8000 });
+      // Playwright treats aria-disabled as not enabled, so the blocked button is clicked in the page.
+      await evaluate(`${rowOf('web-01')}.querySelector('.tree-row-actions button[aria-label^="SSH verbinden"]').click()`);
+      if (await evaluate(`${rowOf('web-01')}.querySelector('.tree-row-actions button[aria-label^="SSH verbinden"]').getAttribute('aria-disabled')`) !== 'true') fail('Schritt 7: Schnellzugriff am deaktivierten Host', 'aria-disabled="true"', 'nicht gesetzt');
+      try { await waitFor('Deaktiviert-Hinweis', `(document.querySelector('.toast-stack')?.textContent ?? '').includes('Verbindung deaktiviert')`, { timeout: 5000 }); }
+      catch { fail('Schritt 7: Klick auf gesperrten Schnellzugriff', 'Hinweis „Verbindung deaktiviert“', await evaluate(`document.querySelector('.toast-stack')?.textContent ?? ''`)); }
+      await expectTabs('Schritt 7: gesperrter Schnellzugriff öffnet keinen Tab', []);
+      // The hint toast would show up in the later shots.
+      await evaluate(`document.querySelectorAll('.toast-stack .toast button').forEach(b => b.click())`);
+      await waitFor('Hinweis geschlossen', `!document.querySelector('.toast-stack .toast')`, { timeout: 8000 });
+      await openMenu('web-01');
+      await menuItem('Aktivieren');
+      await waitFor('web-01 aktiviert', `!${rowOf('web-01')}?.classList.contains('is-disabled')`, { timeout: 8000 });
+      await click(nameSel('Staging'));
+      await key('F2');
+      await waitFor('Umbenennen-Feld', `document.querySelector('.tree-rename input')`, { timeout: 5000 });
+      await key('Escape');
+      await waitFor('Umbenennen beendet', `!document.querySelector('.tree-rename input')`, { timeout: 5000 });
+
+      // 8. Folder menu, "Neu in …", target of the "Neu" menu.
+      await openMenu('Staging');
+      await pause(300);
+      await shot('tree-menu-folder');
+      const folderLabels = await menuLabels();
+      if (!folderLabels.includes('Neu in „Staging“…')) fail('Schritt 8: Ordnermenü', 'Eintrag „Neu in „Staging“…“', folderLabels);
+      await menuItem('Neu in „Staging“');
+      await waitFor('Neu-Menü für Staging', `document.querySelector('.context-menu-heading')`, { timeout: 5000 });
+      const heading = await evaluate(`document.querySelector('.context-menu-heading')?.textContent.trim()`);
+      if (heading !== 'Neue Verbindung in „Staging“') fail('Schritt 8: Neu-Menü', 'Überschrift „Neue Verbindung in „Staging““', heading);
+      await menuItem('SSH');
+      await waitFor('Formular für Staging', `document.querySelector('input[id$="-name"]')`, { timeout: 8000 });
+      const stagingTarget = await targetFolderText();
+      if (!stagingTarget?.includes('Staging')) fail('Schritt 8: Zielordner im Formular', 'Zielordner enthält „Staging“', stagingTarget);
+      await click('button.secondary-button:has-text("Abbrechen")');
+      await waitFor('Formular geschlossen', `!document.querySelector('input[id$="-name"]')`, { timeout: 5000 });
+      await click(nameSel('web-01'));
+      await click('.new-node-button');
+      await waitFor('Neu-Menü', `document.querySelector('.context-menu')`, { timeout: 5000 });
+      if (!await evaluate(`[...document.querySelectorAll('[role=menuitem]')].some(i => i.textContent.trim().startsWith('Neuer Ordner') && !i.disabled)`)) fail('Schritt 8: „Neuer Ordner“ bei ausgewählter Verbindung', 'aktiv', 'gesperrt oder fehlt');
+      await menuItem('Neuer Ordner');
+      await waitFor('Ordnerformular', `document.querySelector('.sidebar-create-form')`, { timeout: 5000 });
+      const folderHint = await evaluate(`document.querySelector('.sidebar-create-form .muted')?.textContent.trim() ?? ''`);
+      if (!/^In: \S/.test(folderHint)) fail('Schritt 8: Hinweis im Ordnerformular (web-01 ausgewählt)', '„In: <Vault oder Ordner von web-01>“', folderHint);
+      await click('.sidebar-create-form .sidebar-form-actions button:has-text("Abbrechen")');
+      await waitFor('Ordnerformular geschlossen', `!document.querySelector('.sidebar-create-form')`, { timeout: 5000 });
+
+      // 9. Dialog (acceptance 3): cancel discards, reset only edits the draft, then the sample configuration.
+      await openDialogFromMenu('web-01');
+      if (await dialogSelected(0) !== 'SSH-Verbindungen') fail('Schritt 9: Gruppe vorbelegt', '„SSH-Verbindungen“', await dialogSelected(0));
+      const initial = await dialogList();
+      if (!same(initial, DEFAULT_QUICK)) fail('Schritt 9: gespeicherter Stand', J(DEFAULT_QUICK), initial);
+      await evaluate(`document.querySelector('${DLG} .tree-actions-list > li button[aria-label^="SSH verbinden entfernen"]').click()`);
+      await pause(200);
+      if (same(await dialogList(), initial)) fail('Schritt 9: Entfernen im Entwurf', 'Liste ändert sich', 'unverändert');
+      await dialogButton('Abbrechen'); await dialogGone();
+      await openDialogFromMenu('web-01');
+      if (!same(await dialogList(), initial)) fail('Schritt 9: Abbrechen verwirft', J(initial), await dialogList());
+      await evaluate(`document.querySelector('${DLG} .tree-actions-list > li button[aria-label^="Bearbeiten… entfernen"]').click()`);
+      await dialogSelect(1, 'SFTP öffnen');
+      await dialogButton('Standard wiederherstellen');
+      await pause(200);
+      if (!same(await dialogList(), DEFAULT_QUICK) || await dialogSelected(1) !== 'SSH verbinden') fail('Schritt 9: Standard wiederherstellen', 'Standard sichtbar', { list: await dialogList(), doubleClick: await dialogSelected(1) });
+      await dialogButton('Abbrechen'); await dialogGone();
+      await openDialogFromMenu('web-01');
+      if (!same(await dialogList(), initial)) fail('Schritt 9: gespeicherter Stand nach Abbrechen', J(initial), await dialogList());
+      // Sample data: double-click "SFTP öffnen", add Docker, remove SFTP, order by drag and drop and Alt+arrow.
+      await dialogSelect(1, 'SFTP öffnen');
+      await addQuick('Docker öffnen');
+      await evaluate(`document.querySelector('${DLG} .tree-actions-list > li button[aria-label^="SFTP öffnen entfernen"]').click()`);
+      await pause(200);
+      if (!same(await dialogList(), ['SSH verbinden', 'Bearbeiten…', 'Docker öffnen'])) fail('Schritt 9: Hinzufügen/Entfernen', J(['SSH verbinden', 'Bearbeiten…', 'Docker öffnen']), await dialogList());
+      await dragTo(2, 0, 'before');
+      if (!same(await dialogList(), ['Docker öffnen', 'SSH verbinden', 'Bearbeiten…'])) fail('Schritt 9: Drag & Drop (Docker vor SSH verbinden)', J(['Docker öffnen', 'SSH verbinden', 'Bearbeiten…']), await dialogList());
+      await evaluate(`document.querySelectorAll('${DLG} .tree-actions-list > li')[0].focus()`);
+      await key('Alt+ArrowDown');
+      await pause(300);
+      if (!same(await dialogList(), SAMPLE_QUICK)) fail('Schritt 9: Alt+Pfeil nach unten', J(SAMPLE_QUICK), await dialogList());
+      const preview = await evaluate(`(() => { const p = document.querySelector('${DLG} .tree-actions-preview'); return { hidden: p?.getAttribute('aria-hidden'), icons: p?.querySelectorAll('.tree-actions-preview-icon').length, bar: p?.querySelectorAll('.context-menu-bar-item').length }; })()`);
+      if (preview.hidden !== 'true' || preview.icons !== 3 || preview.bar !== 3) fail('Schritt 9: Vorschau', 'aria-hidden, 2 Aktions-Icons + „…“, Leiste mit 3 Einträgen', preview);
+      if (await dialogSelected(1) !== 'SFTP öffnen') fail('Schritt 9: Doppelklick-Auswahl', 'SFTP öffnen', await dialogSelected(1));
+      await pause(300);
+      await shot('tree-actions-dialog');
+      await dialogButton('Speichern'); await dialogGone();
+
+      // 10. Acceptance 2: the configured double-click opens the file view; quick action and Enter still connect.
+      await dblclick(nameSel('web-01'));
+      await expectTabs('Schritt 10: Doppelklick öffnet genau eine Dateiansicht', ['web-01 · Dateien']);
+      await click(nameSel('web-01'));
+      await click(actionSel('web-01', 'SSH verbinden'));
+      await waitFor('Terminal-Tab web-01', `${TABS}.length === 2 && ${TABS}.some(n => n === 'web-01')`, { timeout: 15000 });
+      await click(nameSel('web-01'));
+      await key('Enter');
+      await waitFor('zweiter Terminal-Tab durch Enter', `${TABS}.filter(n => !n.endsWith('Dateien')).length === 2`, { timeout: 15000 });
+      await pause(1500);
+      const tabsNow = await tabList();
+      if (tabsNow.length !== 3 || tabsNow.filter(n => n.endsWith('Dateien')).length !== 1) fail('Schritt 10: Tabs', '1 Dateiansicht + 2 Terminals', tabsNow);
+      const configured = await rowLabels('web-01');
+      if (!configured[0].startsWith('SSH verbinden') || !configured[1].startsWith('Docker öffnen')) fail('Schritt 10: Zeile von web-01', '„SSH verbinden“, „Docker öffnen“', configured);
+      await pause(300);
+      await shot('tree-row-configured');
+      await closeTabs();
+
+      // 11. Acceptance 4: no quick actions -> only "…", menu without bar but with every function.
+      await openDialogFromMenu('web-01');
+      for (let guard = 0; await evaluate(`${count(`${DLG} .tree-actions-list > li`)} > 0`); guard++) {
+        if (guard > 8) fail('Schritt 11: Schnellzugriffe entfernen', 'leere Liste', await dialogList());
+        await evaluate(`document.querySelector('${DLG} .tree-actions-list > li button[aria-label$="entfernen"]').click()`);
+        await pause(150);
+      }
+      await dialogButton('Speichern'); await dialogGone();
+      await click(nameSel('web-01'));
+      const emptyRow = await rowLabels('web-01');
+      if (emptyRow.length !== 1 || !emptyRow[0].startsWith('Weitere Aktionen')) fail('Schritt 11: Zeile ohne Schnellzugriffe', 'nur „…“', emptyRow);
+      await openMenu('web-01');
+      if (await evaluate(`!!document.querySelector('.context-menu .context-menu-bar')`)) fail('Schritt 11: Menü ohne Schnellzugriffe', 'keine Leiste', 'Leiste vorhanden');
+      const plain = await menuLabels();
+      for (const label of ['SSH verbinden', 'SFTP öffnen', 'Bearbeiten…', 'Umbenennen', 'Deaktivieren']) if (!plain.includes(label)) fail('Schritt 11: Menü ohne Schnellzugriffe', `Eintrag „${label}“`, plain);
+      await closeMenu();
+      await openDialogFromMenu('web-01');
+      await dialogSelect(1, 'SFTP öffnen');
+      for (const label of SAMPLE_QUICK) await addQuick(label);
+      if (!same(await dialogList(), SAMPLE_QUICK)) fail('Schritt 11: Beispieldaten wiederherstellen', J(SAMPLE_QUICK), await dialogList());
+      await dialogButton('Speichern'); await dialogGone();
+
+      // 12. Persistence across lock and unlock.
+      await click('.lock-button');
+      await waitFor('Sperrbildschirm', `document.querySelector('dialog.lock-screen[open]')`);
+      await fill('.lock-screen input[type=password]', 'synthetic-vault-demo');
+      await click('.lock-screen .primary-button');
+      await waitFor('Entsperren', `!document.querySelector('dialog.lock-screen[open]') && document.querySelector('.vault-tree')`, { timeout: 30000 });
+      await openDialogFromMenu('web-01');
+      if (!same(await dialogList(), SAMPLE_QUICK) || await dialogSelected(1) !== 'SFTP öffnen') fail('Schritt 12: Beispieldaten nach Sperren/Entsperren', `${J(SAMPLE_QUICK)} + Doppelklick „SFTP öffnen“`, { list: await dialogList(), doubleClick: await dialogSelected(1) });
+      await dialogButton('Abbrechen'); await dialogGone();
+      await dblclick(nameSel('web-01'));
+      await expectTabs('Schritt 12: Doppelklick öffnet nach dem Entsperren genau eine Dateiansicht', ['web-01 · Dateien']);
+      await closeTabs();
+
+      // 13. Acceptance 10: type-foreign actions are not offered.
+      const foreign = ['SFTP öffnen', 'Docker öffnen', 'Container-Ansicht öffnen', 'Als Kubernetes-Cluster einrichten…'];
+      for (const name of ['files-01', 'prod-k8s', 'lokal-k8s']) {
+        if (!await evaluate(hasNode(name))) { console.log(`Hinweis: ${name} fehlt im Demo-Vault, Schritt 13 überspringt es.`); continue; }
+        await openMenu(name);
+        const all = await menuLabels();
+        const bad = foreign.filter(l => all.includes(l));
+        if (bad.length) fail(`Schritt 13: Menü von ${name}`, 'keine typfremden Einträge', `${J(bad)} in ${J(all)}`);
+        if (name === 'prod-k8s' && !all.includes('Zugangs-Host per SSH öffnen')) fail('Schritt 13: Menü von prod-k8s', 'Eintrag „Zugangs-Host per SSH öffnen“', all);
+        await closeMenu();
+      }
+    } finally {
+      // 14. Clean-up: zoom, enabled host, no leftover folder, SSH defaults, hosts collapsed, tabs closed.
+      const cleanup = async (what, action) => { try { await action(); } catch (error) { console.error(`Aufräumen (${what}): ${error.message}`); } };
+      await cleanup('Menüs und Dialoge', async () => {
+        for (let i = 0; i < 4 && await evaluate(`!!document.querySelector('.context-menu, dialog[open]')`); i++) { await key('Escape'); await pause(300); }
+        if (await evaluate(`!!document.querySelector('.sidebar-create-form')`)) await click('.sidebar-create-form .sidebar-form-actions button:has-text("Abbrechen")');
+      });
+      if (sized) await cleanup('Zoom', () => call('main', `electron.BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(globalThis.__taZoom ?? 1); return true`));
+      await cleanup('web-01 aktivieren', async () => {
+        if (await evaluate(`${rowOf('web-01')}?.classList.contains('is-disabled')`)) { await openMenu('web-01'); await menuItem('Aktivieren'); }
+      });
+      await cleanup('Ordner Tiefe', async () => { if (await evaluate(hasNode('Tiefe'))) await deleteFolder('Tiefe'); });
+      await cleanup('SSH-Standard', resetSsh);
+      await cleanup('Hosts zuklappen', () => collapseHosts(opened));
+      await cleanup('Tabs schließen', closeTabs);
+    }
   },
 };
 
