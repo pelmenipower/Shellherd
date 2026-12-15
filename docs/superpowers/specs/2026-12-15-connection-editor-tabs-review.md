@@ -87,3 +87,24 @@ Beobachtungen ohne Befund:
 | F2 | `.claude/skills/run-app/screens.mjs`, `.claude/skills/run-app/SKILL.md` | M2 | run-app: `demo-setup.mjs`, dann `screens.mjs editor-tabs`, 0 CSP |
 
 M3 braucht keinen Fix. Keine Datei aus `src/` außer F1 wird angefasst. Version und CHANGELOG bleiben wie sie sind, weil sich das Verhalten nicht ändert.
+
+## 5. Nachprüfung
+
+Geprüft: Fix-Commit `7a3b90d` (3 Dateien, +13/−2). Eigene Läufe: `ConnectionForm.test.ts` und `editor-tabs.test.ts` mit 26 Tests grün. Laut Auftrag sind `npm run typecheck` und run-app `editor-tabs` grün, 0 CSP. Der Fix-Diff berührt weder `src/` außerhalb des Tests noch Main, IPC oder Secrets.
+
+| # | Status | Beleg |
+|---|---|---|
+| M1 | **ADDRESSED** | `ConnectionForm.test.ts:54-55`: `const pairs = [...html.matchAll(…)]; expect(pairs).toHaveLength(4);`, danach die Schleife über `pairs`. Eine umgestellte Attributreihenfolge lässt den Test jetzt scheitern. |
+| M2 | **ADDRESSED** | `screens.mjs:1164-1171`: Port `0` in der ersten Weiterleitung, Wechsel nach „Allgemein“, Speichern. Danach wird in einem Ausdruck geprüft: Tab „Weiterleitungen“ ist `aria-selected`, `activeElement.id` endet auf `-listenPort`, `[id$="-forwards-error"]` existiert. Zurückgefüllt wird `15432`, dann wird auf `disabled` am Submit gewartet und `cancel()` aufgerufen. Die id-Bildung passt zu `ForwardsEditor.tsx:47` und `ConnectionForm.tsx:269-270`. Der Halbsatz steht in `SKILL.md:252`. |
+| M3 | **ACCEPTED** | unverändert, wie im Review festgelegt |
+
+**Abweichung in der Platzierung (kein Befund):** Schritt 3b steht nicht vor Schritt 4, sondern in Schritt 6 direkt nach `openEdit('app-intern')`, weil `app-intern` dort ohnehin offen ist. Die Abnahme ist dieselbe. Der Kommentar `// 3b. (runs here because app-intern is open)` und der SKILL-Text nennen die Stelle.
+
+**Bewertung des Gedächtnis-Verhaltens (kein Befund):** Der Fehlersprung schreibt das Tab-Gedächtnis nicht. Nach dem Sprung zeigt der Editor „Weiterleitungen“, gemerkt ist aber weiter „Allgemein“ aus dem letzten Klick. Deshalb klickt die Szene vor `cancel()` noch einmal `editorTab('Weiterleitungen')` (`screens.mjs:1171`). Ohne diesen Klick öffnete `files-01` auf „Allgemein“, und `expectActive(…, 'Verbindung')` schlüge fehl.
+- Das entspricht wörtlich dem bindenden Anhang. Validierung E3 sagt: „Er wird **nicht** geschrieben beim Fehlersprung“. Der Vertrag (Validierung §3.4, Zeile 145) schreibt dazu `setTab(current => errorTab(…)); // no rememberEditorTab` vor. Die Umsetzung hält sich daran: `ConnectionForm.tsx:114` schreibt nur in `selectTab`, also bei Klick oder Taste.
+- Für den Nutzer heißt das: Nach einem Fehlersprung und dem Wechsel zu einer anderen Verbindung landet er im zuletzt **geklickten** Tab, nicht im Tab des Fehlers. Das ist gewollt, denn der Sprung ist keine Wahl des Nutzers. E5 nennt diesen Fall (Fehlersprung) ausdrücklich als akzeptiert. Spec §2 Punkt 6 spricht vom „zuletzt gewählten“ Tab, auch das passt dazu.
+- Der zusätzliche Klick auf den schon aktiven Tab ruft `selectTab` auf (`ConnectionForm.tsx:189`) und setzt das Gedächtnis deterministisch. `editorTab` wartet auf `aria-selected`, das sofort erfüllt ist. Ein Rennen gibt es nicht.
+
+**Neue Fehler im Fix-Diff:** keine.
+
+**Urteil: ready** – 0 Critical, 0 Important, 0 Minor offen (M1, M2 ADDRESSED, M3 ACCEPTED). Hinweis wie gehabt: `docs/superpowers/specs/2026-12-09-sync-keep-sessions-review.md` ist uncommittet und gehört nicht in diesen Branch.
