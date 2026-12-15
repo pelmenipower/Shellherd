@@ -308,7 +308,10 @@ Neue Bewegung braucht einen Eintrag in dieser Tabelle. Maßstab sind Häufigkeit
 | Tab-Drag: `.dock-preview`, `.tab-drop-marker`, `.is-dragging-tab` | Geste | nicht | folgt dem Zeiger | – | – |
 | Dock auf/zu (`.kube-dock`) | Strg+J | nicht | Tastatur, Höhe ist Layout, xterm fittet neu | – | – |
 | Seitenleiste auf/zu | mehrmals/Tag | nicht | Breite ist Layout, jedes Zwischenbild löst xterm-Resize aus | – | – |
-| Baum auf/zu, Zeilenaktionen bei Hover | zig/Tag, Tastatur | nicht | Listennavigation | – | – |
+| Baum auf/zu, Schnellzugriffe und „…“ in der Zeile (`.tree-row-actions`, erscheinen per `display`) | zig/Tag, Tastatur | nicht | Listennavigation | – | – |
+| Schnellzugriff-Leiste im Kontextmenü (`.context-menu-bar`) | zig/Tag, Tastatur | nicht | wie Kontextmenü | – | – |
+| Bedienung des Verbindungsbaums (`.tree-actions-dialog`) | gelegentlich, auch aus dem per Tastatur bedienbaren Kontextmenü | nicht, erscheint sofort (`data-instant`) | Tastatur bewegt nicht, ein Element hat ein Verhalten | greift über die Ausnahme `:not([data-instant])` in `styles.css` | – |
+| Drag-Markierungen im Dialog (`.is-dragging`, `.is-drop-before`, `.is-drop-after`) | Geste | nicht | folgt dem Zeiger | – | – |
 | Zeilenauswahl, Cursor (Baum, Datei, Kube) | 100+/Tag | nicht | Tastatur | – | – |
 | Chips, Filter, Gruppieren | zig/Tag, Tasten `w`, `F` | nicht | Tastatur | – | – |
 | Hover-Farbwechsel (alle) | zig/Tag | nicht | sofortiger Wechsel passt zu einem Terminal-Werkzeug | keine `transition` auf `background` oder `color` | – |

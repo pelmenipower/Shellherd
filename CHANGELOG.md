@@ -4,6 +4,12 @@ Alle nennenswerten Änderungen an Shellherd (bis 0.9.0 unter dem Namen Terminus)
 MAJOR für inkompatible Änderungen (z. B. am Vault-Format), MINOR für neue Funktionen, PATCH für Fehlerbehebungen.
 Jede Version braucht hier einen Abschnitt `## [x.y.z] – JJJJ-MM-TT`; der Build bricht sonst ab.
 
+## [0.39.0] – 2026-12-15
+
+- Neu: Hostzeilen im Baum zeigen bei Hover, Tastaturfokus oder Auswahl rechts Schnellzugriffe (Standard bei SSH: SSH verbinden, SFTP öffnen) und einen festen Knopf „…“, der das Rechtsklickmenü öffnet. Rechtsklick und Schnellzugriffe gelten immer für die angeklickte Zeile.
+- Neu: Das Rechtsklickmenü ist in Gruppen gegliedert (Kopf, Schnellzugriff-Leiste, Öffnen, erkannte Dienste, Hostfunktionen, Verwaltung, Einstellungen, Löschen). Die Einträge zum Anlegen sind entfallen; Verbindungen und Ordner legst du über „Neu“ an, im Ordner der Auswahl.
+- Neu: Rechtsklick → „Einstellungen…“ (auch Einstellungen → Verbindungen) legt je Verbindungstyp fest, was der Doppelklick tut und welche Schnellzugriffe es gibt, mit Vorschau, Ziehen oder Alt+Pfeil zum Sortieren und „Standard wiederherstellen“. Die Wahl gilt für den ganzen Vault und wandert mit dem Sync. Enter, F2 und Entf bleiben unverändert.
+
 ## [0.38.1] – 2026-12-11
 
 - Neu: Verbindungen und Ordner lassen sich direkt im Baum löschen, per Rechtsklick → „Löschen“ oder mit Entf. Ein Dialog fragt vorher nach, bei Sprunghosts mit Hinweis auf die betroffenen Verbindungen. Das geht auch, ohne den Editor zu öffnen.

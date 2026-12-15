@@ -30,6 +30,7 @@ All windows now run under a Content Security Policy with deny-by-default permiss
 ## Features
 
 - **SSH terminals** – up to 16 sessions as tabs, password, private key (with passphrase) or SSH agent, verified host keys. Two-factor sign-in prompts and one jump host per connection are supported.
+- **Connection tree** – quick actions and a "…" menu button right in the row, a grouped right-click menu, and a configurable double-click and quick-action list per connection type.
 - **Port forwards** – local, remote and SOCKS forwards per SSH connection, started and stopped from the terminal tab.
 - **Root shell and start commands** – per SSH connection, become root with `sudo -i` after login and type start commands, one line each.
 - **Split views and workspaces** – drag tabs into up to four panes, rename tabs and views, and save the layout as a named workspace.

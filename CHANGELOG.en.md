@@ -4,6 +4,12 @@ All notable changes to Shellherd (called Terminus up to 0.9.0). Version numbers 
 MAJOR for incompatible changes (e.g. to the vault format), MINOR for new features, PATCH for bug fixes.
 Every version needs a section `## [x.y.z] – YYYY-MM-DD` here; the build fails otherwise.
 
+## [0.39.0] – 2026-12-15
+
+- New: Host rows in the tree show quick actions on the right on hover, keyboard focus or selection (SSH default: Connect SSH, Open SFTP) and a permanent "…" button that opens the right-click menu. Right-click and quick actions always apply to the row you clicked.
+- New: The right-click menu is organized in groups (header, quick action bar, open, detected services, host functions, manage, settings, delete). The entries for creating things are gone; create connections and folders with "New", in the folder of the selection.
+- New: Right-click → "Settings…" (also Settings → Connections) sets per connection type what a double-click does and which quick actions exist, with a preview, dragging or Alt+Arrow to sort, and "Restore defaults". The choice applies to the whole vault and travels with sync. Enter, F2 and Del stay unchanged.
+
 ## [0.38.1] – 2026-12-11
 
 - New: Delete connections and folders right in the tree with right-click → “Delete” or the Del key. A dialog asks first and names the connections that use a jump host. No need to open the editor.

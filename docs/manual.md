@@ -39,19 +39,19 @@ The app icon and interface glyphs are generated from `resources/brand/shellherd-
 
 Create, open and lock vaults; create, edit and delete nested folders and SSH connections. Changes are saved encrypted.
 Up to 16 SSH sessions can run at the same time as terminal tabs, including several
-sessions of the same connection. Double-clicking or pressing Enter on a connection starts
-a session in the focused pane. A single click only selects.
+sessions of the same connection. Pressing Enter on a connection starts
+a session in the focused pane; what a double-click does is configurable (see “Connection tree controls”). A single click only selects.
 Search finds names, hosts, users, tags and folder paths. Folders can be
 collapsed; the connection list can be resized and hidden.
 
-`New` → `New connection` opens the compact form. `Save and connect`
+`New` → `New connection` opens the compact form; `New` creates connections and folders in the selected folder (next to a selected connection, or at the top level with no selection). `Save and connect`
 saves encrypted and then starts SSH. Comment, tags, color and
 target folder are under `More options`; key files can be selected.
 Under `Icon and color` there are six icons and a freely selectable color per
 connection. They appear in the connection list, terminal tabs and
 connection picker. Changes also apply to tabs that are already running and are saved
 in the encrypted vault; existing vaults use the terminal icon.
-The edit icon of a row opens the properties. Unsaved
+Open the properties with the edit icon of a row or right-click → “Edit…”. Unsaved
 input is protected when you switch away. Folders can be renamed directly with F2. Delete connections and folders with right-click → “Delete” or the Del key; a dialog asks first.
 Right-click → `Disable` grays out a connection: it can no longer be
 opened, `Connect all` and workspaces skip it, and credentials are
@@ -437,6 +437,27 @@ Imported are host, port, user name, key path, port forwards and, for WinSCP and 
 - **Passwords (mRemoteNG only):** entries with a password carry a badge in the preview. The checkbox for importing passwords is off by default; only if you tick it, the passwords end up encrypted in the vault. The final notice says how many passwords were imported and how many could not be decrypted.
 - **Target folder:** by default a new folder “OpenSSH import”, “PuTTY import”, “WinSCP import” or “mRemoteNG import” at the top level. You can also choose an existing folder or the top level. A new import folder can be taken back with one delete.
 - **Not imported:** sessions of other protocols such as FTP, Telnet or VNC. The preview names their number.
+
+### Connection tree controls
+
+On hover, keyboard focus or selection, the first two quick actions appear as icons at the right of the row, followed by a permanent `…`. `…` opens the same menu as a right-click and stays even if you removed all quick actions. Long names are truncated; the tooltip shows the full name. Right-click and quick actions always apply to the row you clicked, not to the selection.
+
+SSH default: double-click connects, quick actions are `Connect SSH`, `Open SFTP` and `Edit…`. Other types get `Connect` and `Edit…`; folders expand or collapse on double-click and have `Edit…` and `Rename`.
+
+The right-click menu of a connection is built in groups, and each action appears only once:
+
+1. Header with name and connection type
+2. Bar with all quick actions
+3. Open: the default actions not in the bar
+4. Detected services (Docker, Podman), only if detection found them
+5. More host functions: show runtimes, container view, Kubernetes clusters
+6. Manage: Edit…, Rename (F2), Disable or Enable
+7. Settings…
+8. Delete… (Del), separated at the end
+
+Removed quick actions stay available as normal menu entries. Hover and opening the menu start no connection and no detection. If a service is temporarily unavailable or the connection is disabled, the action shows a short notice and opens nothing else. The menu no longer contains entries for creating things; use `New`.
+
+Right-click → `Settings…` or Settings → Connections → `Connection tree controls…` opens the dialog. At the top you choose the type it applies to (SSH, SFTP, remote desktop, local terminals and AI agents, Kubernetes clusters, folders); the change applies to all entries of that type in the vault, also on other devices with sync. There you set the double-click and add, remove and sort quick actions by dragging or Alt+Up/Down. A preview shows the host row and the menu bar. `Restore defaults` resets the draft, `Save` keeps it permanently, `Cancel` discards everything. Enter, F2 and Del stay unchanged regardless.
 
 ## Containers and VMs
 
