@@ -34,3 +34,8 @@ Branch: `claude/feature/tree-context-menu` (gestapelt auf `claude/fix/tree-delet
 - Nach Fix: Szene `tree-actions` erneut grün, 0 CSP. Handprüfung: Menütaste auf „…“ öffnet das Menü (M1 ok).
 - Restbefund (M7, Menü-Teil): Nach Esc im per Tastatur geöffneten Menü liegt der Fokus weiter auf body, nicht auf dem Auslöser. Ursache nicht geklärt (rAF-Refokus in closeMenu greift nicht). Verhalten wie vor dem Branch.
 - Hinweis: `fakes.test.mjs` „reaches the Kubernetes API directly“ einmal Timeout (openssl), im Gesamtlauf danach grün.
+
+## Nachtrag 1 (Nutzertest 0.39.0, 2026-12-15)
+- Spec: docs/superpowers/specs/2026-12-15-tree-context-menu-followup.md (Rulings R1–R5)
+- Ruling: Kein konzept-Lauf — Nutzerwünsche sind konkret, Auslegung als Rulings in der Spec — Kosten: Nachbesserung, falls Auslegung falsch.
+- [ ] Validierung  - [ ] Umsetzung  - [ ] Doku  - [ ] Review/Fix/Nachprüfung  - [ ] exe
