@@ -258,7 +258,7 @@
         "label": "Connection timeout",
         "unit": "seconds"
       },
-      "hint": "Applies to new SSH and SFTP connections of this vault, including container and cluster access over SSH. The connection timeout keeps running while the host key prompt is open. Single connections can differ under “More options”."
+      "hint": "Applies to new SSH and SFTP connections of this vault, including container and cluster access over SSH. The connection timeout keeps running while the host key prompt is open. Single connections can differ in the “Session” tab."
     },
     "rangeError": "Enter a whole number from {{min}} to {{max}}.",
     "terminal": {

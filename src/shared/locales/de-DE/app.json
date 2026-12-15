@@ -258,7 +258,7 @@
         "label": "Verbindungs-Timeout",
         "unit": "Sekunden"
       },
-      "hint": "Gilt für neue SSH- und SFTP-Verbindungen dieses Vaults, auch für Container- und Cluster-Zugriffe über SSH. Der Verbindungs-Timeout läuft auch, solange die Rückfrage zum Host-Schlüssel offen ist. Einzelne Verbindungen können unter „Weitere Angaben“ abweichen."
+      "hint": "Gilt für neue SSH- und SFTP-Verbindungen dieses Vaults, auch für Container- und Cluster-Zugriffe über SSH. Der Verbindungs-Timeout läuft auch, solange die Rückfrage zum Host-Schlüssel offen ist. Einzelne Verbindungen können im Tab „Sitzung“ abweichen."
     },
     "rangeError": "Gib eine ganze Zahl von {{min}} bis {{max}} ein.",
     "terminal": {

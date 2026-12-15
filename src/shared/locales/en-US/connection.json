@@ -108,7 +108,6 @@
       "hint": "Empty: default from the settings."
     },
     "details": {
-      "summary": "More options",
       "vaultRoot": "Vault level"
     },
     "secret": {
@@ -130,8 +129,15 @@
     "saveFailed": "Not saved. Your input is kept.",
     "save": "Save connection",
     "saveAndConnect": "Save and connect",
-    "manage": "Manage connection",
-    "delete": "Delete connection",
+    "tabs": {
+      "label": "Connection sections",
+      "connection": "Connection",
+      "session": "Session",
+      "forwards": "Forwards",
+      "cluster": "Cluster",
+      "general": "General"
+    },
+    "delete": "Delete…",
     "deleteTitle": "Delete connection “{{name}}”?",
     "deleteDescription": "The connection is removed permanently, including from saved workspaces. Its active sessions are ended.",
     "jump": {
