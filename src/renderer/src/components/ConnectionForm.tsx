@@ -117,7 +117,7 @@ export function ConnectionForm({ connection, isNew = false, protocol: requestedP
       const field = caught instanceof ConnectionFieldError ? caught.field : undefined;
       setError({ field, message: caught instanceof ConnectionFieldError ? caught.message : t('connection:form.saveFailed') });
       if (field) {
-        if ((field === 'color' || field === 'jumpHost' || field === 'forwards' || field === 'workingDirectory' || field === 'idleMinutes' || field === 'keepaliveSeconds' || field === 'keepaliveCount' || field === 'connectSeconds') && detailsRef.current) detailsRef.current.open = true;
+        if ((field === 'jumpHost' || field === 'forwards' || field === 'workingDirectory' || field === 'idleMinutes' || field === 'keepaliveSeconds' || field === 'keepaliveCount' || field === 'connectSeconds') && detailsRef.current) detailsRef.current.open = true;
         // The forwards list has no id of its own; focus the port field of the first forward.
         const target = field === 'forwards' ? `${prefix}-forward-${fields.forwards[0]?.id}-listenPort` : `${prefix}-${field}`;
         requestAnimationFrame(() => document.getElementById(target)?.focus());
@@ -160,10 +160,13 @@ export function ConnectionForm({ connection, isNew = false, protocol: requestedP
                 <ConnectionIcon icon={icon} color={fields.color || undefined} />
               </button>)}
             </div>
-            <input type="color" aria-label={t('connection:form.appearance.colorLabel')} title={t('connection:form.appearance.colorTitle')} value={/^#[\da-f]{6}$/i.test(fields.color) ? fields.color : '#aeb3bc'}
+            <input type="color" id={`${prefix}-color`} aria-invalid={error?.field === 'color' || undefined}
+              aria-describedby={error?.field === 'color' ? `${prefix}-color-value ${prefix}-color-error` : `${prefix}-color-value`} aria-label={t('connection:form.appearance.colorLabel')} title={t('connection:form.appearance.colorTitle')} value={/^#[\da-f]{6}$/i.test(fields.color) ? fields.color : '#aeb3bc'}
               disabled={busy} onChange={event => setField('color', event.target.value)} />
+            <span className="connection-color-value" id={`${prefix}-color-value`}>{fields.color || t('connection:form.appearance.colorDefaultValue')}</span>
             <button className="secondary-button" type="button" disabled={busy || !fields.color} onClick={() => setField('color', '')}>{t('connection:form.appearance.defaultColor')}</button>
           </div>
+          {error?.field === 'color' && <p className="field-error" id={`${prefix}-color-error`} role="alert">{error.message}</p>}
         </fieldset>
         {protocol === 'kubernetes' && <ClusterForm idPrefix={prefix} fields={fields} nodes={nodes} busy={busy} error={error} onChange={updateCluster} />}
         {remote && <div className="editor-host-row">{textField(t('connection:form.fields.host'), 'host')}{textField(t('connection:form.fields.port'), 'port')}</div>}
@@ -230,7 +233,6 @@ export function ConnectionForm({ connection, isNew = false, protocol: requestedP
             </select></label>
             <label>{t('connection:form.fields.comment')}<textarea value={fields.comment} disabled={busy} rows={2} onChange={event => setField('comment', event.target.value)} /></label>
             {textField(t('connection:form.fields.tags'), 'tags')}
-            {textField(t('connection:form.fields.color'), 'color')}
             {sshAuth && <>
               <label>{t('connection:form.jump.label')}<select id={`${prefix}-jumpHost`} value={fields.jumpHost} disabled={busy}
                 aria-invalid={error?.field === 'jumpHost' || undefined}

@@ -9,6 +9,7 @@
 .connection-appearance { margin: 0; padding: 0; border: 0; min-width: 0; }
 .connection-appearance legend { padding: 0 0 var(--space-4); font-size: var(--fs-sm); color: var(--color-text-muted); }
 .connection-appearance-controls { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-8); }
+.connection-color-value { font-family: var(--font-mono); font-size: var(--fs-sm); color: var(--color-text-muted); }
 .connection-icon-options { display: flex; gap: var(--space-4); }
 .compact-editor .connection-icon-options button { display: grid; place-items: center; width: 28px; min-height: var(--control-md); padding: 0; background: transparent; }
 .compact-editor .connection-icon-options button[aria-pressed='true'] { border-color: var(--color-accent); background: var(--color-bg-selected); }

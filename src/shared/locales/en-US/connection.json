@@ -64,7 +64,6 @@
       "targetFolder": "Target folder",
       "comment": "Comment",
       "tags": "Tags (comma-separated)",
-      "color": "Color (optional, #RRGGBB)",
       "idleMinutes": "Idle disconnect (min)",
       "keepaliveSeconds": "Keepalive (s)",
       "keepaliveCount": "Keepalive misses",
@@ -76,7 +75,8 @@
       "iconButton": "Icon: {{name}}",
       "colorLabel": "Connection color",
       "colorTitle": "Choose connection color",
-      "defaultColor": "Default color"
+      "defaultColor": "Default color",
+      "colorDefaultValue": "Default"
     },
     "rdp": {
       "hint": "Alternatively use DOMAIN\\user or user@domain as the username.",
@@ -178,7 +178,7 @@
     "commandMissing": "Enter the command, e.g. aider --model sonnet.",
     "commandSingleLine": "The command must be a single line.",
     "namespaceInvalid": "Enter a valid namespace, e.g. default.",
-    "colorInvalid": "Enter the color as #RRGGBB.",
+    "colorInvalid": "The saved color is invalid. Choose a color or “Default color”.",
     "iconInvalid": "Choose an available icon.",
     "checkData": "Check the connection data.",
     "jumpSelf": "A connection cannot be its own jump host.",
