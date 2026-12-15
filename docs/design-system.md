@@ -261,7 +261,7 @@ Aliase: entfernt in Stufe 2; die Namen `--ui-*`, `--surface*`, `--border`, `--te
 | Hover Menüeintrag `[role=menuitem]` | `--color-bg-active` |
 | Hover Zeile | Baum und Kube-Tabelle `--color-bg-raised`, Dateizeile `--color-overlay` |
 | Aktiv/an | View-Tab `--color-bg-active`. Kube-Art, Chip und Dock-Tab `--color-bg-hover` + `--color-border-strong` + Akzenttext. Terminal-Tab `--color-bg-stage` + `--color-border-strong` + Akzent-Unterkante |
-| Einstellungs-Tab | `--color-bg-hover` + `--color-border-strong` + Akzenttext (wie Dock-Tab) |
+| Einstellungs-Tab und Editor-Tab | `--color-bg-hover` + `--color-border-strong` + Akzenttext (wie Dock-Tab) |
 | Ausgewählt (dauerhaft) | `--color-bg-selected`, Cursor `box-shadow: var(--focus-inset)` |
 | Gedrückt (`aria-pressed`) | Icon-Wahl: Rand `--color-accent` + `--color-bg-selected`. `.assistant-toggle` bekommt zusätzlich `background: var(--color-bg-selected)`. `.root-row` hat nur `--color-bg-selected`. Der Dock-Format-Umschalter behält `--color-accent` + `--color-on-accent`. Quellen-Chip (`.kube-logs-chip`): an = Quellenfarbe, aus = `--color-text-muted` und durchgestrichen. Suchoptionen `.terminal-search-option`: Rand `--color-accent` + `--color-bg-selected`. Farbfeld `.view-swatch`: Rand `--color-accent` plus `inset 0 0 0 1px var(--color-accent)`. |
 | Suchtreffer | Gelb ist hier Zustand („gefunden“, „aktuell“), nie Akzent; Kupfer bleibt bei Fokus, gedrückten Optionen und Auswahl. Alle Treffer: `--color-match-bg`. Aktueller Treffer: `--color-match-current-bg` plus Rand `--color-match-current-border`; Text bleibt `--color-text-code`. Im Terminal liegt beim aktuellen Treffer die xterm-Auswahl (`--color-selection-bg`) über der Fläche, weil das Addon den Treffer per `select()` auswählt; erkennbar ist er dort am Rand (Kontrast Rand gegen Auswahl dunkel ≈ 8,4, hell ≈ 6,2). `--color-match-current-bg` sieht man nur in der Liste „Logs aller Pods“. Kontrast dunkel / hell: Text auf alle Treffer 8,09 / 11,48, Text auf aktuellen Treffer 4,84 / 7,71, Rand gegen aktuellen Treffer 4,08 / 4,24, Rand gegen Bühne 12,45 / 9,11, alle Treffer gegen Bühne 1,83 / 1,44, aktueller gegen übrigen Treffer 1,67 / 1,49. Den aktuellen Treffer unterscheidet der Rand (≥ 3:1), die Fläche ist zusätzlich. Neue Farben greifen bei der nächsten Suchaktion, es gibt kein Live-Umfärben. |
@@ -302,7 +302,7 @@ Neue Bewegung braucht einen Eintrag in dieser Tabelle. Maßstab sind Häufigkeit
 | Statustext unten | häufig | nicht | Textwechsel, keine Bewegung | – | – |
 | Sperrbildschirm (`.lock-screen`) | Timer oder Klick, Entsperren per Enter | nicht | Sicherheitsfläche erscheint sofort, Tastatur schließt sie | – | – |
 | Willkommens-Tab (`.welcome-panel`) | Tab | nicht | wie Tabs | – | – |
-| Einstellungs-Tabs und Tabs im Dialog „Bedienung des Verbindungsbaums“: Wechsel | gelegentlich, Tastatur | nicht | Tastatur bewegt nicht | – | – |
+| Einstellungs-Tabs, Tabs im Dialog „Bedienung des Verbindungsbaums“ und Tabs im Verbindungseditor: Wechsel | gelegentlich, Tastatur | nicht | Tastatur bewegt nicht | – | – |
 | Ansichtskanten (Baum, Tab) | ständig | nicht | Kategorie, kein Ereignis | – | – |
 | Tabs: Wechsel, Hinzufügen, Schließen | 100+/Tag, Tastatur | nicht | Tastatur, Layout-Eigenschaften | – | – |
 | Tab-Drag: `.dock-preview`, `.tab-drop-marker`, `.is-dragging-tab` | Geste | nicht | folgt dem Zeiger | – | – |
