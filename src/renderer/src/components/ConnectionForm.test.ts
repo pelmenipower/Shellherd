@@ -51,7 +51,9 @@ describe('ConnectionForm tabs', () => {
     const parts = panels(html);
     expect(parts[0]).not.toMatch(/^[^>]*hidden/);
     parts.slice(1).forEach(part => expect(part.split('>')[0]).toContain('hidden=""'));
-    for (const match of html.matchAll(/id="([^"]*-tab-(\w+))"[^>]*aria-controls="([^"]+)"/g)) {
+    const pairs = [...html.matchAll(/id="([^"]*-tab-(\w+))"[^>]*aria-controls="([^"]+)"/g)];
+    expect(pairs).toHaveLength(4);
+    for (const match of pairs) {
       expect(html).toContain(`id="${match[3]}" aria-labelledby="${match[1]}"`);
     }
   });

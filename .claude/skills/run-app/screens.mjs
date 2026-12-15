@@ -1160,6 +1160,15 @@ const blocks = {
     await cancel();
     await openEdit('app-intern');
     await expectActive('Schritt 6: Gedächtnis bei app-intern', 'Weiterleitungen');
+
+    // 3b. (runs here because app-intern is open) An invalid forward jumps to "Weiterleitungen" and focuses its port field. Saves nothing.
+    await fill('input[id$="-listenPort"] >> nth=0', '0');
+    await editorTab('Allgemein');
+    await click('button[type=submit]:has-text("Verbindung speichern")');
+    await waitFor('Sprung in den Tab Weiterleitungen', `document.querySelector('section.node-editor [role=tab][aria-selected=true]')?.textContent.trim() === 'Weiterleitungen' && document.activeElement?.id.endsWith('-listenPort') && !!document.querySelector('[id$="-forwards-error"]')`, { timeout: 8000 });
+    await fill('input[id$="-listenPort"] >> nth=0', '15432');
+    await waitFor('Editor nicht geändert (Weiterleitung)', `document.querySelector('button[type=submit].busy-button')?.disabled`, { timeout: 8000 });
+    await editorTab('Weiterleitungen'); // the tab memory must end on a tab files-01 lacks
     await cancel();
     await openEdit('files-01');
     await expectTabs('Schritt 6: Tabs von files-01', ['Verbindung', 'Sitzung', 'Allgemein']);
