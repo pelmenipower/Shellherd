@@ -4,6 +4,11 @@ All notable changes to Shellherd (called Terminus up to 0.9.0). Version numbers 
 MAJOR for incompatible changes (e.g. to the vault format), MINOR for new features, PATCH for bug fixes.
 Every version needs a section `## [x.y.z] – YYYY-MM-DD` here; the build fails otherwise.
 
+## [0.40.1] – 2026-12-16
+
+- Fixed: Disabling and re-enabling a connection in the tree no longer shows a wrong “connection changed – reconnect” hint on tabs that were never held. Connections held after a sync still show it when released.
+- Fixed: Settings, host keys, Windows Hello data, sync trust and the remote identity are written on Windows even when a virus scanner briefly locks the file.
+
 ## [0.40.0] – 2026-12-15
 
 - New: The editor for connections and clusters is organized in tabs: Connection, Session, Forwards, Cluster and General, each type showing only the ones it needs. The name stays above the tabs, the arrow keys, Home and End switch tabs, and an error on save or test jumps to the field in its tab.

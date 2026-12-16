@@ -4,6 +4,11 @@ Alle nennenswerten Änderungen an Shellherd (bis 0.9.0 unter dem Namen Terminus)
 MAJOR für inkompatible Änderungen (z. B. am Vault-Format), MINOR für neue Funktionen, PATCH für Fehlerbehebungen.
 Jede Version braucht hier einen Abschnitt `## [x.y.z] – JJJJ-MM-TT`; der Build bricht sonst ab.
 
+## [0.40.1] – 2026-12-16
+
+- Behoben: Schaltest du eine Verbindung im Baum aus und wieder ein, deren Tab nie zurückgehalten war, zeigt der Tab keinen falschen Hinweis „Verbindung wurde geändert – neu verbinden“ mehr. Nach einem Sync zurückgehaltene Verbindungen zeigen ihn beim Freigeben weiterhin.
+- Behoben: Einstellungen, Hostschlüssel, Windows-Hello-Daten, Sync-Vertrauen und Remote-Identität schreiben unter Windows auch dann, wenn ein Virenscanner die Datei kurz sperrt.
+
 ## [0.40.0] – 2026-12-15
 
 - Neu: Der Editor für Verbindungen und Cluster ist in Tabs gegliedert: Verbindung, Sitzung, Weiterleitungen, Cluster und Allgemein, je Typ nur die passenden. Der Name steht über den Tabs, Pfeiltasten, Pos1 und Ende wechseln den Tab, und ein Fehler beim Speichern oder Testen springt zum Feld im passenden Tab.
