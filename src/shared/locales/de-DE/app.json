@@ -229,7 +229,8 @@
       "connections": "Verbindungen",
       "terminal": "Terminal",
       "views": "Ansichten",
-      "assistant": "KI-Assistent"
+      "assistant": "KI-Assistent",
+      "team": "Team"
     },
     "locked": "Vault-Einstellungen und KI-Anbieter erscheinen nach dem Entsperren.",
     "confirmClose": {
@@ -346,6 +347,41 @@
     "treeActions": {
       "manage": "Doppelklick und Kontextmenü…",
       "hint": "Legt je Verbindungstyp fest, was ein Doppelklick im Verbindungsbaum tut und welche Aktionen oben im Kontextmenü stehen."
+    },
+    "team": {
+      "intro": "Du bist Admin dieses Servers. Der Server speichert nur verschlüsselte Daten; du siehst Benutzer, Geräte und Belegung, keine Inhalte.",
+      "loading": "Verbinde mit dem Server …",
+      "usersTitle": "Benutzer auf {{host}}",
+      "badgeAdmin": "Admin",
+      "badgeSelf": "du",
+      "badgeDisabled": "gesperrt",
+      "usage_one": "{{count}} Gerät · {{size}} MiB von 32 MiB",
+      "usage_other": "{{count}} Geräte · {{size}} MiB von 32 MiB",
+      "since": "seit {{date}}",
+      "disable": "Sperren",
+      "enable": "Entsperren",
+      "remove": "Entfernen",
+      "removeTitle": "Zugang „{{name}}“ entfernen?",
+      "removeBody": "Alle Serverdaten und Geräte dieses Zugangs werden gelöscht. Lokale Vault-Dateien auf den Geräten bleiben erhalten.",
+      "linkTitle": "Einladungslink",
+      "linkDays": "Gültig (Tage)",
+      "linkMax": "Höchstzahl Beitritte (optional)",
+      "linkLimits": "1–30 Tage, Höchstzahl 1–100. Teile den Link nur intern.",
+      "linkCreate": "Einladungslink erzeugen",
+      "linkOnce": "Der Link wird nur einmal angezeigt. Jede Person legt damit ihren eigenen Zugang an. Verloren? Widerrufen und neu erzeugen.",
+      "copy": "Kopieren",
+      "copied": "Kopiert.",
+      "linksTitle": "Einladungslinks",
+      "noLinks": "Noch keine Einladungslinks.",
+      "linkUsesMax": "Gültig bis {{date}} · {{used}} von {{max}} Beitritten",
+      "linkUses": "Gültig bis {{date}} · {{used}} Beitritte",
+      "joined": "Beigetreten: {{names}}",
+      "joinedNone": "Noch niemand beigetreten",
+      "revoke": "Widerrufen",
+      "revokedAt": "Widerrufen am {{date}}",
+      "expired": "Abgelaufen",
+      "usedUp": "Aufgebraucht",
+      "openDialog": "Im Sync-Dialog öffnen"
     }
   },
   "icons": {

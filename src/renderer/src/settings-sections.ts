@@ -3,15 +3,18 @@ import { effectiveTimeouts, parseBounded } from '../../shared/vault/timeouts';
 import { FONT_FAMILY_MAX, FONT_FAMILY_PATTERN, effectiveTerminalSettings } from '../../shared/vault/terminal-settings';
 import { effectiveViewColors } from '../../shared/vault/view-colors';
 import type { ViewColor } from '../../shared/vault/view-colors';
+import type { SyncStatus } from '../../shared/sync-status';
 import type { ViewKind } from '../../shared/view-kind';
 import { t } from './i18n';
 
-export const SETTINGS_SECTIONS = ['general', 'vault', 'connections', 'terminal', 'views', 'assistant'] as const;
+export const SETTINGS_SECTIONS = ['general', 'vault', 'connections', 'terminal', 'views', 'assistant', 'team'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
-/** ['general'] without a vault, all six with one. */
-export function settingsSections(vault: Vault | null): readonly SettingsSection[] {
-  return vault ? SETTINGS_SECTIONS : ['general'];
+/** ['general'] without a vault; with one all but 'team', which only admins of a multi-user server (beta on) get. */
+export function settingsSections(vault: Vault | null, sync: SyncStatus | null = null): readonly SettingsSection[] {
+  if (!vault) return ['general'];
+  const team = Boolean(sync?.beta && sync.available && sync.vault?.mode === 'server' && sync.vault.admin === true);
+  return team ? SETTINGS_SECTIONS : SETTINGS_SECTIONS.filter(section => section !== 'team');
 }
 
 /** Section last shown; the dialog reopens there (module state, not saved). */
@@ -22,8 +25,8 @@ export function rememberSettingsSection(section: SettingsSection): void {
 }
 
 /** manageAi -> 'assistant', manageHostKeys and manageTreeActions -> 'connections' (only with a vault); else the remembered section if offered; else 'general'. */
-export function initialSettingsSection(vault: Vault | null, initialFocus?: 'close' | 'manageAi' | 'manageHostKeys' | 'manageTreeActions'): SettingsSection {
-  const offered = settingsSections(vault);
+export function initialSettingsSection(vault: Vault | null, initialFocus?: 'close' | 'manageAi' | 'manageHostKeys' | 'manageTreeActions', sync: SyncStatus | null = null): SettingsSection {
+  const offered = settingsSections(vault, sync);
   const wanted: SettingsSection | null = initialFocus === 'manageAi' ? 'assistant' : initialFocus === 'manageHostKeys' || initialFocus === 'manageTreeActions' ? 'connections' : null;
   if (wanted && offered.includes(wanted)) return wanted;
   return offered.includes(remembered) ? remembered : 'general';

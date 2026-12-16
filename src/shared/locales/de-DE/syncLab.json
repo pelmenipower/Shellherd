@@ -121,7 +121,7 @@
   "removeForeignVersions": "Auch verschlüsselte Versionen entfernen, die mit einem anderen Sync-Schlüssel erstellt wurden",
   "removeForeignVersionsHint": "Solche Versionen stammen von einem Gerät mit eigenem Sync-Schlüssel oder aus einer abgebrochenen Einrichtung. Ein Gerät, das noch mit diesem anderen Schlüssel abgleicht, verliert damit seine Serverhistorie. Sein lokaler Vault bleibt erhalten.",
   "deviceNameHint": "1–64 Zeichen: Buchstaben, Ziffern, Leerzeichen und - _ . , ( ) '. Keine Folge von 8 oder mehr Zeichen aus 0–9 und a–f, auch nicht durch Leerzeichen getrennt, weil sie wie ein Prüfcode aussieht.",
-  "enrollWithPassword": "Mit Serverpasswort",
+  "enrollWithPassword": "Mit Benutzername und Passwort",
   "enrollWithInvite": "Mit Anmeldecode",
   "inviteCodeLabel": "Anmeldecode (32 Zeichen)",
   "inviteCodeHint": "Von einem bereits angemeldeten Gerät über „Gerät einladen“ erzeugt. Gilt zehn Minuten und genau einmal. Er bringt diesem Gerät die Anmeldung und den Sync-Schlüssel; ein Serverpasswort ist nicht nötig.",
@@ -150,7 +150,8 @@
     "previous": "Bisher bestätigt:",
     "validTo": "Gültig bis {{date}}",
     "confirm": "Der Fingerabdruck stimmt überein",
-    "trust": "Zertifikat vertrauen"
+    "trust": "Zertifikat vertrauen",
+    "fromLink": "Der Fingerabdruck stimmt mit dem Einladungslink überein."
   },
   "chip": {
     "idle": "Sync: ausstehend",
@@ -162,5 +163,20 @@
     "attention": "Sync: Aktion nötig",
     "reasonNotEnrolled": "Dieses Gerät ist am Server nicht angemeldet.",
     "reasonReview": "Neue Geräte oder Hinweise im Sync-Dialog prüfen."
-  }
+  },
+  "serverUrlOrLink": "Server-URL oder Einladungslink",
+  "joinLinkHint": "Einen Einladungslink (shellherd://join?…) fügst du hier unverändert ein.",
+  "joinLinkDetected": "Einladungslink erkannt: Zugang auf {{host}} anlegen.",
+  "joinLinkInvalid": "Der Einladungslink ist unvollständig oder beschädigt. Kopiere ihn noch einmal vollständig.",
+  "enrollCreate": "Neuen Zugang anlegen",
+  "setupCodeLabel": "Einrichtungscode (32 Zeichen)",
+  "setupCodeHint": "Vom Installer ausgegeben. Gilt 24 Stunden und genau einmal. Der erste Zugang ist Admin.",
+  "usernameHint": "1–64 Zeichen: Buchstaben, Ziffern, _ . -; am Anfang ein Buchstabe, eine Ziffer oder _.",
+  "newServerPassword": "Passwort",
+  "suggestedPasswordHint": "Vorgeschlagen und nur hier sichtbar. Du brauchst es nur, um weitere eigene Geräte anzumelden; notiere es. Nicht dein Vault-Passwort.",
+  "serverPasswordTooShort": "Mindestens 20 Zeichen.",
+  "suggestAgain": "Neu vorschlagen",
+  "createAccount": "Zugang anlegen",
+  "creatingAccount": "Zugang wird angelegt …",
+  "signedInAdmin": "Rolle: Admin. Benutzer und Einladungslinks verwaltest du in Einstellungen → Team."
 }

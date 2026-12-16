@@ -16,6 +16,7 @@ import { aiProviderSummary, initialSettingsSection, parseFontFamily, parseGroupe
 import { LanguageSetting } from './LanguageSetting';
 import { ThemeSetting } from './ThemeSetting';
 import { FileTypeSetting } from './FileTypeSetting';
+import { TeamSettings } from './TeamSettings';
 import { UpdateSetting } from './UpdateSetting';
 import { HelloSetting } from './HelloSetting';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -53,6 +54,7 @@ const sectionTitle = (section: SettingsSection): string => ({
   terminal: t('app:settings.sections.terminal'),
   views: t('app:settings.sections.views'),
   assistant: t('app:settings.sections.assistant'),
+  team: t('app:settings.sections.team'),
 })[section];
 
 const kindLabel = (kind: ViewKind): string => ({
@@ -155,8 +157,8 @@ export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus =
   const hostKeysRef = useRef<HTMLButtonElement>(null);
   const treeActionsRef = useRef<HTMLButtonElement>(null);
   const terminal = effectiveTerminalSettings(vault?.settings);
-  const [selected, setSelected] = useState<SettingsSection>(() => initialSettingsSection(vault, initialFocus));
-  const sections = settingsSections(vault);
+  const [selected, setSelected] = useState<SettingsSection>(() => initialSettingsSection(vault, initialFocus, sync?.status ?? null));
+  const sections = settingsSections(vault, sync?.status ?? null);
   const active = sections.includes(selected) ? selected : 'general';
   const viewColors = effectiveViewColors(vault?.settings);
   function select(section: SettingsSection): void { setSelected(section); rememberSettingsSection(section); }
@@ -326,6 +328,7 @@ export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus =
           <p className="settings-summary">{aiProviderSummary(vault.ai)}</p>
           <button ref={manageRef} type="button" className="secondary-button" disabled={busy} onClick={onManageAi}>{t('app:settings.assistant.manage')}</button>
         </>}
+        {section === 'team' && vault && sync && syncStatus?.vault?.mode === 'server' && <TeamSettings serverUrl={syncStatus.vault.serverUrl} busy={busy} onOpenDialog={() => sync.onOpen(false)} />}
       </section>)}
       <div className="form-actions"><button ref={closeRef} type="button" className="primary-button" disabled={busy} onClick={onClose}>{t('common:actions.close')}</button></div>
     </dialog>

@@ -229,7 +229,8 @@
       "connections": "Connections",
       "terminal": "Terminal",
       "views": "Views",
-      "assistant": "AI assistant"
+      "assistant": "AI assistant",
+      "team": "Team"
     },
     "locked": "Vault settings and AI providers appear after unlocking.",
     "confirmClose": {
@@ -346,6 +347,41 @@
     "treeActions": {
       "manage": "Double-click and context menu…",
       "hint": "Sets per connection type what a double-click in the connection tree does and which actions appear at the top of the context menu."
+    },
+    "team": {
+      "intro": "You are the admin of this server. The server stores only encrypted data; you see users, devices and usage, no content.",
+      "loading": "Connecting to the server…",
+      "usersTitle": "Users on {{host}}",
+      "badgeAdmin": "Admin",
+      "badgeSelf": "you",
+      "badgeDisabled": "disabled",
+      "usage_one": "{{count}} device · {{size}} MiB of 32 MiB",
+      "usage_other": "{{count}} devices · {{size}} MiB of 32 MiB",
+      "since": "since {{date}}",
+      "disable": "Disable",
+      "enable": "Enable",
+      "remove": "Remove",
+      "removeTitle": "Remove account “{{name}}”?",
+      "removeBody": "All server data and devices of this account are deleted. Local vault files on the devices are kept.",
+      "linkTitle": "Invitation link",
+      "linkDays": "Valid (days)",
+      "linkMax": "Maximum joins (optional)",
+      "linkLimits": "1–30 days, maximum 1–100. Share the link only internally.",
+      "linkCreate": "Create invitation link",
+      "linkOnce": "The link is shown only once. Each person creates their own account with it. Lost it? Revoke it and create a new one.",
+      "copy": "Copy",
+      "copied": "Copied.",
+      "linksTitle": "Invitation links",
+      "noLinks": "No invitation links yet.",
+      "linkUsesMax": "Valid until {{date}} · {{used}} of {{max}} joins",
+      "linkUses": "Valid until {{date}} · {{used}} joins",
+      "joined": "Joined: {{names}}",
+      "joinedNone": "Nobody has joined yet",
+      "revoke": "Revoke",
+      "revokedAt": "Revoked on {{date}}",
+      "expired": "Expired",
+      "usedUp": "Used up",
+      "openDialog": "Open in the sync dialog"
     }
   },
   "icons": {

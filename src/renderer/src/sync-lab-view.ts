@@ -1,4 +1,6 @@
-import type { SyncLabErrorCode } from '../../shared/sync-lab';
+import type { SyncLabErrorCode, SyncLabState, SyncTeamLink } from '../../shared/sync-lab';
+import { parseJoinLink, type JoinLink } from '../../shared/join-link';
+import { SERVER_PASSWORD_MIN, generatePassword } from '../../shared/password-suggest';
 import { isDeviceName, normalizeDeviceName } from '../../shared/device-name';
 import { normalizeRecoveryCode } from '../../shared/recovery-code';
 import { VAULT_PASSWORD_MIN_LENGTH } from '../../shared/vault-password';
@@ -27,6 +29,42 @@ export function enrollReady(username: string, password: string, deviceName: stri
 /** Enrollment with a code needs the 32-character code, a valid device name and, for another known address, the explicit confirmation. */
 export function inviteReady(code: string, deviceName: string, elsewhereConfirmed = true): boolean {
   return recoveryCodeValid(code) && isDeviceName(normalizeDeviceName(deviceName)) && elsewhereConfirmed;
+}
+/** Account creation: valid user name, a server password of 20 to 1024 characters, a device name, the setup code unless an invitation link is held, and the explicit confirmation for another known address. */
+export function createReady(username: string, password: string, deviceName: string, setupCode: string, linkHeld: boolean, elsewhereOk: boolean): boolean {
+  return /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}$/.test(username) && password.length >= SERVER_PASSWORD_MIN && password.length <= 1024
+    && isDeviceName(normalizeDeviceName(deviceName)) && (linkHeld || recoveryCodeValid(setupCode)) && elsewhereOk;
+}
+export type EnrollMode = 'create' | 'password' | 'invite';
+/** Initial enrollment mode: a link or an open setup creates an account (multi-user servers only), invite-only servers start with the code, else the password. */
+export function startEnrollMode(server: Pick<NonNullable<SyncLabState['server']>, 'users' | 'setupOpen' | 'enrollment'>, linkHeld: boolean): EnrollMode {
+  if (server.users === true && (linkHeld || server.setupOpen === true)) return 'create';
+  return server.enrollment === 'invite-only' ? 'invite' : 'password';
+}
+/** A fresh suggested server password; the server never generates one. */
+export function suggestServerPassword(): string { return generatePassword(n => crypto.getRandomValues(new Uint8Array(n))); }
+/** Runs the creation and clears the typed password only when it succeeded, so a failure keeps it for the retry. */
+export async function submitCreate(run: () => Promise<boolean>, clear: () => void): Promise<void> { if (await run()) clear(); }
+/** The first field takes an address or an invitation link; text starting with "shellherd:" must be a complete link. */
+export function parseServerInput(text: string): { kind: 'url' } | { kind: 'link'; link: JoinLink } | { kind: 'invalidLink' } {
+  if (!text.trim().toLowerCase().startsWith('shellherd:')) return { kind: 'url' };
+  const link = parseJoinLink(text);
+  return link ? { kind: 'link', link } : { kind: 'invalidLink' };
+}
+/** Days 1-30 and an optional maximum of joins 1-100, as whole numbers; null when either is out of range. */
+export function teamLinkInput(days: string, max: string): { expiresInDays: number; maxUses?: number } | null {
+  const whole = (text: string, low: number, high: number): number | null => /^\d{1,3}$/.test(text.trim()) && Number(text) >= low && Number(text) <= high ? Number(text) : null;
+  const expiresInDays = whole(days, 1, 30);
+  if (expiresInDays === null) return null;
+  if (max.trim() === '') return { expiresInDays };
+  const maxUses = whole(max, 1, 100);
+  return maxUses === null ? null : { expiresInDays, maxUses };
+}
+/** Open links can be revoked; the others are shown greyed out. */
+export function teamLinkStatus(link: SyncTeamLink, now: number): 'open' | 'revoked' | 'expired' | 'usedUp' {
+  if (link.revokedAt !== null) return 'revoked';
+  if (link.expiresAt <= now) return 'expired';
+  return link.maxUses !== null && link.joined.length >= link.maxUses ? 'usedUp' : 'open';
 }
 /** The trust button is enabled only after the user ticked the fingerprint comparison. */
 export function certificateReady(checked: boolean, busy: boolean): boolean { return checked && !busy; }

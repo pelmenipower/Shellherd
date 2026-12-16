@@ -5,6 +5,7 @@ import { i18n } from './i18n';
 import { DEFAULT_TIMEOUTS } from '../../shared/vault/timeouts';
 import { DEFAULT_TERMINAL_SETTINGS, TERMINAL_LIMITS } from '../../shared/vault/terminal-settings';
 import { DEFAULT_VIEW_COLORS } from '../../shared/vault/view-colors';
+import type { SyncStatus } from '../../shared/sync-status';
 import { aiProviderSummary, initialSettingsSection, parseFontFamily, parseGroupedNumber, rememberSettingsSection, settingsSections, withAutoLockMinutes, withConfirmBeforeClosing, withTerminal, withTimeouts, withViewColors } from './settings-sections';
 
 afterEach(async () => { await i18n.changeLanguage('de-DE'); rememberSettingsSection('general'); });
@@ -20,6 +21,28 @@ describe('settingsSections', () => {
   it('offers all sections with a vault', () => {
     const vault = { ...exampleVault } satisfies Vault;
     expect(settingsSections(vault)).toEqual(['general', 'vault', 'connections', 'terminal', 'views', 'assistant']);
+  });
+});
+
+describe('team section', () => {
+  const vault = { ...exampleVault } satisfies Vault;
+  const status = (over: Partial<SyncStatus> = {}, admin: boolean | undefined = true, mode: 'server' | 'local' = 'server'): SyncStatus => ({ beta: true, available: true, intervalMinutes: 5,
+    vault: mode === 'server' ? { mode: 'server', serverUrl: 'https://s/', phase: 'synced', ...(admin ? { admin: true as const } : {}) } : { mode: 'local' }, ...over });
+  it('is offered last, only to admins of a server vault with beta on', () => {
+    expect(settingsSections(vault, status())).toEqual(['general', 'vault', 'connections', 'terminal', 'views', 'assistant', 'team']);
+    expect(settingsSections(vault, null)).not.toContain('team');
+    expect(settingsSections(vault, status({}, false))).not.toContain('team');
+    expect(settingsSections(vault, status({ beta: false }))).not.toContain('team');
+    expect(settingsSections(vault, status({ available: false }))).not.toContain('team');
+    expect(settingsSections(vault, status({}, true, 'local'))).not.toContain('team');
+    expect(settingsSections(vault, status({ vault: undefined }))).not.toContain('team');
+    expect(settingsSections(null, status())).toEqual(['general']);
+  });
+  it('falls back to general for a remembered team tab without admin rights', () => {
+    rememberSettingsSection('team');
+    expect(initialSettingsSection(vault, undefined, status())).toBe('team');
+    expect(initialSettingsSection(vault, undefined, status({}, false))).toBe('general');
+    expect(initialSettingsSection(vault)).toBe('general');
   });
 });
 

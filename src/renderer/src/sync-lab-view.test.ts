@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canRevoke, certificateReady, deferVaultChange, enrollReady, importReady, inviteReady, needsRecoveryCode, nextAutoStep, passwordTooShort, recoveryCodeValid, syncErrorKeys, type AutoStep } from './sync-lab-view';
+import { canRevoke, certificateReady, createReady, deferVaultChange, enrollReady, importReady, inviteReady, needsRecoveryCode, nextAutoStep, parseServerInput, passwordTooShort, recoveryCodeValid, startEnrollMode, submitCreate, suggestServerPassword, syncErrorKeys, teamLinkInput, teamLinkStatus, type AutoStep } from './sync-lab-view';
 
 const CODE = '0123456789abcdef0123456789abcdef';
 describe('sync lab view rules', () => {
@@ -126,5 +126,68 @@ describe('syncErrorKeys', () => {
     for (const code of ['setupCode', 'teamLink', 'usernameTaken', 'deviceTaken', 'accountDisabled', 'admin', 'lastAdmin', 'encoded', 'certificateMismatch'] as const) {
       expect(syncErrorKeys[code]).toBe(`syncLab:errors.${code}`);
     }
+  });
+});
+
+describe('multi-user enrollment rules', () => {
+  const PW = 'x'.repeat(20);
+  it('creates an account only with a valid name, a 20+ character password, a device name and a code or link', () => {
+    expect(createReady('alice', PW, 'Laptop', CODE, false, true)).toBe(true);
+    expect(createReady('alice', PW, 'Laptop', '', true, true)).toBe(true);
+    expect(createReady('alice', PW, 'Laptop', '', false, true)).toBe(false);
+    expect(createReady('alice', PW.slice(1), 'Laptop', CODE, false, true)).toBe(false);
+    expect(createReady('alice', 'x'.repeat(1025), 'Laptop', CODE, false, true)).toBe(false);
+    expect(createReady('.alice', PW, 'Laptop', CODE, false, true)).toBe(false);
+    expect(createReady('a b', PW, 'Laptop', CODE, false, true)).toBe(false);
+    expect(createReady('alice', PW, '  ', CODE, false, true)).toBe(false);
+    expect(createReady('alice', PW, 'Laptop', CODE, false, false)).toBe(false);
+  });
+  it('picks the start mode: link and open setup create, invite-only invites, else password', () => {
+    expect(startEnrollMode({ users: true, enrollment: 'password' }, true)).toBe('create');
+    expect(startEnrollMode({ users: true, setupOpen: true, enrollment: 'password' }, false)).toBe('create');
+    expect(startEnrollMode({ users: true, enrollment: 'invite-only' }, false)).toBe('invite');
+    expect(startEnrollMode({ users: true, enrollment: 'password' }, false)).toBe('password');
+    expect(startEnrollMode({ enrollment: 'invite-only' }, true)).toBe('invite');
+    expect(startEnrollMode({ setupOpen: true, enrollment: 'password' }, false)).toBe('password');
+  });
+  it('tells links from addresses', () => {
+    const link = `shellherd://join?server=${encodeURIComponent('https://sync.example.net')}&code=${CODE}`;
+    expect(parseServerInput('https://sync.example.net')).toEqual({ kind: 'url' });
+    expect(parseServerInput(`  ${link} `)).toEqual({ kind: 'link', link: { server: 'https://sync.example.net', code: CODE } });
+    expect(parseServerInput('shellherd://join?server=x')).toEqual({ kind: 'invalidLink' });
+    expect(parseServerInput('')).toEqual({ kind: 'url' });
+  });
+});
+
+describe('team link rules', () => {
+  it('accepts 1-30 days and an empty or 1-100 maximum', () => {
+    expect(teamLinkInput('7', '')).toEqual({ expiresInDays: 7 });
+    expect(teamLinkInput(' 30 ', '100')).toEqual({ expiresInDays: 30, maxUses: 100 });
+    expect(teamLinkInput('1', '1')).toEqual({ expiresInDays: 1, maxUses: 1 });
+    for (const [days, max] of [['0', ''], ['31', ''], ['', ''], ['1.5', ''], ['7', '0'], ['7', '101'], ['7', 'x']] as const) expect(teamLinkInput(days, max)).toBeNull();
+  });
+  it('classifies a link as open, revoked, expired or used up', () => {
+    const base = { id: 'a', createdBy: 'root', createdAt: 0, expiresAt: 100, maxUses: 2, joined: [], revokedAt: null };
+    expect(teamLinkStatus(base, 50)).toBe('open');
+    expect(teamLinkStatus({ ...base, revokedAt: 10 }, 50)).toBe('revoked');
+    expect(teamLinkStatus(base, 100)).toBe('expired');
+    expect(teamLinkStatus({ ...base, joined: [{ username: 'a', at: 1 }, { username: 'b', at: 2 }] }, 50)).toBe('usedUp');
+    expect(teamLinkStatus({ ...base, maxUses: null, joined: [{ username: 'a', at: 1 }] }, 50)).toBe('open');
+  });
+});
+
+describe('account creation helpers', () => {
+  it('suggests a 24 character password from the unambiguous alphabet, different each time', () => {
+    const first = suggestServerPassword();
+    expect(first).toHaveLength(24);
+    expect(first).toMatch(/^[A-HJ-NP-Za-km-z2-9]{24}$/);
+    expect(suggestServerPassword()).not.toBe(first);
+  });
+  it('clears the password only after a successful creation (B6)', async () => {
+    let cleared = 0;
+    await submitCreate(async () => false, () => { cleared += 1; });
+    expect(cleared).toBe(0);
+    await submitCreate(async () => true, () => { cleared += 1; });
+    expect(cleared).toBe(1);
   });
 });
