@@ -1106,6 +1106,34 @@ describe('multi-user server: storage namespace, accounts, admin', () => {
       expect(held!.every(byte => byte === 0)).toBe(true);
       h.host.reset();
     });
+    it('keeps the team token when the session fails after the account exists and spends it on the retry (I-1)', async () => {
+      const from = Buffer.from.bind(Buffer); let held: Buffer | undefined;
+      const spy = vi.spyOn(Buffer, 'from').mockImplementation(((...args: unknown[]) => { const result = (from as (...a: unknown[]) => Buffer)(...args); if (args[0] === TEAM && args[1] === 'hex') held = result; return result; }) as never);
+      const h = multi({ account: created() }); await connectUsers(h, teamLink()); spy.mockRestore();
+      const opened = h.account.openSession.getMockImplementation()!;
+      h.account.openSession.mockRejectedValueOnce({ status: 503 });
+      const { setupCode: _drop, ...noCode } = createCommand;
+      expect(await h.host.createAccount(1, noCode)).toEqual({ ok: false, code: 'connection' });
+      expect(held!.every(byte => byte === 0)).toBe(false);
+      h.account.openSession.mockImplementation(opened);
+      expect(await h.host.createAccount(1, noCode)).toMatchObject({ ok: true });
+      expect(h.account.createAccount).toHaveBeenCalledTimes(2);
+      for (const call of h.account.createAccount.mock.calls) expect(call[1]).toMatchObject({ kind: 'team', secret: TEAM });
+      expect(held!.every(byte => byte === 0)).toBe(true);
+      h.host.reset();
+    });
+    it('drops the token when the server has no accounts and after a password sign-in (M-5)', async () => {
+      const from = Buffer.from.bind(Buffer); const held: Buffer[] = [];
+      const spy = vi.spyOn(Buffer, 'from').mockImplementation(((...args: unknown[]) => { const result = (from as (...a: unknown[]) => Buffer)(...args); if (args[0] === TEAM && args[1] === 'hex') held.push(result); return result; }) as never);
+      const old = harness(); await old.host.connect(1, { ...connectCommand, joinLink: teamLink() });
+      expect(held[0]!.every(byte => byte === 0)).toBe(true);
+      old.host.reset();
+      const h = multi(); await connectUsers(h, teamLink()); spy.mockRestore();
+      expect(held[1]!.every(byte => byte === 0)).toBe(false);
+      expect(await h.host.signIn(1, { kind: 'signIn', clientId, username: 'bob', password: 'OTHER-PASSWORD', deviceName: 'Laptop' })).toMatchObject({ ok: true });
+      expect(held[1]!.every(byte => byte === 0)).toBe(true);
+      h.host.reset();
+    });
     it('rejects missing or malformed codes, short passwords, old servers and enrolled devices', async () => {
       const h = multi({ account: created() }); await connectUsers(h);
       const { setupCode: _drop, ...noCode } = createCommand;

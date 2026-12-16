@@ -217,6 +217,7 @@ export class SyncLabHost {
       // Relay protection: never open a session for another URL without explicit confirmation (K10, C1).
       // Same origin with another namespace (server reset): not another address, so enroll normally and replace the entry (N7).
       else if (!e) connection.enrolledElsewhere = connection.store.enrolledElsewhere(info.serverId, info.serverUrl);
+      if (info.users !== true) this.#wipeJoin(connection); // No accounts here: the link token is useless.
       connection.joinFingerprint = undefined; // Connected without a rejection: the local trust decides, the link value is dropped (E11).
       return { ok: true, state: this.#state(connection) };
     } catch (error) {
@@ -268,7 +269,7 @@ export class SyncLabHost {
       enrolling = true; await account.enroll(identity, { username, password, name: deviceName, ephemeral: !persistent }); enrolling = false; this.#live(current);
       const session = await account.openSession(identity); this.#live(current);
       this.#apply(current, session);
-      current.store!.rememberEnrollment({ serverId: current.info.serverId, namespace: current.info.namespace, serverUrl: current.info.serverUrl, username, name: deviceName, enrolledAt: Date.now() }); remembered = true;
+      current.store!.rememberEnrollment({ serverId: current.info.serverId, namespace: current.info.namespace, serverUrl: current.info.serverUrl, username, name: deviceName, enrolledAt: Date.now() }); remembered = true; this.#wipeJoin(current);
       { const key = randomBytes(32); current.passwordDigest = { key, digest: digestOf(key, password) }; } // Held after every sign-in, checked or not (E3).
       await account.list(); this.#live(current); // Verify access, never upload a Vault as a side effect of sign-in.
       await this.#roster(current, false);
@@ -305,7 +306,7 @@ export class SyncLabHost {
       if (typeof username !== 'string' || !/^[a-zA-Z0-9_.-]{1,64}$/.test(username)) throw failure('connection');
       const session = await account.openSession(identity); this.#live(current);
       this.#apply(current, session);
-      current.store!.rememberEnrollment({ serverId: current.info.serverId, namespace: current.info.namespace, serverUrl: current.info.serverUrl, username, name: deviceName, enrolledAt: Date.now() }); remembered = username;
+      current.store!.rememberEnrollment({ serverId: current.info.serverId, namespace: current.info.namespace, serverUrl: current.info.serverUrl, username, name: deviceName, enrolledAt: Date.now() }); remembered = username; this.#wipeJoin(current);
       current.inviteCode = Buffer.from(code, 'hex');
       await account.list(); this.#live(current);
       await this.#roster(current, false);
@@ -344,10 +345,10 @@ export class SyncLabHost {
       if (same === true) return { ok: false, code: 'samePassword' };
       const account = current.account = this.accountFactory(current.info, current.controller.signal);
       enrolling = true; await account.createAccount(identity, { kind, secret, username, password, name: deviceName, ephemeral: !persistent }); enrolling = false; this.#live(current);
-      this.#wipeJoin(current); // The account exists: the link secret is spent.
       const session = await account.openSession(identity); this.#live(current);
       this.#apply(current, session);
       current.store!.rememberEnrollment({ serverId: current.info.serverId, namespace: current.info.namespace, serverUrl: current.info.serverUrl, username, name: deviceName, enrolledAt: Date.now() }); remembered = true;
+      this.#wipeJoin(current); // Spent only once the account is remembered locally, so a retry can still send it (R-REV-2).
       current.enrolled = { username, name: deviceName }; current.enrolledElsewhere = undefined;
       { const key = randomBytes(32); current.passwordDigest = { key, digest: digestOf(key, password) }; }
       await account.list(); this.#live(current);

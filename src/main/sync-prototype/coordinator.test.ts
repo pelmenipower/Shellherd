@@ -583,6 +583,16 @@ describe('SyncCoordinator admin status (K12)', () => {
     t.coordinator.saved(); t.timers.at(-1)!.fn(); await flush();
     expect(admin(t)).toBeUndefined();
   });
+  it('clears admin when the session ends with accountDisabled or authentication (M-4)', async () => {
+    for (const code of ['accountDisabled', 'authentication'] as const) {
+      const t = setup(); t.replies.openSession = ok({ enrolled, ...adminSession });
+      t.coordinator.unlocked(); await flush();
+      expect(admin(t)).toBe(true);
+      t.replies.openSession = { ok: false, code } as SyncLabReply;
+      t.coordinator.saved(); t.timers.at(-1)!.fn(); await flush();
+      expect(admin(t)).toBeUndefined();
+    }
+  });
   it('takes admin from manualSynced and ignores a missing or member role', () => {
     const t = setup();
     t.coordinator.manualSynced(URL_, 'admin');

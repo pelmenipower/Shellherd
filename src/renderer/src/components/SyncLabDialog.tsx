@@ -270,7 +270,7 @@ export function SyncLabDialog({ onClose, vaultName, onVaultChanged, initialServe
     const elsewhere = Boolean(state.enrolledElsewhere); const linkHeld = Boolean(state.joinLink);
     if (!createReady(createUser, createPassword, deviceName, setupCode, linkHeld, !elsewhere || elsewhereConfirmed)) return;
     const draft: Draft = { kind: 'createAccount', username: createUser, password: createPassword, deviceName: normalizeDeviceName(deviceName), ...(linkHeld ? {} : { setupCode }), ...(elsewhere ? { confirmElsewhere: true as const } : {}) };
-    await submitCreate(() => exec(draft), () => { if (mounted.current) { setCreatePassword(''); setSetupCode(''); } });
+    await submitCreate(() => exec(draft), () => { if (mounted.current) { setCreatePassword(''); setSetupCode(''); if (link) setServerUrl(`${link.server}/`); } }); // The pasted link is no longer needed after success (M-6).
   }
   async function disconnect(): Promise<void> {
     if (pending.current) return; pending.current = true; setBusy(true);

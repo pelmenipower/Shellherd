@@ -126,7 +126,7 @@ export function TeamPanel(props: TeamPanelProps) {
       {props.links.length === 0 ? <p className="settings-hint">{t('app:settings.team.noLinks')}</p> : <ul className="team-list">{props.links.map(link => {
         const status = teamLinkStatus(link, props.now);
         const date = formatDateTime(link.expiresAt, 'short');
-        const uses = link.maxUses === null ? t('app:settings.team.linkUses', { date, used: link.joined.length }) : t('app:settings.team.linkUsesMax', { date, used: link.joined.length, max: link.maxUses });
+        const uses = link.maxUses === null ? t('app:settings.team.linkUses', { date, count: link.joined.length }) : t('app:settings.team.linkUsesMax', { date, used: link.joined.length, max: link.maxUses });
         const joined = link.joined.length > 0 ? t('app:settings.team.joined', { names: link.joined.map(item => item.username).join(', ') }) : t('app:settings.team.joinedNone');
         const closed = status === 'revoked' ? t('app:settings.team.revokedAt', { date: formatDateTime(link.revokedAt ?? 0, 'short') }) : status === 'expired' ? t('app:settings.team.expired') : t('app:settings.team.usedUp');
         return <li key={link.id} className="team-row" data-closed={status === 'open' ? undefined : ''}>

@@ -278,7 +278,10 @@ export class SyncCoordinator {
     if (!connected.state.enrolled) return { phase: 'attention', reason: 'notEnrolled' };
     const opened = await host.openSession(OWNER_MAIN, { kind: 'openSession', clientId });
     if (run.cancelled) return { phase: 'idle' };
-    if (!opened.ok) return failureOutcome(opened.code);
+    if (!opened.ok) {
+      if (opened.code === 'accountDisabled' || opened.code === 'authentication') this.#admin = false;
+      return failureOutcome(opened.code);
+    }
     this.#admin = opened.state.account?.role === 'admin';
     const result = await host.performSync(OWNER_MAIN, { kind: 'synchronize', clientId }, { automatic: true });
     if (run.cancelled) return { phase: 'idle' };
