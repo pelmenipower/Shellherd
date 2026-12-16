@@ -3,14 +3,15 @@ import { randomUUID } from 'node:crypto';
 import { AppError } from '../../shared/errors';
 import { needsPrivateNetwork } from '../../shared/sync-server-url.mjs';
 import type { SyncLabErrorCode, SyncLabReply } from '../../shared/sync-lab';
-import type { SyncAttentionReason, SyncPhase, SyncStatus, SyncVaultStatus } from '../../shared/sync-status';
+import { DEFAULT_SYNC_INTERVAL } from '../../shared/sync-status';
+import type { SyncAttentionReason, SyncIntervalMinutes, SyncPhase, SyncStatus, SyncVaultStatus } from '../../shared/sync-status';
 import { MAX_SYNC_LINKS } from '../app-settings';
 import type { AppSettings, SyncVaultLink } from '../app-settings';
 import { recentKey } from '../vault/recent-vaults';
 
 /** Owner id of coordinator runs; never a webContents id. */
 export const OWNER_MAIN = -1;
-export const SAVE_DEBOUNCE_MS = 20_000;
+export const SAVE_DEBOUNCE_MS = 5_000;
 
 /** The part of SyncLabHost the coordinator uses. Never trustCertificate, sign-in or key/invite actions. */
 export interface SyncCoordinatorHost {
@@ -21,7 +22,8 @@ export interface SyncCoordinatorHost {
   request(owner: number, raw: unknown): SyncLabReply;
   closeOwner(owner: number): void;
 }
-export interface SyncSettingsPort { read(): Pick<AppSettings, 'beta' | 'vaultSync'>; write(patch: Partial<Pick<AppSettings, 'beta' | 'vaultSync'>>): boolean }
+type SyncSettingKeys = 'beta' | 'vaultSync' | 'sync';
+export interface SyncSettingsPort { read(): Pick<AppSettings, SyncSettingKeys>; write(patch: Partial<Pick<AppSettings, SyncSettingKeys>>): boolean }
 export interface SyncCoordinatorOptions {
   host: SyncCoordinatorHost; settings: SyncSettingsPort; available: () => boolean;
   /** undefined while locked */
@@ -50,7 +52,6 @@ function syncOutcome(reply: Extract<SyncLabReply, { ok: true }>): Outcome {
   if (!sync) return { phase: 'idle' };
   if (sync.status === 'conflict') return { phase: 'conflict' };
   if (sync.status === 'bindings') return { phase: 'attention', reason: 'syncBindings' };
-  if (sync.incoming) return { phase: 'incoming' };
   // approvals and skipped are permanent states and no reason for red.
   if ((state.newDevices?.length ?? 0) > 0 || (state.revived?.length ?? 0) > 0 || state.rotationAdvised
     || (sync.quarantined ?? 0) > 0 || (sync.unknownAuthors ?? 0) > 0) return { phase: 'attention', reason: 'review' };
@@ -60,8 +61,9 @@ function syncOutcome(reply: Extract<SyncLabReply, { ok: true }>): Outcome {
 interface Run { clientId: string; cancelled: boolean; promise: Promise<void> }
 
 /**
- * Automatic server sync for the open vault (R-SB-11): uploads and checks, but never applies incoming changes,
- * never commits the local vault and never calls onSynced. Applying is a click in the sync dialog.
+ * Automatic server sync for the open vault: uploads ~5 s after saving and pulls on a device-local interval.
+ * Incoming changes are applied by the sync core without closing sessions (onCommitted); the coordinator never
+ * imports, keeps local, rotates or pins (B2) and never trusts a certificate.
  */
 export class SyncCoordinator {
   readonly #o: SyncCoordinatorOptions;
@@ -73,6 +75,7 @@ export class SyncCoordinator {
   #reason: SyncAttentionReason | undefined;
   #syncedAt: number | undefined;
   #timer: unknown;
+  #poll: unknown;
   #run: Run | undefined;
   #again = false;
   #changedStreak = 0;
@@ -85,6 +88,8 @@ export class SyncCoordinator {
     this.#uuid = options.uuid ?? randomUUID;
   }
 
+  #interval(): SyncIntervalMinutes { return this.#o.settings.read().sync?.intervalMinutes ?? DEFAULT_SYNC_INTERVAL; }
+
   #beta(): boolean { return this.#o.settings.read().beta?.serverSync === true; }
 
   /** Link of the open vault: same path (recentKey) and same vault id (K6). */
@@ -96,7 +101,7 @@ export class SyncCoordinator {
   }
 
   status(): SyncStatus {
-    const base = { beta: this.#beta(), available: this.#o.available() };
+    const base = { beta: this.#beta(), available: this.#o.available(), intervalMinutes: this.#interval() };
     if (!base.beta || !this.#o.vault()) return base;
     const link = this.#link();
     const vault: SyncVaultStatus = link
@@ -123,9 +128,31 @@ export class SyncCoordinator {
     this.#timer = this.#setTimer(() => { this.#timer = undefined; fn(); }, SAVE_DEBOUNCE_MS);
   }
 
+  #clearPoll(): void {
+    if (this.#poll !== undefined) this.#clearTimer(this.#poll);
+    this.#poll = undefined;
+  }
+
+  /**
+   * (Re)plans the pull. Not with interval 0, beta off, no link or while a certificate problem stands (R-V-8, R-SB-13).
+   * The callback plans the next pull first, so a skipped run (dialog open) never kills the poll (K2).
+   */
+  #schedulePoll(): void {
+    this.#clearPoll();
+    const minutes = this.#interval();
+    if (minutes === 0 || !this.#eligible()) return;
+    if (this.#phase === 'attention' && (this.#reason === 'certificate' || this.#reason === 'certificateChanged')) return;
+    this.#poll = this.#setTimer(() => {
+      this.#poll = undefined;
+      this.#schedulePoll();
+      if (!this.#run) this.#start();
+    }, minutes * 60_000);
+  }
+
   /** Aborts a running run and drops queued work; the result of the aborted run is discarded. */
   #cancel(): void {
     this.#clearTimerHandle();
+    this.#clearPoll();
     this.#again = false;
     this.#changedStreak = 0;
     if (this.#run && !this.#run.cancelled) {
@@ -141,8 +168,8 @@ export class SyncCoordinator {
   }
 
   /** Unlock: immediate run. */
-  unlocked(): void { this.#changedStreak = 0; this.#start(); }
-  /** After a user save: one run, 20 s after the last save. Not while a certificate problem stands (each rejected run costs a partition, R-SB-13). */
+  unlocked(): void { this.#changedStreak = 0; this.#schedulePoll(); this.#start(); }
+  /** After a user save: one run, 5 s after the last save. Not while a certificate problem stands (each rejected run costs a partition, R-SB-13). */
   saved(): void {
     if (this.#phase === 'attention' && (this.#reason === 'certificate' || this.#reason === 'certificateChanged')) return;
     this.#changedStreak = 0; this.#schedule(() => this.#start());
@@ -155,7 +182,7 @@ export class SyncCoordinator {
     if (!this.#o.settings.write({ beta: { serverSync: on } })) throw new AppError('core.settingsWriteFailed');
     if (!on) { this.#cancel(); this.#reset(); }
     const status = this.#emit();
-    if (on) this.#start();
+    if (on) { this.#schedulePoll(); this.#start(); }
     return status;
   }
 
@@ -171,6 +198,8 @@ export class SyncCoordinator {
     this.#reason = undefined;
     this.#syncedAt = this.#now();
     this.#emit();
+    // A repaired certificate problem had stopped the poll (R-V-8).
+    this.#schedulePoll();
   }
 
   unlink(): SyncStatus {
@@ -184,7 +213,14 @@ export class SyncCoordinator {
     return this.#emit();
   }
 
-  /** The dialog takes over: abort a running automatic run and wait until it has finished. */
+  /** Device-local pull interval (R-V-9); replans the poll. */
+  setPollInterval(minutes: SyncIntervalMinutes): SyncStatus {
+    if (!this.#o.settings.write({ sync: { intervalMinutes: minutes } })) throw new AppError('core.settingsWriteFailed');
+    this.#schedulePoll();
+    return this.#emit();
+  }
+
+  /** The dialog takes over (the poll stays planned, K2): abort a running automatic run and wait until it has finished. */
   async preempt(): Promise<void> {
     const run = this.#run;
     this.#clearTimerHandle();
@@ -249,11 +285,13 @@ export class SyncCoordinator {
       // syncChanged: the vault moved under the run. Retry once, a second one in a row waits for the next trigger.
       this.#changedStreak += 1;
       this.#setPhase('idle');
+      this.#schedulePoll();
       if (this.#changedStreak === 1) this.#schedule(() => this.#start());
       return;
     }
     this.#changedStreak = 0;
     if (outcome.syncedAt) this.#syncedAt = this.#now();
     this.#setPhase(outcome.phase, outcome.reason);
+    this.#schedulePoll();
   }
 }

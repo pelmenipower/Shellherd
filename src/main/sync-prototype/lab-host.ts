@@ -422,8 +422,8 @@ export class SyncLabHost {
         return { ok: true, state: this.#state(current), inviteCode: issued.code };
       }
       let recoveryCode: string | undefined;
-      // An automatic run never yields a code or a vault to apply; if the core did anyway, nobody would see it (B2).
-      if (automatic && result && 'status' in result && (result.recoveryCode !== undefined || result.snapshot !== undefined)) return { ok: false, code: 'syncInteractive' };
+      // An automatic run never yields a code nobody would see (B2); a vault to apply is fine, the core reports it via onCommitted.
+      if (automatic && result && 'status' in result && result.recoveryCode !== undefined) return { ok: false, code: 'syncInteractive' };
       if (data.kind === 'importVault' && result && 'snapshot' in result && result.snapshot) this.#wipe(current);
       if (result && 'removedForeign' in result) {
         // Default mode keeps unreadable versions: only an opt-in removal clears them; otherwise the rest stays foreign (m5).

@@ -32,6 +32,7 @@ const newPassword = 'ONLY_NEW_LOCAL_PASSWORD';
 const context = { serverId: 'b'.repeat(64), namespace: 'test' };
 const passwordOf = (n: VaultNode) => n.type === 'connection' && (n.protocol === 'ssh' || n.protocol === 'sftp') && n.authentication.method === 'password' ? n.authentication.password : undefined;
 const signal = () => new AbortController().signal;
+const save = (m: VaultSessionManager, vault: Vault) => m.save(vault, m.revision());
 function store(withRemove = false) {
   const data = new Map<string, string>(); const remote: VaultRemote = {
     ...(withRemove ? { async remove(id: string) { return data.delete(id); } } : {}),
@@ -84,7 +85,7 @@ it('publishes a real vault, imports it on another device, merges offline edits a
   const ac = av.nodes[0].children[0]; const bc = bv.nodes[0].children[1];
   if (ac.type !== 'connection' || bc.type !== 'connection' || ac.protocol !== 'ssh' || bc.protocol !== 'ssh') throw Error('Fixture');
   ac.authentication = { method: 'password', password: 'OFFLINE_A' }; bc.authentication = { method: 'password', password: 'OFFLINE_B' };
-  await a.save(av); await b.save(bv);
+  await save(a, av); await save(b, bv);
   await synchronizeVault(a, remote, context, signal()); a.lock();
   expect(await synchronizeVault(b, remote, context, signal())).toMatchObject({ status: 'synced' });
   b.lock(); await a.unlock(join(directory, 'a.term'), password);
@@ -99,7 +100,7 @@ it('recovers a vault rename whose durability confirmation failed without rolling
   const f = await fixture(); const { a, b, remote } = f;
   await publish(f);
   await importB(f);
-  await b.save({ ...b.getSnapshot().vault, name: 'Committed before failure' });
+  await save(b, { ...b.getSnapshot().vault, name: 'Committed before failure' });
   await synchronizeVault(b, remote, context, signal());
   const actual = await vi.importActual<typeof import('../vault/storage')>('../vault/storage');
   vi.mocked(writeEncryptedVaultFile).mockImplementationOnce(async (...args) => {
@@ -133,7 +134,7 @@ it('preserves credential conflicts and resolves only after an explicit local sel
   if (av.nodes[0].type !== 'folder' || bv.nodes[0].type !== 'folder') throw Error('Fixture');
   const ac = av.nodes[0].children[0]; const bc = bv.nodes[0].children[0]; if (ac.type !== 'connection' || bc.type !== 'connection' || ac.protocol !== 'ssh' || bc.protocol !== 'ssh') throw Error('Fixture');
   ac.authentication = { method: 'password', password: 'LOCAL_CHOICE' }; bc.authentication = { method: 'password', password: 'REMOTE_CHOICE' };
-  bv.name = 'Independent remote name'; await a.save(av); await b.save(bv);
+  bv.name = 'Independent remote name'; await save(a, av); await save(b, bv);
   await synchronizeVault(b, remote, context, signal());
   const before = await readFile(join(directory, 'a.term'), 'utf8');
   const conflict = await synchronizeVault(a, remote, context, signal());
@@ -141,7 +142,7 @@ it('preserves credential conflicts and resolves only after an explicit local sel
   expect(await readFile(join(directory, 'a.term'), 'utf8')).toBe(before);
   // A local edit between preview and approval invalidates the old choice.
   const edited = a.getSnapshot().vault;
-  await a.save({ ...edited, settings: { ...edited.settings, autoLockMinutes: 17 } });
+  await save(a, { ...edited, settings: { ...edited.settings, autoLockMinutes: 17 } });
   const refreshed = await synchronizeVault(a, remote, context, signal(), { keepLocalRevision: conflict.conflictRevision });
   expect(refreshed).toMatchObject({ status: 'conflict', canKeepLocal: true });
   expect(refreshed.conflictRevision).not.toBe(conflict.conflictRevision);
@@ -169,7 +170,7 @@ it('cancels on lock and detects a concurrent local save during a network operati
   let release!: () => void; let entered!: () => void; const started = new Promise<void>(resolve => { entered = resolve; });
   const waiting = { ...remote, list: async () => { entered(); await new Promise<void>(resolve => { release = resolve; }); return []; } };
   const task = synchronizeVault(a, waiting, context, signal()); await started;
-  await a.save({ ...a.getSnapshot().vault, name: 'Kept local' }); release();
+  await save(a, { ...a.getSnapshot().vault, name: 'Kept local' }); release();
   await expect(task).rejects.toMatchObject({ code: 'changed' }); expect(a.getSnapshot().vault.name).toBe('Kept local');
   const controller = new AbortController(); controller.abort();
   await expect(synchronizeVault(a, remote, context, controller.signal)).rejects.toMatchObject({ code: 'locked' });
@@ -180,7 +181,7 @@ it('does not replace the local file when cancelled during the pre-commit backup'
   const f = await fixture(); const { directory, a, b, remote } = f;
   await publish(f);
   await importB(f);
-  await b.save({ ...b.getSnapshot().vault, name: 'Remote update' });
+  await save(b, { ...b.getSnapshot().vault, name: 'Remote update' });
   await synchronizeVault(b, remote, context, signal());
   const before = await readFile(join(directory, 'a.term'), 'utf8');
   const controller = new AbortController();
@@ -200,7 +201,7 @@ it('returns a refreshed snapshot when recovering a committed vault after the fin
   const f = await fixture(); const { a, b, remote } = f;
   await publish(f);
   await importB(f);
-  await b.save({ ...b.getSnapshot().vault, name: 'Recovered remote update' });
+  await save(b, { ...b.getSnapshot().vault, name: 'Recovered remote update' });
   await synchronizeVault(b, remote, context, signal());
   const actual = await vi.importActual<typeof import('./vault-sync-state')>('./vault-sync-state');
   vi.mocked(lockSyncState).mockImplementationOnce(async (...args) => {
@@ -226,7 +227,7 @@ it('skips foreign objects in the account, keeps syncing afterwards and counts th
 it('rejects a new object whose hash does not match its id and a missing acknowledged object', async () => {
   const f = await fixture(); const { a, remote, data } = f; await publish(f);
   await importB(f);
-  await f.b.save({ ...f.b.getSnapshot().vault, name: 'Newer' }); await synchronizeVault(f.b, remote, context, signal());
+  await save(f.b, { ...f.b.getSnapshot().vault, name: 'Newer' }); await synchronizeVault(f.b, remote, context, signal());
   const [oldId] = versions(data)[0]; const newId = versions(data).map(([id]) => id).find(id => id !== oldId)!;
   data.set(newId, data.get(oldId)!);
   await expect(synchronizeVault(a, remote, context, signal())).rejects.toMatchObject({ code: 'history' });
@@ -243,9 +244,9 @@ it('imports when a foreign object comes first and refuses an account without a m
 it('accepts 99 versions next to the keybox (100 objects) and rejects an account beyond the 100-object listing cap', async () => {
   const f = await fixture(); const { a, remote } = f;
   await publish(f);
-  for (let n = 1; n < 99; n++) { await a.save({ ...a.getSnapshot().vault, name: `Version ${n}` }); expect(await synchronizeVault(a, remote, context, signal())).toMatchObject({ status: 'synced', versions: n + 1 }); }
+  for (let n = 1; n < 99; n++) { await save(a, { ...a.getSnapshot().vault, name: `Version ${n}` }); expect(await synchronizeVault(a, remote, context, signal())).toMatchObject({ status: 'synced', versions: n + 1 }); }
   expect(await importB(f)).toMatchObject({ status: 'synced', versions: 99 });
-  await a.save({ ...a.getSnapshot().vault, name: 'Version 99' });
+  await save(a, { ...a.getSnapshot().vault, name: 'Version 99' });
   await synchronizeVault(a, remote, context, signal()); // The server would answer 507 here; the fake accepts the 101st object.
   await expect(synchronizeVault(a, remote, context, signal())).rejects.toMatchObject({ code: 'limit' });
 }, 120000);
@@ -253,7 +254,7 @@ it('accepts 99 versions next to the keybox (100 objects) and rejects an account 
 it('imports although eight foreign legacy objects with distinct KDF salts precede the vault versions', async () => {
   const f = await fixture(); const { a, remote, data } = f;
   await publish(f);
-  await a.save({ ...a.getSnapshot().vault, name: 'Second version' }); await synchronizeVault(a, remote, context, signal());
+  await save(a, { ...a.getSnapshot().vault, name: 'Second version' }); await synchronizeVault(a, remote, context, signal());
   const own = [...data.entries()]; expect(own).toHaveLength(3); data.clear();
   for (let n = 0; n < 8; n++) { const wire = JSON.stringify(await encryptVault(structuredClone(exampleVault), `FOREIGN_PASSWORD_${n}`)); await remote.put(wire); }
   for (const [id, wire] of own) data.set(id, wire);
@@ -436,7 +437,7 @@ it('B2: after a crash between the checkpoint and the uploads the old epoch survi
 }, 30000);
 it('rotation preconditions: local changes, a second head, a pending keybox and a missing remove method block it', async () => {
   const f = await fixture(password, true); await publish(f);
-  await f.a.save({ ...f.a.getSnapshot().vault, name: 'Edited, not synced' });
+  await save(f.a, { ...f.a.getSnapshot().vault, name: 'Edited, not synced' });
   await expect(rotateSyncKey(f.a, f.remote, context, signal())).rejects.toMatchObject({ code: 'rotateBlocked' });
   expect(keyboxes(f.data)).toHaveLength(1);
   await synchronizeVault(f.a, f.remote, context, signal());
@@ -445,7 +446,7 @@ it('rotation preconditions: local changes, a second head, a pending keybox and a
 }, 30000);
 it('rotation refuses with rotateBlocked when a readable version of the old epoch is unknown (B1 precondition)', async () => {
   const f = await fixture(password, true); await publish(f); await importB(f);
-  await f.b.save({ ...f.b.getSnapshot().vault, name: 'From B' }); await synchronizeVault(f.b, f.remote, context, signal());
+  await save(f.b, { ...f.b.getSnapshot().vault, name: 'From B' }); await synchronizeVault(f.b, f.remote, context, signal());
   const before = new Set(f.data.keys()); let writes = 0;
   const counting: VaultRemote = { ...f.remote, async put(wire) { writes++; return f.remote.put(wire); } };
   await expect(rotateSyncKey(f.a, counting, context, signal())).rejects.toMatchObject({ code: 'rotateBlocked' });
@@ -453,7 +454,7 @@ it('rotation refuses with rotateBlocked when a readable version of the old epoch
 }, 30000);
 it('rotation rolls back with rotateBlocked when B uploads a version between the uploads and the second listing (B1)', async () => {
   const f = await fixture(password, true); await publish(f); await importB(f);
-  await f.b.save({ ...f.b.getSnapshot().vault, name: 'From B' });
+  await save(f.b, { ...f.b.getSnapshot().vault, name: 'From B' });
   const racing: VaultRemote = { ...f.remote, async put(wire) {
     const id = await f.remote.put(wire);
     if (kindOf(wire) === 'version' && parseSyncEnvelope(wire)!.epoch === 2) await synchronizeVault(f.b, epochView(f, 1), context, signal());
@@ -467,7 +468,7 @@ it('rotation rolls back with rotateBlocked when B uploads a version between the 
 }, 30000);
 it('a rolled back rotation whose delete fails leaves a rollback list that the next sync works off, no dead end (m4)', async () => {
   const f = await fixture(password, true); await publish(f); await importB(f);
-  await f.b.save({ ...f.b.getSnapshot().vault, name: 'From B' }); let broken = true;
+  await save(f.b, { ...f.b.getSnapshot().vault, name: 'From B' }); let broken = true;
   const racing: VaultRemote = { ...f.remote, async put(wire) {
     const id = await f.remote.put(wire);
     if (kindOf(wire) === 'version' && parseSyncEnvelope(wire)!.epoch === 2) await synchronizeVault(f.b, epochView(f, 1), context, signal());
@@ -494,7 +495,7 @@ it('rotation rolls back with rotateRaced when another device rotates meanwhile',
 }, 30000);
 it('B1: B adopts the new epoch without losing a version uploaded after A\'s listing, and A learns it afterwards', async () => {
   const f = await fixture(password, true); await publish(f); await importB(f);
-  await f.b.save({ ...f.b.getSnapshot().vault, name: 'Name from B' });
+  await save(f.b, { ...f.b.getSnapshot().vault, name: 'Name from B' });
   // B uploads V_B (epoch 1) after A's second listing, just before A's cleanup starts; the cleanup removes only what A listed.
   let injected = false;
   const racing: VaultRemote = { ...f.remote, async remove(id) {
@@ -513,7 +514,7 @@ it('without a code a newer epoch ends in rotated and writes nothing; with a wron
   const f = await fixture(password, true); await publish(f); await importB(f);
   const { recoveryCode } = await rotateSyncKey(f.a, f.remote, context, signal());
   const bv = f.b.getSnapshot().vault; if (bv.nodes[0].type !== 'folder' || bv.nodes[0].children[1].type !== 'connection' || bv.nodes[0].children[1].protocol !== 'ssh') throw Error('Fixture');
-  bv.nodes[0].children[1].authentication = { method: 'password', password: 'OFFLINE_B' }; await f.b.save(bv);
+  bv.nodes[0].children[1].authentication = { method: 'password', password: 'OFFLINE_B' }; await save(f.b, bv);
   const before = new Map(f.data); const stateBefore = await checkpointOf(f.b);
   await expect(synchronizeVault(f.b, f.remote, context, signal())).rejects.toMatchObject({ code: 'rotated' });
   await expect(synchronizeVault(f.b, f.remote, context, signal(), { recoveryCode: f.code })).rejects.toMatchObject({ code: 'recoveryCode' });
@@ -526,8 +527,8 @@ it('without a code a newer epoch ends in rotated and writes nothing; with a wron
 }, 60000);
 it('adoption reports conflict and writes nothing when B changed the same property as the rotating head', async () => {
   const f = await fixture(password, true); await publish(f); await importB(f);
-  await f.a.save({ ...f.a.getSnapshot().vault, name: 'Name from A' }); await synchronizeVault(f.a, f.remote, context, signal());
-  await f.b.save({ ...f.b.getSnapshot().vault, name: 'Name from B' });
+  await save(f.a, { ...f.a.getSnapshot().vault, name: 'Name from A' }); await synchronizeVault(f.a, f.remote, context, signal());
+  await save(f.b, { ...f.b.getSnapshot().vault, name: 'Name from B' });
   const { recoveryCode } = await rotateSyncKey(f.a, f.remote, context, signal());
   const before = new Map(f.data); const state = await checkpointOf(f.b);
   await expect(synchronizeVault(f.b, f.remote, context, signal(), { recoveryCode })).rejects.toMatchObject({ code: 'conflict' });
@@ -657,14 +658,14 @@ function forge(f: Fixture, by: { id: string; privateKey: KeyObject }, parts: { p
 }
 it('stamps new versions with the signed author and time only with a device context', async () => {
   const roster: Roster = { keys: new Map(), revoked: new Map() }; const A = makeDevice('a', roster);
-  const f = await fixture(); await publish(f, withDevice(A.dev)); await f.a.save({ ...f.a.getSnapshot().vault, name: 'Stamped' }); await synchronizeVault(f.a, f.remote, withDevice(A.dev), signal());
+  const f = await fixture(); await publish(f, withDevice(A.dev)); await save(f.a, { ...f.a.getSnapshot().vault, name: 'Stamped' }); await synchronizeVault(f.a, f.remote, withDevice(A.dev), signal());
   const stamped = await Promise.all(versions(f.data).map(([, wire]) => readVersion(f, wire)));
   expect(stamped).toHaveLength(2); for (const v of stamped) { expect(v.author!.device).toBe(A.id); expect(Math.abs(v.author!.at - Date.now())).toBeLessThan(60000); expect(Buffer.from(v.author!.signature, 'base64')).toHaveLength(64); }
   const plain = await fixture(); await publish(plain); for (const [, wire] of versions(plain.data)) expect(await readVersion(plain, wire)).not.toHaveProperty('author');
 }, 30000);
 it('imports a vault whose every version was written by a device that was revoked afterwards (lost device)', async () => {
   const roster: Roster = { keys: new Map(), revoked: new Map() }; const A = makeDevice('a', roster); const B = makeDevice('b', roster);
-  const f = await fixture(); await publish(f, withDevice(A.dev)); await f.a.save({ ...f.a.getSnapshot().vault, name: 'V last' }); await synchronizeVault(f.a, f.remote, withDevice(A.dev), signal());
+  const f = await fixture(); await publish(f, withDevice(A.dev)); await save(f.a, { ...f.a.getSnapshot().vault, name: 'V last' }); await synchronizeVault(f.a, f.remote, withDevice(A.dev), signal());
   roster.revoked.set(A.id, Date.now() + 60000);
   const result = await importB(f, 'b.term', newPassword, withDevice(B.dev));
   expect(result).toMatchObject({ status: 'synced', snapshot: { vault: { name: 'V last' } } }); expect(result!.quarantined).toBeUndefined(); expect(result!.unknownAuthors).toBeUndefined();
@@ -673,7 +674,7 @@ it('holds back a version a revoked device wrote after its revocation, reports it
   const roster: Roster = { keys: new Map(), revoked: new Map() }; const A = makeDevice('a', roster); const B = makeDevice('b', roster);
   const f = await fixture(); await publish(f, withDevice(A.dev)); await importB(f, 'b.term', newPassword, withDevice(B.dev));
   roster.revoked.set(A.id, Date.now() - 5000);
-  await f.a.save({ ...f.a.getSnapshot().vault, name: 'After revocation' }); await synchronizeVault(f.a, f.remote, withDevice(A.dev), signal());
+  await save(f.a, { ...f.a.getSnapshot().vault, name: 'After revocation' }); await synchronizeVault(f.a, f.remote, withDevice(A.dev), signal());
   const held = count(f.data); const before = f.b.getSnapshot().vault.name;
   for (let run = 0; run < 2; run++) {
     const result = await synchronizeVault(f.b, f.remote, withDevice(B.dev), signal());
@@ -685,11 +686,11 @@ it('accepts a version of a revoked device that is an ancestor of a version of an
   const roster: Roster = { keys: new Map(), revoked: new Map() }; const A = makeDevice('a', roster); const B = makeDevice('b', roster); const C = makeDevice('c', roster);
   const f = await fixture(); await publish(f, withDevice(A.dev)); await importB(f, 'b.term', newPassword, withDevice(B.dev));
   roster.revoked.set(A.id, Date.now() - 5000);
-  await f.a.save({ ...f.a.getSnapshot().vault, name: 'By revoked' }); await synchronizeVault(f.a, f.remote, withDevice(A.dev), signal());
+  await save(f.a, { ...f.a.getSnapshot().vault, name: 'By revoked' }); await synchronizeVault(f.a, f.remote, withDevice(A.dev), signal());
   // B has not heard about A's key yet: the version is accepted (unknown author) and becomes the parent of B's own edit.
   const blind = withDevice({ ...B.dev, keyOf: () => undefined });
   expect(await synchronizeVault(f.b, f.remote, blind, signal())).toMatchObject({ status: 'synced', unknownAuthors: 1 });
-  await f.b.save({ ...f.b.getSnapshot().vault, name: 'By active' }); await synchronizeVault(f.b, f.remote, blind, signal());
+  await save(f.b, { ...f.b.getSnapshot().vault, name: 'By active' }); await synchronizeVault(f.b, f.remote, blind, signal());
   const c = new VaultSessionManager(); cleanup.push(() => c.lock());
   const result = await importB(f, 'c.term', newPassword, withDevice(C.dev), c);
   expect(result).toMatchObject({ status: 'synced', snapshot: { vault: { name: 'By active' } } }); expect(result!.quarantined).toBeUndefined();
@@ -697,17 +698,17 @@ it('accepts a version of a revoked device that is an ancestor of a version of an
 it('holds back a new version with an invalid signature but never reclassifies acknowledged ones', async () => {
   const roster: Roster = { keys: new Map(), revoked: new Map() }; const A = makeDevice('a', roster); const B = makeDevice('b', roster);
   const f = await fixture(); await publish(f, withDevice(A.dev)); await importB(f, 'b.term', newPassword, withDevice(B.dev));
-  await f.a.save({ ...f.a.getSnapshot().vault, name: 'V1' }); await synchronizeVault(f.a, f.remote, withDevice(A.dev), signal());
+  await save(f.a, { ...f.a.getSnapshot().vault, name: 'V1' }); await synchronizeVault(f.a, f.remote, withDevice(A.dev), signal());
   expect(await synchronizeVault(f.b, f.remote, withDevice(B.dev), signal())).toMatchObject({ status: 'synced' });
   const swapped = withDevice({ ...B.dev, keyOf: () => roster.keys.get(B.id) }); // A's key is now B's key: every stamp of A fails
   const acked = await synchronizeVault(f.b, f.remote, swapped, signal()); expect(acked).toMatchObject({ status: 'synced' }); expect(acked.quarantined).toBeUndefined();
-  await f.a.save({ ...f.a.getSnapshot().vault, name: 'V2' }); await synchronizeVault(f.a, f.remote, withDevice(A.dev), signal());
+  await save(f.a, { ...f.a.getSnapshot().vault, name: 'V2' }); await synchronizeVault(f.a, f.remote, withDevice(A.dev), signal());
   expect(await synchronizeVault(f.b, f.remote, swapped, signal())).toMatchObject({ status: 'synced', quarantined: 1 });
   expect(f.b.getSnapshot().vault.name).toBe('V1');
 }, 30000);
 it('does not excuse a missing acknowledged version by a held compaction version (C9) and deletes nothing', async () => {
   const roster: Roster = { keys: new Map(), revoked: new Map() }; const A = makeDevice('a', roster); const X = makeDevice('c', roster);
-  const f = await fixture(password, true); await publish(f, withDevice(A.dev)); await f.a.save({ ...f.a.getSnapshot().vault, name: 'V1' }); await synchronizeVault(f.a, f.remote, withDevice(A.dev), signal());
+  const f = await fixture(password, true); await publish(f, withDevice(A.dev)); await save(f.a, { ...f.a.getSnapshot().vault, name: 'V1' }); await synchronizeVault(f.a, f.remote, withDevice(A.dev), signal());
   const entries = await Promise.all(versions(f.data).map(async ([id, wire]) => ({ id, ...await readVersion(f, wire) }))); const root = entries.find(e => e.parents.length === 0)!; const head = entries.find(e => e.parents.length === 1)!;
   roster.revoked.set(X.id, Date.now() - 1000);
   const c = forge(f, X, { parents: [head.id], portable: head.portable, compacts: [root.id], at: Date.now() }); const cId = hashWire(c); f.data.set(cId, c); f.data.delete(root.id);
@@ -720,7 +721,7 @@ it('does not excuse a missing acknowledged version by a held compaction version 
 const sync = (m: VaultSessionManager, r: VaultRemote, s: AbortSignal = signal()) => synchronizeVault(m, r, context, s);
 /** `count` changing syncs; returns the last result. */
 async function churn(m: VaultSessionManager, r: VaultRemote, count: number, label = 'V') {
-  let result; for (let n = 0; n < count; n++) { await m.save({ ...m.getSnapshot().vault, name: `${label} ${n}` }); result = await sync(m, r); } return result!;
+  let result; for (let n = 0; n < count; n++) { await save(m, { ...m.getSnapshot().vault, name: `${label} ${n}` }); result = await sync(m, r); } return result!;
 }
 /** A publishes, B imports, then A runs `count` changing syncs. */
 async function staleDevice(n: number) {
@@ -733,7 +734,7 @@ it('compacts after 33 versions to exactly one compaction version and keeps synci
   const f = await fixture(password, true); const { a, remote, data } = f; await publish(f);
   const result = await churn(a, remote, 31); expect(result).toMatchObject({ status: 'synced', versions: 32 }); expect(result.compacted).toBeUndefined();
   const before = new Set(data.keys());
-  await a.save({ ...a.getSnapshot().vault, name: 'Trigger' }); const compacted = await sync(a, remote);
+  await save(a, { ...a.getSnapshot().vault, name: 'Trigger' }); const compacted = await sync(a, remote);
   expect(compacted).toMatchObject({ status: 'synced', versions: 17 }); expect(compacted.compacted).toBeGreaterThan(0);
   expect(count(data)).toBe(17); expect(keyboxes(data)).toHaveLength(1);
   const added = [...data.keys()].filter(id => !before.has(id)); expect(added.length).toBe(2); // trigger version + compaction version
@@ -754,14 +755,14 @@ it('returning device whose acked id was compacted by C1 and C1 by C2 syncs witho
 }, 120000);
 it('returning device with a local change merges over the compacted base', async () => {
   const { b, remote } = await staleDevice(50);
-  const vault = b.getSnapshot().vault; await b.save({ ...vault, settings: { ...vault.settings, autoLockMinutes: 23 } });
+  const vault = b.getSnapshot().vault; await save(b, { ...vault, settings: { ...vault.settings, autoLockMinutes: 23 } });
   const result = await sync(b, remote); expect(result).toMatchObject({ status: 'synced' });
   expect(b.getSnapshot().vault.settings.autoLockMinutes).toBe(23); expect(b.getSnapshot().vault.name).toBe('A 49');
   expect(await sync(b, remote)).toMatchObject({ status: 'synced' });
 }, 120000);
 it('reports a genuine conflict over a compacted base and deletes nothing', async () => {
   const { b, remote, data } = await staleDevice(50);
-  await b.save({ ...b.getSnapshot().vault, name: 'B renamed' }); const ids = new Set(data.keys());
+  await save(b, { ...b.getSnapshot().vault, name: 'B renamed' }); const ids = new Set(data.keys());
   const result = await sync(b, remote); expect(result.status).toBe('conflict');
   for (const id of ids) expect(data.has(id)).toBe(true); expect(result.compacted).toBeUndefined();
 }, 120000);
@@ -792,14 +793,14 @@ it('discards a compacted object the server re-delivers, repairs it and never rep
 it('survives a failing remove after the first deletion and repairs on the next run', async () => {
   const f = await fixture(password, true); const { a, data } = f; await publish(f); await churn(a, f.remote, 31);
   let calls = 0; const flaky: VaultRemote = { ...f.remote, async remove(id) { if (++calls > 1) throw Error('network'); return data.delete(id); } };
-  await a.save({ ...a.getSnapshot().vault, name: 'Trigger' });
+  await save(a, { ...a.getSnapshot().vault, name: 'Trigger' });
   const result = await sync(a, flaky); expect(result).toMatchObject({ status: 'synced', compacted: 1 }); expect(count(data)).toBeGreaterThan(17);
   const repaired = await sync(a, f.remote); expect(repaired).toMatchObject({ status: 'synced' }); expect(repaired.compacted).toBeGreaterThan(0); expect(count(data)).toBe(17);
 }, 60000);
 it('repairs after an abort between the upload of the compaction version and the first remove', async () => {
   const f = await fixture(password, true); const { a, data } = f; await publish(f); await churn(a, f.remote, 31);
   const controller = new AbortController(); const aborting: VaultRemote = { ...f.remote, async put(wire) { const id = await f.remote.put(wire); if ((await readVersion(f, wire)).compacts) controller.abort(); return id; } };
-  await a.save({ ...a.getSnapshot().vault, name: 'Trigger' });
+  await save(a, { ...a.getSnapshot().vault, name: 'Trigger' });
   await expect(sync(a, aborting, controller.signal)).rejects.toMatchObject({ code: 'locked' }); expect(count(data)).toBe(34);
   expect(await sync(a, f.remote)).toMatchObject({ status: 'synced' }); expect(count(data)).toBe(17);
 }, 60000);
@@ -816,7 +817,7 @@ it('keeps the age order of a full compacts list: the oldest ids drop out and a d
   expect(await importB(f)).toMatchObject({ status: 'synced' });
   f.b.lock(); await churn(a, f.remote, 31, 'A');
   const fake = await forgeFullCompacts(f); const before = new Set(data.keys());
-  await a.save({ ...a.getSnapshot().vault, name: 'Trigger' }); const first = await sync(a, f.remote); expect(first).toMatchObject({ status: 'synced' }); expect(first.compacted).toBeGreaterThan(0);
+  await save(a, { ...a.getSnapshot().vault, name: 'Trigger' }); const first = await sync(a, f.remote); expect(first).toMatchObject({ status: 'synced' }); expect(first.compacted).toBeGreaterThan(0);
   const created = versions(data).filter(([id]) => !before.has(id)); let list: string[] = [];
   for (const [, wire] of created) { const v = await readVersion(f, wire); if (v.compacts) list = v.compacts; }
   const n = first.compacted!; expect(list).toHaveLength(SYNC_COMPACTS_MAX);
@@ -829,7 +830,7 @@ it('keeps the age order of a full compacts list: the oldest ids drop out and a d
 it('survives a failing upload of the compaction version, keeps C in the checkpoint and compacts on the next run (E5)', async () => {
   const f = await fixture(password, true); const { a, data } = f; await publish(f); await churn(a, f.remote, 31);
   const failing: VaultRemote = { ...f.remote, async put(wire) { if (kindOf(wire) === 'version' && (await readVersion(f, wire)).compacts) throw Error('network'); return f.remote.put(wire); } };
-  await a.save({ ...a.getSnapshot().vault, name: 'Trigger' });
+  await save(a, { ...a.getSnapshot().vault, name: 'Trigger' });
   const result = await sync(a, failing); expect(result).toMatchObject({ status: 'synced' }); expect(result.compacted).toBeUndefined(); expect(count(data)).toBe(33);
   expect(await sync(a, f.remote)).toMatchObject({ status: 'synced' });
   expect(await sync(a, f.remote)).toMatchObject({ status: 'synced' }); expect(count(data)).toBeLessThanOrEqual(18);
@@ -838,7 +839,7 @@ it('does no compaction on a conflict although the graph is above the threshold',
   const f = await fixture(password, true); await publish(f);
   expect(await importB(f)).toMatchObject({ status: 'synced' });
   await churn(f.a, f.remote, 32, 'A'); expect(count(f.data)).toBeLessThanOrEqual(33);
-  await f.b.save({ ...f.b.getSnapshot().vault, name: 'B renamed' }); const ids = new Set(f.data.keys());
+  await save(f.b, { ...f.b.getSnapshot().vault, name: 'B renamed' }); const ids = new Set(f.data.keys());
   const result = await sync(f.b, f.remote); expect(result.status).toBe('conflict'); expect(result.compacted).toBeUndefined();
   for (const id of ids) expect(f.data.has(id)).toBe(true); expect(f.data.size).toBeLessThanOrEqual(ids.size + 1); // only B's local version is uploaded, nothing is removed
 }, 120000);
@@ -968,29 +969,88 @@ it('automatic with a code or a keep-local consent is interactive', async () => {
   await expect(synchronizeVault(f.a, f.remote, context, signal(), { automatic: true, inviteCode: 'x' })).rejects.toMatchObject({ code: 'interactive' });
   await expect(synchronizeVault(f.a, f.remote, context, signal(), { automatic: true, keepLocalRevision: 'x' })).rejects.toMatchObject({ code: 'interactive' });
 });
-it('automatic with an incoming change uploads local edits, leaves the file untouched and a manual run applies it', async () => {
+it('automatic with an incoming change commits exactly once and reports it via onCommitted (R-KS-3, B4)', async () => {
   const f = await fixture(password, true); await publish(f); await importB(f);
-  await f.b.save({ ...f.b.getSnapshot().vault, name: 'From B' }); await synchronizeVault(f.b, f.remote, context, signal());
-  const av = f.a.getSnapshot().vault; const first = av.nodes[0]; if (first.type !== 'folder') throw Error('Fixture');
-  await f.a.save({ ...av, nodes: [{ ...first, name: 'Local edit A' }, ...av.nodes.slice(1)] });
-  const file = await bytesOf(f); const stored = new Set(f.data.keys());
-  // Spy on the lease commit: the automatic run must never reach it (R-SB-11), the following manual run exactly once.
+  const bv = f.b.getSnapshot().vault; const bFolder = bv.nodes[0]; if (bFolder.type !== 'folder') throw Error('Fixture');
+  await save(f.b, { ...bv, nodes: [{ ...bFolder, children: bFolder.children.map(n => n.id === 'password-0' && n.type === 'connection' && n.protocol === 'ssh' ? { ...n, host: 'moved.internal' } : n) }, ...bv.nodes.slice(1)] });
+  await synchronizeVault(f.b, f.remote, context, signal());
+  const file = await bytesOf(f);
   const commit = vi.fn(); const capture = f.a.captureForSync.bind(f.a);
   f.a.captureForSync = (async () => { const lease = await capture(); const real = lease.commit.bind(lease); lease.commit = ((...args: Parameters<typeof real>) => { commit(); return real(...args); }) as typeof real; return lease; }) as typeof f.a.captureForSync;
-  const result = await synchronizeVault(f.a, f.remote, context, signal(), { automatic: true });
-  expect(commit).toHaveBeenCalledTimes(0);
-  expect(result).toMatchObject({ status: 'synced', incoming: true }); expect(result.snapshot).toBeUndefined(); expect(result.recoveryCode).toBeUndefined();
-  expect((await bytesOf(f)).equals(file)).toBe(true); expect(f.data.size).toBeGreaterThan(stored.size);
-  expect((await checkpointOf(f.a))?.pending).toBeUndefined();
-  const manual = await synchronizeVault(f.a, f.remote, context, signal());
+  const onCommitted = vi.fn();
+  const result = await synchronizeVault(f.a, f.remote, context, signal(), { automatic: true, onCommitted });
   expect(commit).toHaveBeenCalledTimes(1);
-  expect(manual.incoming).toBeUndefined(); expect(manual.snapshot).toBeDefined(); expect(f.a.getSnapshot().vault.name).toBe('From B');
+  expect(result).toMatchObject({ status: 'synced' }); expect(result.snapshot).toBeDefined(); expect(result.recoveryCode).toBeUndefined();
+  expect(result).not.toHaveProperty('incoming');
+  expect(onCommitted).toHaveBeenCalledTimes(1);
+  expect(onCommitted.mock.calls[0][0]).toBe(result.snapshot);
+  expect(onCommitted.mock.calls[0][1]).toEqual({ applied: { changed: ['password-0'], removed: [], held: ['password-0'] }, droppedToolbarItems: 0 });
   expect((await bytesOf(f)).equals(file)).toBe(false);
+  expect((await checkpointOf(f.a))?.pending).toBeUndefined();
+});
+it('an abort right after the commit still reports the commit, and the run ends as an error (B4)', async () => {
+  const f = await fixture(password, true); await publish(f); await importB(f);
+  await save(f.b, { ...f.b.getSnapshot().vault, name: 'From B' }); await synchronizeVault(f.b, f.remote, context, signal());
+  const controller = new AbortController(); const capture = f.a.captureForSync.bind(f.a);
+  f.a.captureForSync = (async () => { const lease = await capture(); const real = lease.commit.bind(lease); lease.commit = (async (...args: Parameters<typeof real>) => { const snapshot = await real(...args); controller.abort(); return snapshot; }) as typeof real; return lease; }) as typeof f.a.captureForSync;
+  const onCommitted = vi.fn();
+  await expect(synchronizeVault(f.a, f.remote, context, controller.signal, { automatic: true, onCommitted })).rejects.toMatchObject({ code: 'locked' });
+  expect(onCommitted).toHaveBeenCalledTimes(1);
+  expect(f.a.getSnapshot().vault.name).toBe('From B');
+});
+it('a throwing onCommitted listener does not change the run', async () => {
+  const f = await fixture(password, true); await publish(f); await importB(f);
+  await save(f.b, { ...f.b.getSnapshot().vault, name: 'From B' }); await synchronizeVault(f.b, f.remote, context, signal());
+  const result = await synchronizeVault(f.a, f.remote, context, signal(), { automatic: true, onCommitted: () => { throw Error('listener'); } });
+  expect(result).toMatchObject({ status: 'synced' }); expect(f.a.getSnapshot().vault.name).toBe('From B');
+});
+it('REGRESSION: A keeps toolbar, start commands, forwards, auto upload and windows when B renames and A syncs automatically', async () => {
+  const f = await fixture(password, true);
+  const vault = f.a.getSnapshot().vault; const folder = vault.nodes[0]; if (folder.type !== 'folder') throw Error('Fixture');
+  const item = { kind: 'command' as const, description: '', enabled: true, showText: true, confirm: false, icon: 'play' as const, color: '#112233', text: '', trigger: 'click' as const, intervalMs: 1000, timeoutMs: 5000, mappings: [], unknown: { icon: 'warning' as const, color: '#112233', text: '' } };
+  const toolbar = { mode: 'execute' as const, items: [{ ...item, id: '550e8400-e29b-41d4-a716-446655440010', name: 'Scoped', command: 'uptime', connectionId: 'password-0' }, { ...item, id: '550e8400-e29b-41d4-a716-446655440011', name: 'Global', command: 'date' }] };
+  const login = { commands: ['echo LOCAL_BOOT'] };
+  const forwards = [{ id: '550e8400-e29b-41d4-a716-446655440000', kind: 'dynamic' as const, localPort: 1080, auto: true }];
+  const autoUpload = [{ id: '550e8400-e29b-41d4-a716-446655440001', localPath: '/home/local/project', remotePath: '/deploy', excludes: [], enabled: true }];
+  const windows = [{ bounds: { x: 1, y: 2, width: 900, height: 600 }, layout: { type: 'pane' as const, connectionIds: ['password-0'], activeConnectionId: 'password-0' } }];
+  await save(f.a, {
+    ...vault, toolbar,
+    workspaces: [{ id: 'ws', name: 'Work', layout: { type: 'pane', connectionIds: ['password-0'], activeConnectionId: 'password-0' }, windows }],
+    nodes: [{ ...folder, children: folder.children.map(n => n.id === 'password-0' && n.type === 'connection' ? { ...n, login, forwards, autoUpload } : n) }, ...vault.nodes.slice(1)],
+  });
+  await publish(f); await importB(f);
+  // First sync after linking must not touch the file: identical local parts, no extra disabled flag, no backup (K4).
+  const backups = vi.mocked(backupVaultFile).mock.calls.length; const onIdle = vi.fn();
+  await synchronizeVault(f.a, f.remote, context, signal(), { automatic: true, onCommitted: onIdle });
+  expect(onIdle).not.toHaveBeenCalled(); expect(vi.mocked(backupVaultFile).mock.calls.length).toBe(backups);
+  const bv = f.b.getSnapshot().vault; const bFolder = bv.nodes[0]; if (bFolder.type !== 'folder') throw Error('Fixture');
+  await save(f.b, { ...bv, nodes: [{ ...bFolder, children: bFolder.children.map(n => n.id === 'password-1' ? { ...n, name: 'Renamed by B' } : n) }, ...bv.nodes.slice(1)] });
+  await synchronizeVault(f.b, f.remote, context, signal());
+  const onCommitted = vi.fn();
+  await synchronizeVault(f.a, f.remote, context, signal(), { automatic: true, onCommitted });
+  expect(onCommitted).toHaveBeenCalledTimes(1);
+  expect(onCommitted.mock.calls[0][1]).toEqual({ applied: { changed: [], removed: [], held: [] }, droppedToolbarItems: 0 });
+  // From disk, not from memory.
+  f.a.lock(); await f.a.unlock(join(f.directory, 'a.term'), password);
+  const after = f.a.getSnapshot().vault; const afterFolder = after.nodes[0]; if (afterFolder.type !== 'folder') throw Error('Fixture');
+  const kept = afterFolder.children.find(n => n.id === 'password-0');
+  expect(afterFolder.children.find(n => n.id === 'password-1')?.name).toBe('Renamed by B');
+  expect(kept).toMatchObject({ login, forwards, autoUpload }); expect(kept).not.toHaveProperty('disabled');
+  expect(after.toolbar).toEqual(toolbar); expect(after.workspaces[0].windows).toEqual(windows);
+});
+it('a second automatic run without changes commits nothing and writes no backup (K4)', async () => {
+  const f = await fixture(password, true); await publish(f); await importB(f);
+  await save(f.b, { ...f.b.getSnapshot().vault, name: 'From B' }); await synchronizeVault(f.b, f.remote, context, signal());
+  await synchronizeVault(f.a, f.remote, context, signal(), { automatic: true });
+  const backups = vi.mocked(backupVaultFile).mock.calls.length; const onCommitted = vi.fn();
+  const again = await synchronizeVault(f.a, f.remote, context, signal(), { automatic: true, onCommitted });
+  expect(again).toMatchObject({ status: 'synced' }); expect(onCommitted).not.toHaveBeenCalled();
+  expect(vi.mocked(backupVaultFile).mock.calls.length).toBe(backups);
 });
 it('automatic without an incoming change is a plain synced result', async () => {
   const f = await fixture(password, true); await publish(f);
   const result = await synchronizeVault(f.a, f.remote, context, signal(), { automatic: true });
-  expect(result).toMatchObject({ status: 'synced' }); expect(result.incoming).toBeUndefined(); expect(result.recoveryCode).toBeUndefined();
+  expect(result).toMatchObject({ status: 'synced' }); expect(result.snapshot).toBeUndefined(); expect(result.recoveryCode).toBeUndefined();
 });
 
 // ---- M1: a new epoch is adopted only if a known, active device made it ----
@@ -1063,7 +1123,7 @@ it('adopts an epoch whose rotator was revoked later when another trusted device 
   // C adopts the new epoch and writes a version in it; then A is revoked.
   const c = new VaultSessionManager(); cleanup.push(() => c.lock());
   await importSyncedVault(c, f.remote, withDevice(C.dev), { recoveryCode }, newPassword, signal(), async () => join(f.directory, 'c.term'));
-  await c.save({ ...c.getSnapshot().vault, name: 'changed by C' });
+  await save(c, { ...c.getSnapshot().vault, name: 'changed by C' });
   expect(await synchronizeVault(c, f.remote, withDevice(C.dev), signal())).toMatchObject({ status: 'synced' });
   roster.revoked.set(A.id, Date.now());
   expect(await synchronizeVault(f.b, f.remote, withDevice(B.dev), signal(), { recoveryCode })).toMatchObject({ status: 'synced' });

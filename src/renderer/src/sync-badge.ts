@@ -2,8 +2,8 @@ import type { SyncStatus, SyncVaultStatus } from '../../shared/sync-status';
 import { syncErrorKeys } from './sync-lab-view';
 
 type ErrorKey = (typeof syncErrorKeys)[keyof typeof syncErrorKeys];
-export type BadgeTextKey = 'syncLab:chip.idle' | 'syncLab:chip.syncing' | 'syncLab:chip.synced' | 'syncLab:chip.incoming' | 'syncLab:chip.offline' | 'syncLab:chip.conflict' | 'syncLab:chip.attention';
-export type BadgeTitleKey = 'syncLab:chip.syncedTitle' | 'syncLab:chip.incomingTitle' | 'syncLab:chip.reasonNotEnrolled' | 'syncLab:chip.reasonReview' | ErrorKey;
+export type BadgeTextKey = 'syncLab:chip.idle' | 'syncLab:chip.syncing' | 'syncLab:chip.synced' | 'syncLab:chip.offline' | 'syncLab:chip.conflict' | 'syncLab:chip.attention';
+export type BadgeTitleKey = 'syncLab:chip.syncedTitle' | 'syncLab:chip.reasonNotEnrolled' | 'syncLab:chip.reasonReview' | ErrorKey;
 export interface SyncBadgeView { textKey: BadgeTextKey; titleKey?: BadgeTitleKey; tone: 'ok' | 'warn' | 'danger' | 'muted' }
 
 type ServerStatus = Extract<SyncVaultStatus, { mode: 'server' }>;
@@ -15,7 +15,6 @@ export function syncBadgeView(vault: SyncVaultStatus): SyncBadgeView | undefined
     case 'idle': return { textKey: 'syncLab:chip.idle', tone: 'muted' };
     case 'syncing': return { textKey: 'syncLab:chip.syncing', tone: 'warn' };
     case 'synced': return { textKey: 'syncLab:chip.synced', ...(vault.syncedAt !== undefined ? { titleKey: 'syncLab:chip.syncedTitle' } : {}), tone: 'ok' };
-    case 'incoming': return { textKey: 'syncLab:chip.incoming', titleKey: 'syncLab:chip.incomingTitle', tone: 'warn' };
     case 'offline': return { textKey: 'syncLab:chip.offline', tone: 'warn' };
     case 'conflict': return { textKey: 'syncLab:chip.conflict', tone: 'danger' };
     case 'attention': { const titleKey = attentionTitleKey(vault); return { textKey: 'syncLab:chip.attention', ...(titleKey ? { titleKey } : {}), tone: 'danger' }; }

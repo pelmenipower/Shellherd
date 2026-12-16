@@ -78,11 +78,11 @@ it('reports a manual run only for synchronize and keepLocal that ended synced wi
   await handler(event, { kind: 'synchronize', clientId });
   expect(onManualSynced).not.toHaveBeenCalled();
 });
-it('links an imported vault (R-SB-12): onSynced first, then onManualSynced; no call without a result', async () => {
+it('links an imported vault (R-SB-12): onImported first, then onManualSynced; no call without a result', async () => {
   const order: string[] = [];
-  const onSynced = vi.fn(() => { order.push('synced'); }); const onManualSynced = vi.fn(() => { order.push('manual'); });
-  const vaultChanged = { filePath: '/v.term', vault: {} } as never;
-  const { host, handler } = register({ onSynced, onManualSynced, sessions: { isUnlocked: () => true } as never });
+  const onImported = vi.fn(() => { order.push('synced'); }); const onManualSynced = vi.fn(() => { order.push('manual'); });
+  const vaultChanged = { filePath: '/v.term', vault: {}, revision: 1 } as never;
+  const { host, handler } = register({ onImported, onManualSynced, sessions: { isUnlocked: () => true } as never });
   const perform = vi.spyOn(host, 'performSync');
   perform.mockResolvedValue({ ...syncedReply('synced'), vaultChanged });
   await handler(event, { kind: 'importVault', clientId });
@@ -95,12 +95,25 @@ it('links an imported vault (R-SB-12): onSynced first, then onManualSynced; no c
   await handler(event, { kind: 'importVault', clientId });
   expect(onManualSynced).not.toHaveBeenCalled();
 });
-it('hands a changed vault to onSynced', async () => {
-  const onSynced = vi.fn(); const vaultChanged = { filePath: '/v.term', vault: {} } as never;
-  const { host, handler } = register({ onSynced });
+it('hands an imported vault to onImported, but never a synchronize or keepLocal result (K8)', async () => {
+  const onImported = vi.fn(); const onCommitted = vi.fn(); const vaultChanged = { filePath: '/v.term', vault: {}, revision: 3 } as never;
+  const { host, handler } = register({ onImported, onCommitted });
   vi.spyOn(host, 'performSync').mockResolvedValue({ ...syncedReply('synced'), vaultChanged });
   await handler(event, { kind: 'synchronize', clientId });
-  expect(onSynced).toHaveBeenCalledWith(vaultChanged);
+  await handler(event, { kind: 'keepLocal', clientId, reviewed: true, revision: 'a'.repeat(64) });
+  expect(onImported).not.toHaveBeenCalled(); expect(onCommitted).not.toHaveBeenCalled();
+  await handler(event, { kind: 'importVault', clientId });
+  expect(onImported).toHaveBeenCalledWith(vaultChanged);
+});
+it('passes onCommitted to the core for synchronize and keepLocal, automatic or not', async () => {
+  const onCommitted = vi.fn(); sync.synchronizeVault.mockResolvedValue({});
+  const trust = { beginAttempt: vi.fn(), rejectionSince: vi.fn(), pinned: vi.fn(), pin: vi.fn(), fetch: vi.fn() };
+  const host = buildSyncLabHost({ probeSyncServer: vi.fn() }, { AccountStore: vi.fn() as never }, { sessions: {} as never, onCommitted }, trust) as unknown as { syncVault: (...a: unknown[]) => Promise<unknown> };
+  const remote = { list: async () => [], get: async () => 'w', put: async () => 'id' }; const signal = new AbortController().signal;
+  await host.syncVault(remote, {} as never, signal, { kind: 'synchronize' }, undefined);
+  await host.syncVault(remote, {} as never, signal, { kind: 'synchronize', automatic: true }, undefined);
+  await host.syncVault(remote, {} as never, signal, { kind: 'keepLocal', reviewed: true, revision: 'a'.repeat(64) }, undefined);
+  for (const call of sync.synchronizeVault.mock.calls) expect(call[4].onCommitted).toBe(onCommitted);
 });
 it('builds the host with the default transport for the userData folder and no environment gate', async () => {
   const trust = { beginAttempt: vi.fn(), rejectionSince: vi.fn(), pinned: vi.fn(), pin: vi.fn(), fetch: vi.fn() };

@@ -34,7 +34,19 @@
     "workspaceNotDeleted": "Workspace not deleted",
     "workspaceSaved": "Workspace “{{name}}” saved",
     "catalogUnavailableTitle": "Connection list unavailable",
-    "catalogUnavailableBody": "Is the vault locked?"
+    "catalogUnavailableBody": "Is the vault locked?",
+    "syncConnectionsChanged_one": "{{count}} connection was changed by the sync",
+    "syncConnectionsChanged_other": "{{count}} connections were changed by the sync",
+    "syncConnectionsChangedBody": "Open sessions keep running and are marked in their tab.",
+    "syncToolbarDropped_one": "{{count}} toolbar command belonged to a deleted connection and was removed.",
+    "syncToolbarDropped_other": "{{count}} toolbar commands belonged to deleted connections and were removed.",
+    "syncEditorDropped": "The connection “{{name}}” was deleted on another device. The unsaved draft was closed.",
+    "syncEditorChanged": "The connection “{{name}}” was changed on another device. Your draft stays; saving overwrites the new values.",
+    "localPartsRestored": "Local parts restored",
+    "localPartsRestoredBody": "Toolbar commands: {{toolbar}} · Windows: {{windows}} · Connections: {{nodes}} · skipped: {{skipped}}",
+    "localPartsNothing": "Nothing to restore",
+    "localPartsNothingBody": "All local parts from the backup are already present.",
+    "localPartsNotRestored": "Local parts not restored"
   },
   "version": {
     "unknown": "unknown"
@@ -318,7 +330,18 @@
       "syncNow": "Sync now",
       "unlink": "Use local only",
       "unlinkTitle": "Use local only?",
-      "unlinkBody": "The vault stays a local file. The server copy and this device's enrollment remain; other devices keep syncing. You can connect the vault again at any time."
+      "unlinkBody": "The vault stays a local file. The server copy and this device's enrollment remain; other devices keep syncing. You can connect the vault again at any time.",
+      "interval": {
+        "label": "Fetch changes from the server",
+        "minutes_one": "Every minute",
+        "minutes_other": "Every {{count}} minutes",
+        "off": "Only on unlock and after saving",
+        "hint": "Your own changes are uploaded a few seconds after saving. Incoming changes are applied without closing sessions. Applies to all linked vaults on this device."
+      },
+      "restore": {
+        "button": "Restore local parts from a backup…",
+        "hint": "Brings back toolbar commands, windows and device-local connection data (startup commands, forwards, auto upload, key paths) from a backup “…sync-backup-….term” next to the vault file. Existing values stay unchanged."
+      }
     }
   },
   "icons": {

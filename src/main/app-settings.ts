@@ -5,6 +5,8 @@ import { z } from 'zod';
 import { LANGUAGE_SETTINGS } from '../shared/locale';
 import type { LanguageSetting } from '../shared/locale';
 import { normalizeSyncServerUrl } from '../shared/sync-server-url.mjs';
+import { SYNC_INTERVALS } from '../shared/sync-status';
+import type { SyncIntervalMinutes } from '../shared/sync-status';
 import { THEME_SETTINGS } from '../shared/theme';
 import type { ThemeSetting } from '../shared/theme';
 
@@ -20,7 +22,9 @@ export interface BetaSettings { serverSync: boolean }
 /** Vault file linked to a sync server. Bound to the vault id so a different file at the same path never syncs. */
 export interface SyncVaultLink { filePath: string; vaultId: string; serverUrl: string }
 export const MAX_SYNC_LINKS = MAX_RECENT_VAULTS;
-export interface AppSettings { language: LanguageSetting; theme: ThemeSetting; mainWindow?: MainWindowState; update: UpdateSettings; /** absent = never written (legacy seed allowed) */ recentVaults?: RecentVaultEntry[]; beta?: BetaSettings; vaultSync?: SyncVaultLink[] }
+/** Device-local sync options; absent = default interval. */
+export interface SyncSettings { intervalMinutes: SyncIntervalMinutes }
+export interface AppSettings { language: LanguageSetting; theme: ThemeSetting; mainWindow?: MainWindowState; update: UpdateSettings; /** absent = never written (legacy seed allowed) */ recentVaults?: RecentVaultEntry[]; beta?: BetaSettings; vaultSync?: SyncVaultLink[]; sync?: SyncSettings }
 export const DEFAULT_APP_SETTINGS: AppSettings = { language: 'system', theme: 'dark', update: { enabled: true } };
 
 const LanguageSchema = z.enum(LANGUAGE_SETTINGS);
@@ -91,6 +95,13 @@ function readVaultSync(value: unknown): SyncVaultLink[] | undefined {
   return links.slice(0, MAX_SYNC_LINKS);
 }
 
+/** Only an object with an allowed interval counts; anything else → undefined (default applies). */
+function readSync(value: unknown): SyncSettings | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const minutes = (value as Record<string, unknown>).intervalMinutes;
+  return SYNC_INTERVALS.find(interval => interval === minutes) !== undefined ? { intervalMinutes: minutes as SyncIntervalMinutes } : undefined;
+}
+
 /** Sync. Missing, unreadable or non-object file → defaults; an invalid field → its default (mainWindow, recentVaults: omitted). */
 export function readAppSettings(file: string): AppSettings {
   const raw = readRaw(file);
@@ -100,6 +111,7 @@ export function readAppSettings(file: string): AppSettings {
   const recentVaults = readRecentVaults(raw.recentVaults);
   const beta = readBeta(raw.beta);
   const vaultSync = readVaultSync(raw.vaultSync);
+  const sync = readSync(raw.sync);
   return {
     language: language.success ? language.data : DEFAULT_APP_SETTINGS.language,
     theme: theme.success ? theme.data : DEFAULT_APP_SETTINGS.theme,
@@ -108,6 +120,7 @@ export function readAppSettings(file: string): AppSettings {
     ...(recentVaults !== undefined ? { recentVaults } : {}),
     ...(beta !== undefined ? { beta } : {}),
     ...(vaultSync !== undefined ? { vaultSync } : {}),
+    ...(sync !== undefined ? { sync } : {}),
   };
 }
 

@@ -86,7 +86,7 @@ describe('certificateReady', () => {
 });
 
 describe('nextAutoStep', () => {
-  const base = { autoSync: true, busy: false, failed: false, hasUrl: true, hasVault: true, connected: false, enrolled: false, signedIn: false, holdApply: false, tried: [] as AutoStep[] };
+  const base = { autoSync: true, busy: false, failed: false, hasUrl: true, hasVault: true, connected: false, enrolled: false, signedIn: false, tried: [] as AutoStep[] };
   it('does nothing without autoSync, while busy or after a failure', () => {
     expect(nextAutoStep({ ...base, autoSync: false })).toBe('none');
     expect(nextAutoStep({ ...base, busy: true })).toBe('none');
@@ -108,12 +108,9 @@ describe('nextAutoStep', () => {
     expect(nextAutoStep({ ...signedIn, hasVault: false })).toBe('none');
     expect(nextAutoStep({ ...signedIn, tried: [...signedIn.tried, 'synchronize'] })).toBe('none');
   });
-  it('never synchronizes while holdApply is set, but still connects and opens the session (R-SB-14)', () => {
-    const signedIn = { ...base, connected: true, enrolled: true, signedIn: true, holdApply: true, tried: ['connect', 'openSession'] as AutoStep[] };
-    expect(nextAutoStep(signedIn)).toBe('none');
-    expect(nextAutoStep({ ...signedIn, holdApply: false })).toBe('synchronize');
-    expect(nextAutoStep({ ...base, holdApply: true })).toBe('connect');
-    expect(nextAutoStep({ ...base, holdApply: true, connected: true, enrolled: true, tried: ['connect'] })).toBe('openSession');
+  it('synchronizes right after sign-in even with open sessions, because applying no longer closes them', () => {
+    const signedIn = { ...base, connected: true, enrolled: true, signedIn: true, tried: ['connect', 'openSession'] as AutoStep[] };
+    expect(nextAutoStep(signedIn)).toBe('synchronize');
   });
   it('lets a retry connect again after the certificate was trusted (tried is reset)', () => {
     expect(nextAutoStep({ ...base, failed: false, tried: [] })).toBe('connect');

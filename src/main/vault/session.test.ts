@@ -13,7 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { encryptVault } from './crypto';
+import { encryptVault, encryptVaultWithKey } from './crypto';
 import { decryptVault } from '../../test/vault-helpers';
 import {
   readEncryptedVaultFile,
@@ -132,7 +132,7 @@ describe('VaultSessionManager', () => {
     await manager.save({
       ...snapshot.vault,
       name: 'Gespeicherter Session-Vault',
-    });
+    }, snapshot.revision);
 
     manager.lock();
 
@@ -166,13 +166,13 @@ describe('VaultSessionManager', () => {
       })), workspaces: [{ id: 'synthetic-workspace', name: 'Workspace', layout: {
         type: 'pane' as const, connectionIds: [connection.id], activeConnectionId: connection.id,
       } }] };
-      await manager.save(updated);
+      await manager.save(updated, 1);
       manager.lock();
       const reopened = await manager.unlock(filePath, password);
       expect(reopened.vault.nodes).toEqual(updated.nodes);
       const deleted = removeNodeFromVault(reopened.vault, 'synthetic-folder');
       expect(validateVaultConsistency(deleted)).toEqual([]);
-      await manager.save(deleted);
+      await manager.save(deleted, 1);
       manager.lock();
       const final = await manager.unlock(filePath, password);
       expect(final.vault.nodes).toEqual(vault.nodes);
@@ -185,7 +185,7 @@ describe('VaultSessionManager', () => {
     const manager = new VaultSessionManager();
     try {
       const { vault } = await manager.unlock(filePath, password);
-      const saved = await manager.save({ ...vault, unknownField: 1 } as Vault);
+      const saved = await manager.save({ ...vault, unknownField: 1 } as Vault, 1);
       expect(saved.vault).not.toHaveProperty('unknownField');
       expect(manager.getSnapshot().vault).not.toHaveProperty('unknownField');
     } finally { manager.lock(); }
@@ -201,7 +201,7 @@ describe('VaultSessionManager', () => {
       manager.lock();
       return written;
     });
-    const saved = await manager.save({ ...vault, name: 'Racing' });
+    const saved = await manager.save({ ...vault, name: 'Racing' }, 1);
     expect(saved.vault.name).toBe('Racing');
     expect(saved.filePath).toBe(filePath);
   });
@@ -222,11 +222,103 @@ describe('VaultSessionManager', () => {
     expect(manager.isUnlocked()).toBe(false);
 
     await expect(
-      manager.save(snapshot.vault),
+      manager.save(snapshot.vault, snapshot.revision),
     ).rejects.toThrow(expect.objectContaining({ code: 'core.vaultLocked' })
     );
   });
 });
+describe('revision and stale saves', () => {
+  async function open(): Promise<{ manager: VaultSessionManager; filePath: string; password: string; vault: Vault }> {
+    const { filePath, password } = await createTestVault();
+    const manager = new VaultSessionManager();
+    const snapshot = await manager.unlock(filePath, password);
+    return { manager, filePath, password, vault: snapshot.vault };
+  }
+  const outdated = expect.objectContaining({ code: 'core.vaultOutdated' });
+
+  it('starts at revision 1 and counts saves and commits', async () => {
+    const { manager, vault } = await open();
+    expect(manager.revision()).toBe(1);
+    expect(manager.getSnapshot().revision).toBe(1);
+    const saved = await manager.save({ ...vault, name: 'A' }, 1);
+    expect(saved.revision).toBe(2);
+    expect(manager.revision()).toBe(2);
+    const lease = await manager.captureForSync();
+    expect(lease.snapshot.revision).toBe(2);
+    const committed = await lease.commit({ ...saved.vault, name: 'B' });
+    expect(committed.revision).toBe(3);
+    expect(manager.getSnapshot().revision).toBe(3);
+    manager.lock();
+    expect(() => manager.revision()).toThrow(expect.objectContaining({ code: 'core.vaultLocked' }));
+  });
+
+  it('rejects an old base revision and leaves the file unchanged', async () => {
+    const { manager, filePath, password, vault } = await open();
+    const saved = await manager.save({ ...vault, name: 'A' }, 1);
+    await expect(manager.save({ ...saved.vault, name: 'Stale' }, 1)).rejects.toThrow(outdated);
+    expect((await decryptVault(await readEncryptedVaultFile(filePath), password)).name).toBe('A');
+    expect(manager.revision()).toBe(2);
+  });
+
+  it('rejects an old updatedAt with the right revision (B1 regression)', async () => {
+    const { manager, filePath, password, vault } = await open();
+    const saved = await manager.save({ ...vault, name: 'A' }, 1);
+    const lease = await manager.captureForSync();
+    await lease.commit({ ...saved.vault, name: 'Synced' });   // revision 3, new content
+    // Render-closure vault of the old content, sent with the current revision.
+    await expect(manager.save({ ...saved.vault, name: 'Overwrite' }, 3)).rejects.toThrow(outdated);
+    expect((await decryptVault(await readEncryptedVaultFile(filePath), password)).name).toBe('Synced');
+  });
+
+  it('rejects a save while another one is running (K1)', async () => {
+    const { manager, vault } = await open();
+    const first = manager.save({ ...vault, name: 'First' }, 1);
+    await expect(manager.save({ ...vault, name: 'Second' }, 1)).rejects.toThrow(outdated);
+    await first;
+    expect(manager.getSnapshot().vault.name).toBe('First');
+  });
+
+  it('rejects a save while a sync commit is running', async () => {
+    const { manager, vault } = await open();
+    const lease = await manager.captureForSync();
+    const actual = await vi.importActual<typeof import('./storage')>('./storage');
+    let attempt: Promise<unknown> | undefined;
+    vi.mocked(writeEncryptedVaultFile).mockImplementationOnce(async (path, file, ...rest) => {
+      attempt = manager.save({ ...vault, name: 'During' }, 1).catch((error: unknown) => error);
+      return actual.writeEncryptedVaultFile(path, file, ...rest);
+    });
+    await lease.commit({ ...vault, name: 'Synced' });
+    expect(await attempt).toEqual(outdated);
+  });
+
+  it('raises updatedAt strictly monotonic, also within one millisecond and after a clock step back', async () => {
+    const { manager, vault } = await open();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2030-01-01T00:00:00.000Z'));
+      const first = await manager.save({ ...vault, name: 'A' }, 1);
+      const second = await manager.save({ ...first.vault, name: 'B' }, 2);
+      expect(Date.parse(second.vault.updatedAt)).toBeGreaterThan(Date.parse(first.vault.updatedAt));
+      vi.setSystemTime(new Date('2029-01-01T00:00:00.000Z'));
+      const third = await manager.save({ ...second.vault, name: 'C' }, 3);
+      expect(Date.parse(third.vault.updatedAt)).toBeGreaterThan(Date.parse(second.vault.updatedAt));
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('opens a file of the same vault with the session key; other salt or key give core.backupOtherKey', async () => {
+    const { manager, filePath, password } = await open();
+    const file = await readEncryptedVaultFile(filePath);
+    expect(manager.openWithSessionKey(file).id).toBe(exampleVault.id);
+    const otherSalt = await encryptVault(exampleVault, password, { memoryKiB: 16_384, iterations: 1, parallelism: 1 });
+    expect(() => manager.openWithSessionKey(otherSalt)).toThrow(expect.objectContaining({ code: 'core.backupOtherKey' }));
+    const otherKey = encryptVaultWithKey(exampleVault, Buffer.alloc(32, 7), file.kdf);
+    expect(() => manager.openWithSessionKey(otherKey)).toThrow(expect.objectContaining({ code: 'core.backupOtherKey' }));
+    // Only the copy was zeroed: the session key still works.
+    expect(manager.isUnlocked()).toBe(true);
+    expect(manager.openWithSessionKey(file).id).toBe(exampleVault.id);
+  });
+});
+
 describe('resumesLocked', () => {
   const previous = { filePath: 'a.term', vaultId: 'v1' };
   it('resumes only for the same file and the same vault id', () => {
@@ -259,7 +351,7 @@ describe('Windows Hello in the session', () => {
     expect(snapshot.vault).toEqual(exampleVault);
     expect(manager.isUnlocked()).toBe(true);
     expect(manager.lockedVault()).toBeUndefined();
-    await manager.save({ ...snapshot.vault, name: 'Hello' });
+    await manager.save({ ...snapshot.vault, name: 'Hello' }, snapshot.revision);
     expect((await decryptVault(await readEncryptedVaultFile(filePath), password)).name).toBe('Hello');
 
     manager.lock();

@@ -940,17 +940,19 @@ describe('certificate trust and automatic runs', () => {
     expect(await h.host.performSync(1, { kind: 'synchronize', clientId }, { automatic: true })).toEqual({ ok: false, code: 'syncInteractive' });
   });
 
-  it('never returns a recovery code or a vault to apply for an automatic run', async () => {
-    for (const extra of [{ recoveryCode: 'abcd-efgh' }, { snapshot: { filePath: '/v.term', vault: {} } }]) {
-      const h = harness({ enrollment: enrolledOf(), syncVault: async () => ({ ...sync, ...extra }) });
-      await h.host.connect(1, connectCommand); await h.host.openSession(1, { kind: 'openSession', clientId });
-      expect(await h.host.performSync(1, { kind: 'synchronize', clientId }, { automatic: true })).toEqual({ ok: false, code: 'syncInteractive' });
-    }
+  it('never returns a recovery code for an automatic run', async () => {
+    const h = harness({ enrollment: enrolledOf(), syncVault: async () => ({ ...sync, recoveryCode: 'abcd-efgh' }) });
+    await h.host.connect(1, connectCommand); await h.host.openSession(1, { kind: 'openSession', clientId });
+    expect(await h.host.performSync(1, { kind: 'synchronize', clientId }, { automatic: true })).toEqual({ ok: false, code: 'syncInteractive' });
   });
 
-  it('keeps the incoming marker in the state of an automatic run', async () => {
-    const h = harness({ enrollment: enrolledOf(), syncVault: async () => ({ ...sync, incoming: true as const }) });
+  it('returns the applied vault of an automatic run as vaultChanged, without the snapshot or an incoming marker in the state', async () => {
+    const snapshot = { filePath: '/v.term', vault: {}, revision: 4 };
+    const h = harness({ enrollment: enrolledOf(), syncVault: async () => ({ ...sync, snapshot }) });
     await h.host.connect(1, connectCommand); await h.host.openSession(1, { kind: 'openSession', clientId });
-    expect(await h.host.performSync(1, { kind: 'synchronize', clientId }, { automatic: true })).toMatchObject({ ok: true, state: { sync: { status: 'synced', incoming: true } } });
+    const reply = await h.host.performSync(1, { kind: 'synchronize', clientId }, { automatic: true });
+    expect(reply).toMatchObject({ ok: true, vaultChanged: snapshot, state: { sync: { status: 'synced' } } });
+    expect((reply as { state: { sync: object } }).state.sync).not.toHaveProperty('incoming');
+    expect((reply as { state: { sync: object } }).state.sync).not.toHaveProperty('snapshot');
   });
 });

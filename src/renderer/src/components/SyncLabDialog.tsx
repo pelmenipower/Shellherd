@@ -131,7 +131,7 @@ export function CertificateConfirm({ certificate, checked, busy, onChange, onTru
 }
 
 /** Server connection, device enrollment and Vault sync use separate requests and state. */
-export function SyncLabDialog({ onClose, vaultName, onVaultChanged, initialServerUrl, autoSync = false, holdApply = false }: { onClose: () => void; vaultName?: string; onVaultChanged: (result: VaultSessionResult) => void; initialServerUrl?: string; autoSync?: boolean; holdApply?: boolean }) {
+export function SyncLabDialog({ onClose, vaultName, onVaultChanged, initialServerUrl, autoSync = false }: { onClose: () => void; vaultName?: string; onVaultChanged: (result: VaultSessionResult) => void; initialServerUrl?: string; autoSync?: boolean }) {
   const { t } = useT(); const id = useId(); const [clientId] = useState(() => crypto.randomUUID());
   const dialog = useRef<HTMLDialogElement>(null); const close = useRef<HTMLButtonElement>(null);
   const mounted = useRef(false); const pending = useRef(false);
@@ -239,7 +239,7 @@ export function SyncLabDialog({ onClose, vaultName, onVaultChanged, initialServe
   const signedIn = Boolean(state.account?.signedIn);
   // Chip and "Jetzt synchronisieren": connect, sign in and sync without further clicks; the first failure or question stops the chain.
   useEffect(() => {
-    const step = nextAutoStep({ autoSync, busy, failed: error !== null, hasUrl: normalized !== null, hasVault: vaultName !== undefined, connected: Boolean(state.server), enrolled: Boolean(state.enrolled), signedIn, holdApply, tried: tried.current });
+    const step = nextAutoStep({ autoSync, busy, failed: error !== null, hasUrl: normalized !== null, hasVault: vaultName !== undefined, connected: Boolean(state.server), enrolled: Boolean(state.enrolled), signedIn, tried: tried.current });
     if (step === 'none') return;
     tried.current = [...tried.current, step];
     if (step === 'connect') void connect(); else if (step === 'openSession') void exec({ kind: 'openSession' }); else void sync('synchronize');
@@ -330,7 +330,6 @@ export function SyncLabDialog({ onClose, vaultName, onVaultChanged, initialServe
       {vaultName ? <section aria-label={t('syncLab:vaultSync')}>
         <p>{t('syncLab:activeVault', { name: vaultName })}</p>
         {error === 'syncKey' && <p className="sync-lab-notice">{t('syncLab:syncKeyNeeded')}</p>}
-        {holdApply && signedIn && vaultName !== undefined && <p className="sync-lab-notice">{t('syncLab:applyClosesSessions')}</p>}
         {needsRecoveryCode(error) && <form className="sync-server-form" onSubmit={event => { event.preventDefault(); void sync('synchronize'); }}>
           {codeField}
           <button type="submit" className="primary-button" disabled={busy || !recoveryCodeValid(codeInput)}>{busy ? t('syncLab:syncing') : t('syncLab:syncNow')}</button>

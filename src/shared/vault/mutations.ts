@@ -359,7 +359,7 @@ function collectConnectionIds(
   }
 }
 
-function removeConnectionsFromLayout(
+export function removeConnectionsFromLayout(
   layout: WorkspaceLayout,
   removedConnectionIds: Set<string>,
 ): WorkspaceLayout {

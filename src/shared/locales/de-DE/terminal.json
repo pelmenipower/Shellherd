@@ -288,5 +288,15 @@
     "chipTitle": "Eingabe geht an {{number}} Terminals dieser Ansicht. Klicken beendet.",
     "startedTitle": "Eingabe an alle Bereiche",
     "startedBody": "Was du tippst, geht an {{number}} Terminals dieser Ansicht, bis du im Bereichskopf auf „An alle“ klickst."
+  },
+  "changed": {
+    "title": "Verbindung wurde geändert – neu verbinden",
+    "heldTitle": "Verbindung wurde geändert und ist bis zur Freigabe deaktiviert",
+    "removedTitle": "Verbindung wurde gelöscht – die Sitzung läuft weiter",
+    "detail": "Die laufende Sitzung nutzt noch die alten Werte.",
+    "heldDetail": "Die laufende Sitzung nutzt noch die alten Werte. Prüfe die Verbindung im Editor und gib sie per Rechtsklick → „Aktivieren“ frei.",
+    "tabChanged": "Verbindung geändert",
+    "tabHeld": "Verbindung geändert, Freigabe nötig",
+    "tabRemoved": "Verbindung gelöscht"
   }
 }

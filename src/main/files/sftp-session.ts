@@ -82,6 +82,7 @@ export class SftpSessionManager {
   open(ownerId: number, connectionId: string): { sessionId: string } {
     if (this.sessions.size >= MAX_SFTP_SESSIONS) throw new FileError('files.maxSessions', { max: MAX_SFTP_SESSIONS });
     const connection = this.dependencies.getConnection(connectionId);
+    if (connection.disabled) throw new FileError('core.connectionDisabled');
     if (connection.protocol !== 'sftp' && connection.protocol !== 'ssh') throw new FileError('files.noTransferSupport');
     if (!connection.host.trim() || !connection.username?.trim()) throw new FileError('files.missingHostOrUser');
     const client = this.dependencies.createClient?.() ?? new Client();

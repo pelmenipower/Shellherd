@@ -262,6 +262,21 @@ describe('SSH session manager with a real local SSH server', () => {
     expect(manager.hasOwner(1)).toBe(false);
   });
 
+  it('refuses to prepare a disabled connection and builds no client', () => {
+    connection.disabled = true;
+    expect(() => prepare()).toThrow(expect.objectContaining({ code: 'core.connectionDisabled' }));
+    expect(peers).toHaveLength(0);
+  });
+
+  it('fails connect when the connection was disabled after prepare', async () => {
+    const id = prepare();
+    connection.disabled = true;
+    await manager.connect(1, id);
+    const failure = events.filter(event => event.type === 'status' && event.status === 'error').at(-1) as { error?: { code: string } } | undefined;
+    expect(failure?.error?.code).toBe('core.connectionDisabled');
+    expect(peers).toHaveLength(0);
+  });
+
   it('limits simultaneous reservations and releases a slot on close', () => {
     const ids = Array.from({ length: MAX_SSH_SESSIONS }, () => prepare());
     expect(() => prepare()).toThrow(expect.objectContaining({ code: 'ssh.sessionLimit', params: { max: MAX_SSH_SESSIONS } }));

@@ -34,7 +34,19 @@
     "workspaceNotDeleted": "Workspace nicht gelöscht",
     "workspaceSaved": "Workspace „{{name}}“ gespeichert",
     "catalogUnavailableTitle": "Verbindungsliste nicht verfügbar",
-    "catalogUnavailableBody": "Ist der Vault gesperrt?"
+    "catalogUnavailableBody": "Ist der Vault gesperrt?",
+    "syncConnectionsChanged_one": "{{count}} Verbindung wurde durch den Abgleich geändert",
+    "syncConnectionsChanged_other": "{{count}} Verbindungen wurden durch den Abgleich geändert",
+    "syncConnectionsChangedBody": "Offene Sitzungen laufen weiter und sind im Tab markiert.",
+    "syncToolbarDropped_one": "{{count}} Toolbar-Befehl gehörte zu einer gelöschten Verbindung und wurde entfernt.",
+    "syncToolbarDropped_other": "{{count}} Toolbar-Befehle gehörten zu gelöschten Verbindungen und wurden entfernt.",
+    "syncEditorDropped": "Die Verbindung „{{name}}“ wurde auf einem anderen Gerät gelöscht. Der ungespeicherte Entwurf wurde geschlossen.",
+    "syncEditorChanged": "Die Verbindung „{{name}}“ wurde auf einem anderen Gerät geändert. Dein Entwurf bleibt; Speichern überschreibt die neuen Werte.",
+    "localPartsRestored": "Lokale Teile wiederhergestellt",
+    "localPartsRestoredBody": "Toolbar-Befehle: {{toolbar}} · Fenster: {{windows}} · Verbindungen: {{nodes}} · übersprungen: {{skipped}}",
+    "localPartsNothing": "Nichts wiederherzustellen",
+    "localPartsNothingBody": "Alle lokalen Teile aus der Sicherung sind schon vorhanden.",
+    "localPartsNotRestored": "Lokale Teile nicht wiederhergestellt"
   },
   "version": {
     "unknown": "unbekannt"
@@ -318,7 +330,18 @@
       "syncNow": "Jetzt synchronisieren",
       "unlink": "Nur lokal verwenden",
       "unlinkTitle": "Nur lokal verwenden?",
-      "unlinkBody": "Der Vault bleibt als lokale Datei erhalten. Die Serverkopie und die Anmeldung dieses Geräts bleiben bestehen; andere Geräte synchronisieren weiter. Du kannst den Vault jederzeit wieder verbinden."
+      "unlinkBody": "Der Vault bleibt als lokale Datei erhalten. Die Serverkopie und die Anmeldung dieses Geräts bleiben bestehen; andere Geräte synchronisieren weiter. Du kannst den Vault jederzeit wieder verbinden.",
+      "interval": {
+        "label": "Änderungen vom Server abholen",
+        "minutes_one": "Jede Minute",
+        "minutes_other": "Alle {{count}} Minuten",
+        "off": "Nur beim Entsperren und nach dem Speichern",
+        "hint": "Eigene Änderungen werden wenige Sekunden nach dem Speichern hochgeladen. Eingehende Änderungen werden übernommen, ohne Sitzungen zu schließen. Gilt für alle verknüpften Vaults auf diesem Gerät."
+      },
+      "restore": {
+        "button": "Lokale Teile aus Sicherung wiederherstellen …",
+        "hint": "Holt Toolbar-Befehle, Fenster und gerätelokale Verbindungsdaten (Startbefehle, Weiterleitungen, Auto-Upload, Schlüsselpfade) aus einer Sicherung „…sync-backup-….term“ neben der Vault-Datei zurück. Vorhandene Werte bleiben unverändert."
+      }
     }
   },
   "icons": {

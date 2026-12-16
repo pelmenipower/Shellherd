@@ -10,6 +10,7 @@ import { viewKindOf } from '../../../shared/view-kind';
 import type { ViewColor } from '../../../shared/vault/view-colors';
 import { useT } from '../i18n';
 import { useTabActivity } from '../terminal-activity';
+import { changedTabKey } from '../connection-changed-view';
 
 interface TerminalTabsProps {
   appearance: ReadonlyMap<string, Pick<ConnectionNode, 'icon' | 'color'>>;
@@ -69,6 +70,7 @@ export function TerminalTabs({ appearance, tabs, activeTabId, disabled, onSelect
         const fresh = !welcome && activity.has(tab.id);
         const label = welcome ? t('terminal:tabs.welcome') : tabLabel(tab, allTabs);
         const viewColor = viewColorOf(tab, viewColors);
+        const changedKey = welcome ? null : changedTabKey(tab.connectionState);
         if (renamingId === tab.id && onRename) return <div className="terminal-tab-item" data-active={activeTabId === tab.id} data-view-color={viewColor} key={tab.id}>
           <input className="view-rename" aria-label={t('terminal:tabs.renameLabel')} autoFocus defaultValue={label} onFocus={event => event.target.select()}
             onBlur={event => onRename(tab.id, event.currentTarget.value)}
@@ -90,8 +92,9 @@ export function TerminalTabs({ appearance, tabs, activeTabId, disabled, onSelect
             }}
             aria-controls={`terminal-${tab.id}`} aria-selected={activeTabId === tab.id}
             tabIndex={activeTabId === tab.id ? 0 : -1} disabled={disabled} onClick={() => onSelect(tab.id)} data-fixed={welcome || undefined} data-activity={fresh || undefined}
-            title={welcome ? label : `${label} · ${connectionAddress(tab)} · ${statusWord(tab.status, 'short')}${fresh ? ` · ${t('terminal:tabs.activity')}` : ''}`}>
+            title={welcome ? label : `${label} · ${connectionAddress(tab)} · ${statusWord(tab.status, 'short')}${fresh ? ` · ${t('terminal:tabs.activity')}` : ''}${changedKey ? ` · ${t(changedKey)}` : ''}`}>
             {!welcome && <span className={`tab-status tab-status-${tab.status}`} aria-label={statusWord(tab.status, 'short')} />}
+            {changedKey && <span className="tab-changed" role="img" aria-label={t(changedKey)} title={t(changedKey)} />}
             {!welcome && <ConnectionIcon {...appearance.get(tab.connection.id)} {...(tab.connection.view === 'files' ? { icon: 'files' as const } : {})} />}
             <span className="tab-name">{label}</span>
             {fresh && <span className="tab-activity" role="img" aria-label={t('terminal:tabs.activity')} />}

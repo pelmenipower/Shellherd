@@ -4,6 +4,8 @@ import type { VaultSessionResult } from '../../../shared/ipc';
 import { errorText } from '../error-text';
 import { t } from '../i18n';
 import { notify } from '../notice-store';
+import { decodeError, isCodedError } from '../../../shared/errors';
+import { VAULT_OUTDATED } from '../sync-keep-keys';
 
 export interface PersistDeps {
   vault: () => Vault | null;
@@ -13,7 +15,15 @@ export interface PersistDeps {
   setSaved: (saved: boolean) => void;
   /** Increases when the vault is locked; a save that settles under another epoch changes nothing. */
   epoch: () => number;
-  save: (vault: Vault) => Promise<VaultSessionResult>;
+  /** Revision of the state the renderer currently shows; a save is only accepted by main on top of it. */
+  revision: () => number;
+  setRevision: (revision: number) => void;
+  save: (vault: Vault, baseRevision: number) => Promise<VaultSessionResult>;
+}
+
+function isOutdated(error: unknown): boolean {
+  const coded = isCodedError(error) ? error : error instanceof Error ? decodeError(error.message) : null;
+  return coded?.code === VAULT_OUTDATED;
 }
 
 /** Optimistic save with rollback; a failed save offers a retry that only runs on the unchanged vault. */
@@ -25,18 +35,27 @@ export async function persistVaultWith(deps: PersistDeps, inProgress: { current:
   deps.setBusy(true);
   deps.setVault(updatedVault);
   const epoch = deps.epoch();
+  const baseRevision = deps.revision();
   try {
-    const result = await deps.save(updatedVault);
+    const result = await deps.save(updatedVault, baseRevision);
     if (deps.epoch() !== epoch) return false;
-    deps.setVault(result.vault);
-    deps.setVaultPath(result.filePath);
+    // A result older than an adopted sync state must not overwrite it (K15).
+    if (result.revision > deps.revision()) {
+      deps.setVault(result.vault);
+      deps.setVaultPath(result.filePath);
+      deps.setRevision(result.revision);
+    }
     deps.setSaved(true);
     return true;
   } catch (caughtError) {
     if (deps.epoch() !== epoch) return false;
-    deps.setVault(previousVault);
-    notify.error(failureTitle ?? t('app:notices.vaultNotSaved'), {
-      body: errorText(caughtError, t('app:errors.vaultFailed')),
+    // After an adopted sync state the rollback would bring back stale data.
+    if (deps.revision() === baseRevision) deps.setVault(previousVault);
+    const body = errorText(caughtError, t('app:errors.vaultFailed'));
+    // The sync changed the vault under this change; repeating from the old state would be refused again.
+    if (isOutdated(caughtError)) notify.error(failureTitle ?? t('app:notices.vaultNotSaved'), { body });
+    else notify.error(failureTitle ?? t('app:notices.vaultNotSaved'), {
+      body,
       action: {
         label: t('common:actions.retry'),
         // Only retry on the state the failed save started from; a newer save must not be overwritten.
@@ -54,13 +73,13 @@ export async function persistVaultWith(deps: PersistDeps, inProgress: { current:
   }
 }
 
-export function usePersistVault(vault: Vault | null, setters: Pick<PersistDeps, 'setVault' | 'setVaultPath' | 'setBusy' | 'setSaved' | 'epoch'>):
-  (updatedVault: Vault, failureTitle?: string, save?: (vault: Vault) => Promise<VaultSessionResult>) => Promise<boolean> {
+export function usePersistVault(vault: Vault | null, setters: Pick<PersistDeps, 'setVault' | 'setVaultPath' | 'setBusy' | 'setSaved' | 'epoch' | 'revision' | 'setRevision'>):
+  (updatedVault: Vault, failureTitle?: string, save?: (vault: Vault, baseRevision: number) => Promise<VaultSessionResult>) => Promise<boolean> {
   const vaultRef = useRef(vault);
   vaultRef.current = vault;
   const inProgress = useRef(false);
-  const { setVault, setVaultPath, setBusy, setSaved, epoch } = setters;
+  const { setVault, setVaultPath, setBusy, setSaved, epoch, revision, setRevision } = setters;
   return useCallback((updatedVault, failureTitle, save) => persistVaultWith(
-    { vault: () => vaultRef.current, setVault, setVaultPath, setBusy, setSaved, epoch, save: save ?? (next => window.desktopApi.saveCurrentVault({ vault: next })) },
-    inProgress, updatedVault, failureTitle), [setVault, setVaultPath, setBusy, setSaved, epoch]);
+    { vault: () => vaultRef.current, setVault, setVaultPath, setBusy, setSaved, epoch, revision, setRevision, save: save ?? ((next, baseRevision) => window.desktopApi.saveCurrentVault({ vault: next, baseRevision })) },
+    inProgress, updatedVault, failureTitle), [setVault, setVaultPath, setBusy, setSaved, epoch, revision, setRevision]);
 }

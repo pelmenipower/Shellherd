@@ -51,7 +51,7 @@ try {
     const opened = await window.desktopApi.unlockVault({ filePath: file, password });
     const vault = { ...opened.vault, nodes: [{ id: 'synthetic-ssh', type: 'connection', protocol: 'ssh', name: 'Toolbar synthetic SSH', host: '127.0.0.1', port, username: 'test', authentication: { method: 'password', password: 'synthetic' }, tags: [] }], workspaces: [], toolbar: config };
     vault.settings.autoLockMinutes = 0; vault.settings.confirmBeforeClosingSession = false;
-    await window.desktopApi.saveCurrentVault({ vault });
+    await window.desktopApi.saveCurrentVault({ vault, baseRevision: opened.revision });
     await window.desktopApi.lockVault({ disconnect: true });
   }, { file, password, config, port: server.address().port });
   await page.evaluate(() => window.desktopApi.setLanguage('de-DE'));

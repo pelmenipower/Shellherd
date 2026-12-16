@@ -12,12 +12,13 @@ export interface ImportCommitDeps {
   /** Vault of the unlocked session (vaultSessionManager.getSnapshot().vault). */
   current: () => Vault;
   /** The shared save path of vault/ipc.ts. */
-  save: (vault: Vault) => Promise<VaultSessionResult>;
+  save: (vault: Vault, baseRevision: number) => Promise<VaultSessionResult>;
 }
 
 const RequestSchema = z.object({
   vault: z.unknown(),
   passwords: z.record(z.string().uuid(), z.string().min(1).max(1024)),
+  baseRevision: z.number().int().min(1),
 });
 
 function collectIds(nodes: readonly VaultNode[], into: Set<string>): void {
@@ -87,7 +88,7 @@ export async function commitImport(session: ImportSession, request: unknown, dep
   }
 
   // A failed save keeps the slot (dialog stays open for a retry); the dialog's discard cleans up.
-  const result = await deps.save(vault);
+  const result = await deps.save(vault, parsed.data.baseRevision);
   session.clear();
-  return { filePath: result.filePath, vault: result.vault, passwordsImported: taken.passwords.size, passwordsFailed: taken.failed };
+  return { filePath: result.filePath, vault: result.vault, revision: result.revision, passwordsImported: taken.passwords.size, passwordsFailed: taken.failed };
 }

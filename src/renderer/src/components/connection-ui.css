@@ -43,3 +43,8 @@
   .connect-error { transition: opacity var(--dur-modal) var(--ease-out); }
   @starting-style { .connect-error { opacity: 0; } }
 }
+/* Hint for a running session whose connection changed elsewhere: in the flow, no motion, never focused. */
+.connect-changed { flex: 0 0 auto; margin-top: var(--space-4); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-12); padding: var(--space-8) var(--space-10); border: 1px solid var(--color-warn-border); border-radius: var(--radius-md); background: var(--color-warn-bg); }
+.connect-changed-dot { flex: 0 0 var(--size-dot); width: var(--size-dot); height: var(--size-dot); border-radius: 50%; background: var(--color-warn); }
+.connect-changed-text { flex: 1; min-width: 180px; }
+.connect-changed-detail { color: var(--color-text-muted); }

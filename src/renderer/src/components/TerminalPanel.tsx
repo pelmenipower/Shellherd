@@ -36,6 +36,9 @@ import { ConnectingCard } from './ConnectingCard';
 import { ConnectionErrorCard } from './ConnectionErrorCard';
 import { DisconnectedBar, type DisconnectReason } from './DisconnectedBar';
 import { ForwardBar } from './ForwardBar';
+import { ConnectionChangedBar } from './ConnectionChangedBar';
+import { changedBarView } from '../connection-changed-view';
+import type { ConnectionState } from '../terminal-tabs';
 
 interface TerminalPanelProps {
   connection: TerminalConnection;
@@ -56,6 +59,8 @@ interface TerminalPanelProps {
   follow?: { on: boolean; onChange: (on: boolean) => void };
   /** Log panels in a dock: a value different from the one at mount opens and focuses the search bar. */
   searchRequest?: number;
+  /** Connection changed by a sync while the session runs; shows a hint bar. */
+  connectionState?: ConnectionState;
 }
 
 interface Failure { code: ConnectionErrorCode; error?: CodedError }
@@ -64,7 +69,7 @@ interface Closed { reason: DisconnectReason; endedAt: number }
 const SSH2_STEPS: readonly SshStep[] = ['reach', 'hostkey', 'auth', 'shell'];
 const SHELL_STEPS: readonly SshStep[] = ['shell'];
 
-export function TerminalPanel({ connection, tabId, visible, focused = true, style, onFocus, onStatusChange, adopt, initialStatus, embedded = false, follow, searchRequest }: TerminalPanelProps) {
+export function TerminalPanel({ connection, tabId, visible, focused = true, style, onFocus, onStatusChange, adopt, initialStatus, embedded = false, follow, searchRequest, connectionState }: TerminalPanelProps) {
   const { t } = useT();
   // The session effect must not restart on a language change, so it reads the latest translator here.
   const tRef = useRef(t);
@@ -497,6 +502,7 @@ export function TerminalPanel({ connection, tabId, visible, focused = true, styl
       {status === 'connected' && forwardList && forwardList.forwards.length > 0 && (
         <ForwardBar sessionId={forwardList.sessionId} forwards={forwardList.forwards} />
       )}
+      {connectionState && changedBarView(connectionState, status) && <ConnectionChangedBar kind={connectionState} onReconnect={reconnect} />}
       {status === 'connecting' && showCard && (
         <ConnectingCard name={connection.name} address={connection.address} steps={steps} marks={marks} startedAt={startedAt}
           active={cardActive} ticking={visible} onCancel={cancel} />

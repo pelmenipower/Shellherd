@@ -76,6 +76,10 @@
     "importWindowsOnly": "Registry import is only available on Windows.",
     "updateNoTerminal": "No terminal found. Run this in a terminal: {{command}}",
     "updateLaunchFailed": "The update could not be started.",
-    "updateUnsupported": "This installation cannot update itself. Download the new version from the releases page."
+    "updateUnsupported": "This installation cannot update itself. Download the new version from the releases page.",
+    "vaultOutdated": "The vault was just updated by the sync. The change was not saved; please repeat it.",
+    "connectionDisabled": "This connection is disabled. Right-click → “Enable” to release it again.",
+    "backupNotAllowed": "Choose a backup “…sync-backup-….term” from this vault's folder.",
+    "backupOtherKey": "This backup belongs to another vault or was encrypted with a different password."
   }
 }

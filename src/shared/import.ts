@@ -73,9 +73,9 @@ export type ImportReadResult =
   | { canceled: false; passwordRequired: true; file: string };
 
 /** passwords: nodeId (uuid of a new connection in vault) → candidate key of the current preview. */
-export interface ImportCommitRequest { vault: Vault; passwords: Record<string, string> }
+export interface ImportCommitRequest { vault: Vault; passwords: Record<string, string>; baseRevision: number }
 /** Structurally VaultSessionResult plus counts; no import from ./ipc (avoids a type cycle). */
-export interface ImportCommitResult { filePath: string; vault: Vault; passwordsImported: number; passwordsFailed: number }
+export interface ImportCommitResult { filePath: string; vault: Vault; revision: number; passwordsImported: number; passwordsFailed: number }
 
 /** Shared host check of all parsers: 1–253 chars, no whitespace or control characters. */
 export function validImportHost(host: string): boolean {

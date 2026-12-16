@@ -44,6 +44,12 @@ describe('ContainerDiscovery over SSH', () => {
     expect(result.problems.proxmox).toEqual({ code: 'containers.proxmoxNeedsRoot' });
     expect(result.problems.docker).toBeUndefined();
   });
+  it('refuses a disabled connection without opening a host', async () => {
+    const openRemote = vi.fn();
+    const discovery = new ContainerDiscovery({ getConnection: () => ssh({ disabled: true }), openRemote, runLocal: vi.fn() });
+    await expect(discovery.list('h1')).rejects.toMatchObject({ code: 'core.connectionDisabled' });
+    expect(openRemote).not.toHaveBeenCalled();
+  });
   it('does not ask docker or podman for the sidebar', async () => {
     const host = fakeHost({ [PROBE]: ok('has:docker\nhas:podman\n') });
     const connection = ssh({ containers: { sudo: true }, authentication: { method: 'password', password: 'synthetic-password' } });
