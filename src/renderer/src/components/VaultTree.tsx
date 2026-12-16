@@ -41,6 +41,8 @@ interface VaultTreeProps {
   /** Flips the connection's disabled flag; disabled connections are greyed out and never opened. */
   onToggleDisabled?: (id: string) => void;
   onNewFolder?: (parentId: string) => void;
+  /** Asks to delete a connection or folder (context menu and Del key); the caller confirms. */
+  onDelete?: (nodeId: string) => void;
   /** Drag and drop: moves a connection or folder. */
   onMove?: (nodeId: string, target: NodeDropTarget) => void;
   /** Runtime entries and Proxmox guests below SSH connections; omitted hides them. */
@@ -64,7 +66,7 @@ function Icon({ kind }: { kind: 'folder' | 'terminal' | 'connect' | 'edit' | 'ch
   const paths = { folder: 'M3 7V5h7l2 2h9v13H3V7Z', terminal: 'm4 6 6 6-6 6m9 0h7', connect: 'm9 5 10 7-10 7V5Z', edit: 'm14 5 5 5M4 20l5-1L21 7l-5-5L4 14v6Z', chevron: 'm9 5 7 7-7 7', rename: 'M4 6h16M12 6v14M8 20h8' };
   return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d={paths[kind]} /></svg>;
 }
-export function VaultTree({ nodes, selectedNodeId, disabled, onSelect, onConnect, onEdit, onRename, onNewConnection, onNewFolder, onOpenFiles, onConnectAll, onToggleDisabled, onMove, containers, onSetupCluster, onOpenContainerView, viewColors }: VaultTreeProps) {
+export function VaultTree({ nodes, selectedNodeId, disabled, onSelect, onConnect, onEdit, onRename, onNewConnection, onNewFolder, onOpenFiles, onConnectAll, onToggleDisabled, onDelete, onMove, containers, onSetupCluster, onOpenContainerView, viewColors }: VaultTreeProps) {
   const { t } = useT();
   const [menu, setMenu] = useState<{ x: number; y: number; node: VaultNode | null } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -155,9 +157,11 @@ export function VaultTree({ nodes, selectedNodeId, disabled, onSelect, onConnect
       { kind: 'item', label: t('common:actions.edit'), disabled: !onEdit, onSelect: () => onEdit?.(node.id) },
       { kind: 'item', label: t('common:actions.rename'), hint: 'F2', disabled: !onRename, onSelect: () => beginRename(node) },
     ];
+    const remove: ContextMenuEntry[] = [{ kind: 'separator' },
+      { kind: 'item', label: t('common:actions.delete'), hint: t('common:keys.del'), disabled: !onDelete, onSelect: () => onDelete?.(node.id) }];
     if (node.type === 'folder') return [
       { kind: 'item', label: t('vault:tree.connectAll'), hint: t('vault:tree.connectAllHint'), disabled: !onConnectAll, onSelect: () => onConnectAll?.(node.id) },
-      { kind: 'separator' }, ...createEntries(node.id, t('vault:tree.newConnectionIn', { name: node.name })), { kind: 'separator' }, ...edit];
+      { kind: 'separator' }, ...createEntries(node.id, t('vault:tree.newConnectionIn', { name: node.name })), { kind: 'separator' }, ...edit, ...remove];
     const off = Boolean(node.disabled);
     return [{ kind: 'item', label: t('common:actions.connect'), hint: off ? t('vault:disabled') : 'Enter', disabled: !onConnect || off, onSelect: () => onConnect?.(node.id) },
       ...(node.protocol === 'ssh' && onOpenFiles ? [{ kind: 'item' as const, label: t('vault:tree.openFiles'), disabled: off, onSelect: () => onOpenFiles(node.id) }] : []),
@@ -169,7 +173,7 @@ export function VaultTree({ nodes, selectedNodeId, disabled, onSelect, onConnect
       ...(node.protocol === 'ssh' && containers ? [{ kind: 'item' as const, label: t('vault:tree.showRuntimes'), disabled: off, onSelect: () => { if (!expandedHosts.has(node.id)) toggleHost(node.id); else containers.onExpand(node.id); } },
         { kind: 'item' as const, label: t('vault:tree.openContainerView'), disabled: off || !onOpenContainerView, onSelect: () => onOpenContainerView?.(node.id) }] : []), ...edit,
       { kind: 'item', label: off ? t('vault:tree.enable') : t('vault:tree.disable'), hint: off ? undefined : t('vault:tree.disableHint'), disabled: !onToggleDisabled, onSelect: () => onToggleDisabled?.(node.id) },
-      { kind: 'separator' }, ...createEntries(parentFolderId(nodes, node.id) ?? '', t('vault:tree.newConnectionBeside'))];
+      { kind: 'separator' }, ...createEntries(parentFolderId(nodes, node.id) ?? '', t('vault:tree.newConnectionBeside')), ...remove];
   };
   const openMenu = (x: number, y: number, node: VaultNode | null) => { if (!disabled) setMenu({ x, y, node }); };
   const renderNode = (node: VaultNode, depth: number, path?: string): React.ReactNode => <li key={node.id}>
@@ -194,6 +198,7 @@ export function VaultTree({ nodes, selectedNodeId, disabled, onSelect, onConnect
           onKeyDown={event => {
             if (event.key === 'Enter' && node.type === 'connection' && onConnect) { event.preventDefault(); onConnect(node.id); }
             if (event.key === 'F2' && onRename) { event.preventDefault(); beginRename(node); }
+            if (event.key === 'Delete' && onDelete) { event.preventDefault(); onDelete(node.id); }
             if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
               event.preventDefault();
               const rect = event.currentTarget.getBoundingClientRect();

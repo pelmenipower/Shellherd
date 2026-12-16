@@ -4,6 +4,10 @@ Alle nennenswerten Änderungen an Shellherd (bis 0.9.0 unter dem Namen Terminus)
 MAJOR für inkompatible Änderungen (z. B. am Vault-Format), MINOR für neue Funktionen, PATCH für Fehlerbehebungen.
 Jede Version braucht hier einen Abschnitt `## [x.y.z] – JJJJ-MM-TT`; der Build bricht sonst ab.
 
+## [0.38.1] – 2026-12-11
+
+- Neu: Verbindungen und Ordner lassen sich direkt im Baum löschen, per Rechtsklick → „Löschen“ oder mit Entf. Ein Dialog fragt vorher nach, bei Sprunghosts mit Hinweis auf die betroffenen Verbindungen. Das geht auch, ohne den Editor zu öffnen.
+
 ## [0.38.0] – 2026-12-09
 
 - Behoben: Ein Abgleich mit dem Server schloss offene Sitzungen und Nebenfenster, setzte Ansicht und Layout zurück und verwarf Toolbar-Befehle, Workspace-Fenster, Startbefehle, Weiterleitungen und Auto-Upload. Der Abgleich lässt jetzt alles offen und behält diese lokalen Teile.

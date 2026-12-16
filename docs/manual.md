@@ -52,7 +52,7 @@ connection. They appear in the connection list, terminal tabs and
 connection picker. Changes also apply to tabs that are already running and are saved
 in the encrypted vault; existing vaults use the terminal icon.
 The edit icon of a row opens the properties. Unsaved
-input is protected when you switch away. Folders can be renamed directly with F2.
+input is protected when you switch away. Folders can be renamed directly with F2. Delete connections and folders with right-click → “Delete” or the Del key; a dialog asks first.
 Right-click → `Disable` grays out a connection: it can no longer be
 opened, `Connect all` and workspaces skip it, and credentials are
 kept. Tabs that are already running stay open. `Enable` releases it again.

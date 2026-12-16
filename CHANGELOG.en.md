@@ -4,6 +4,10 @@ All notable changes to Shellherd (called Terminus up to 0.9.0). Version numbers 
 MAJOR for incompatible changes (e.g. to the vault format), MINOR for new features, PATCH for bug fixes.
 Every version needs a section `## [x.y.z] – YYYY-MM-DD` here; the build fails otherwise.
 
+## [0.38.1] – 2026-12-11
+
+- New: Delete connections and folders right in the tree with right-click → “Delete” or the Del key. A dialog asks first and names the connections that use a jump host. No need to open the editor.
+
 ## [0.38.0] – 2026-12-09
 
 - Fixed: A sync with the server closed open sessions and secondary windows, reset the view and layout, and dropped toolbar commands, workspace windows, startup commands, forwards and auto upload. The sync now leaves everything open and keeps these local parts.

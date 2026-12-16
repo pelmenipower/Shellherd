@@ -1,7 +1,7 @@
 ﻿import { useEffect, useId, useRef, useState } from 'react';
 import type { FolderNode } from '../../../shared/vault/types';
 import { BusyButton } from './BusyButton';
-import { ConfirmDialog } from './ConfirmDialog';
+import { DeleteNodeDialog } from './DeleteNodeDialog';
 import { useT } from '../i18n';
 import './editor-ui.css';
 
@@ -63,9 +63,7 @@ export function FolderEditor({ folder, busy, onSave, onDelete, onDirtyChange, on
         <p>{t('vault:folderEditor.manageHint')}</p>
         <button className="danger-button" type="button" disabled={busy} onClick={() => setConfirmDelete(true)}>{t('vault:folderEditor.deleteFolder')}</button>
       </details>
-      {confirmDelete && <ConfirmDialog title={t('vault:folderEditor.confirmTitle', { name: folder.name })}
-        description={t('vault:folderEditor.confirmDescription')}
-        busy={busy} onCancel={() => setConfirmDelete(false)} onConfirm={() => {
+      {confirmDelete && <DeleteNodeDialog node={folder} nodes={[folder]} busy={busy} onCancel={() => setConfirmDelete(false)} onConfirm={() => {
           void onDelete().then(success => { if (success) setConfirmDelete(false); });
         }} />}
     </section>

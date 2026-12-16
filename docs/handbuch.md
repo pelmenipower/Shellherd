@@ -51,7 +51,7 @@ Verbindung verfügbar. Sie erscheinen in Verbindungsliste, Terminal-Tabs und
 Verbindungsauswahl. Änderungen gelten auch für bereits laufende Tabs und werden
 im verschlüsselten Vault gespeichert; bestehende Vaults verwenden das Terminalsymbol.
 Über das Bearbeiten-Symbol einer Zeile öffnest du die Eigenschaften. Ungespeicherte
-Eingaben sind beim Wechsel geschützt. Ordner lassen sich über F2 direkt umbenennen.
+Eingaben sind beim Wechsel geschützt. Ordner lassen sich über F2 direkt umbenennen. Verbindungen und Ordner löschst du per Rechtsklick → „Löschen“ oder mit Entf; vorher fragt ein Dialog nach.
 Rechtsklick → `Deaktivieren` graut eine Verbindung aus: Sie lässt sich nicht mehr
 öffnen, `Alle verbinden` und Workspaces überspringen sie, Zugangsdaten bleiben
 erhalten. Bereits laufende Tabs bleiben offen. `Aktivieren` gibt sie wieder frei.
