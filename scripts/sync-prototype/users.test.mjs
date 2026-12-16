@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -168,7 +168,9 @@ it('keeps a device id active in one account only: 412 at account creation, 409 a
   // The session is found through the device, so it opens in the one account that has it.
   const winner = owners[0] ? 'bob' : 'carol'; expect((await sessionRaw(ctx, racer)).json.username).toBe(winner);
   // Same race through account creation against password enrollment.
-  const second = createDeviceIdentity(); const mixed = await Promise.all([createRaw(ctx, second, { secret: link.secret, username: 'frank' }), passwordRaw(ctx, second, 'bob')]);
+  const second = createDeviceIdentity(); const attempts = [() => createRaw(ctx, second, { secret: link.secret, username: 'frank' }), () => passwordRaw(ctx, second, 'bob')];
+  // Both paths share the one-scrypt budget (B5): the side that found it busy gets 429 and tries once more, as a client would.
+  const mixed = await Promise.all(attempts.map(async attempt => { const first = await attempt(); return first.status === 429 ? attempt() : first; }));
   expect(mixed.map(r => r.status).filter(code => code === 201)).toHaveLength(1); expect(mixed.map(r => r.status).filter(code => code === 412 || code === 409)).toHaveLength(1);
 }, 90_000);
 it('answers a repeated account creation of the same device with 200 and changes nothing (B6)', async () => {
@@ -267,6 +269,17 @@ it('removes an account with its directory and sessions; the next start clears le
   expect((await readdir(join(ctx.root, 'users'))).sort()).toEqual([a.namespace, 'stray'].sort());
   expect(errors.mock.calls.flat().join('\n')).toContain('Ignoring unknown user directory stray');
   expect(await store(next).openSession(a.identity)).toMatchObject({ username: 'admin' });
+}, 60_000);
+it('restores at the next start a removed-named directory whose user is still registered (failed rename back)', async () => {
+  const ctx = await setup(); const a = await admin(ctx); const b = await member(ctx, a, 'bob'); const id = await b.store.put(syncObject(1));
+  await ctx.server.close();
+  // A removal whose register step and rename back both failed leaves the data only under the removed name.
+  await rename(join(ctx.root, 'users', b.namespace), join(ctx.root, 'users', `${b.namespace}.removed-${'b'.repeat(16)}`));
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const next = await setup({ root: ctx.root, serverId: ctx.serverId });
+  expect((await readdir(join(ctx.root, 'users'))).sort()).toEqual([a.namespace, b.namespace].sort());
+  expect(errors.mock.calls.flat().join('\n')).toContain(`Restored user directory ${b.namespace}`);
+  const again = store(next); await again.openSession(b.identity); expect(await again.list()).toContain(id);
 }, 60_000);
 it('guards the admin routes: members get 403, bad signatures, replayed nonces and dot names are refused', async () => {
   const ctx = await setup(); const a = await admin(ctx); const b = await member(ctx, a, 'bob');

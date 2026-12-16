@@ -84,7 +84,12 @@ export async function createSyncServer({ directory, serverId, namespace, devices
     // Startup care: leftovers of an interrupted removal go; directories no user owns are kept and reported (never loaded, never deleted).
     const known = new Set(registry.list().map(user => user.namespace));
     for (const name of await readdir(directory)) {
-      if (/^[a-zA-Z0-9_-]{1,100}\.removed-[a-f0-9]{16}$/.test(name)) { await rm(join(directory, name), { recursive: true, force: true }); continue; }
+      const removed = /^([a-zA-Z0-9_-]{1,100})\.removed-[a-f0-9]{16}$/.exec(name);
+      if (removed) {
+        // Still registered and its directory gone: a removal failed after the rename, so the data comes back instead of being deleted.
+        if (known.has(removed[1]) && !(await readdir(directory)).includes(removed[1])) { await rename(join(directory, name), join(directory, removed[1])); console.error(`Restored user directory ${removed[1]}`); continue; }
+        await rm(join(directory, name), { recursive: true, force: true }); continue;
+      }
       if (!known.has(name)) console.error(`Ignoring unknown user directory ${name}`);
     }
     for (const view of registry.list()) states.set(view.username, await loadUser(view));
@@ -505,7 +510,11 @@ export async function createSyncServer({ directory, serverId, namespace, devices
     try { await state.store.close(); await rename(state.directory, removed); }
     catch (error) { await restore(); throw error; }
     try { await registry.remove(actor, username); }
-    catch (error) { try { await rename(removed, state.directory); } catch { /* the directory stays under its removed name */ } await restore(); throw error; }
+    catch (error) {
+      // Without the rename back, reloading would create an empty directory and the next start would delete the real data; that start restores it instead.
+      try { await rename(removed, state.directory); } catch { console.error(`Could not rename ${removed} back; restart the server to restore it`); throw error; }
+      await restore(); throw error;
+    }
     await rm(removed, { recursive: true, force: true }).catch(() => console.error(`Could not delete ${removed}; it is removed at the next start`));
   }
   server.requestTimeout = 15_000; server.headersTimeout = 5000; server.keepAliveTimeout = 2000; server.maxConnections = 256; server.maxHeadersCount = 32;
