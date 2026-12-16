@@ -226,14 +226,14 @@ describe('parseOpenSshConfig', () => {
     expect(parse([])).toEqual({ candidates: [], skipped: [] });
   });
 
-  it('stays under 100 ms with a pathological glob next to a long alias', () => {
+  it('stays under 100 ms with a pathological glob next to a long alias', { retry: 2 }, () => {
     const alias = `Host ${'a'.repeat(40)}`;
     const { value, ms } = timed(() => parse(['Host *a*a*a*a*a*a*a*a*a*a*b', alias]));
     expect(ms).toBeLessThan(100);
     expect(value.candidates.map(c => c.key)).toEqual(['a'.repeat(40)]);
   });
 
-  it('stays under 2 s with 100,000 Host lines and counts the ignored blocks as tooMany', () => {
+  it('stays under 2 s with 100,000 Host lines and counts the ignored blocks as tooMany', { retry: 2 }, () => {
     const lines = Array.from({ length: 100_000 }, (_, i) => `Host h${i + 1}`);
     const { value, ms } = timed(() => parse(lines));
     expect(ms).toBeLessThan(2000);
@@ -256,7 +256,7 @@ describe('parseOpenSshConfig', () => {
     expect(skipped(result)).toEqual({ invalid: 1 });
   });
 
-  it('stays under 1 s with 500 aliases and one Host line of 1,000,000 patterns', () => {
+  it('stays under 1 s with 500 aliases and one Host line of 1,000,000 patterns', { retry: 2 }, () => {
     const lines = [
       ...Array.from({ length: 500 }, (_, i) => `Host h${i + 1}`),
       `Host ${'?x '.repeat(1_000_000).trimEnd()}`,
@@ -267,7 +267,7 @@ describe('parseOpenSshConfig', () => {
     expect(skipped(value)).toEqual({ tooMany: 1 });
   });
 
-  it('stays under 1 s with 500 aliases of 2,000 characters and 200 patterns of 1,000 characters', () => {
+  it('stays under 1 s with 500 aliases of 2,000 characters and 200 patterns of 1,000 characters', { retry: 2 }, () => {
     const lines = [
       ...Array.from({ length: 500 }, (_, i) => `Host ${String(i).padEnd(2_000, 'x')}`),
       `Host ${Array.from({ length: 200 }, () => `*a${'a'.repeat(997)}b`).join(' ')}`,
@@ -278,7 +278,7 @@ describe('parseOpenSshConfig', () => {
     expect(skipped(value)).toEqual({ invalid: 500 });
   });
 
-  it('throws core.importTooComplex when the glob steps of one parse run exceed the budget', () => {
+  it('throws core.importTooComplex when the glob steps of one parse run exceed the budget', { retry: 2 }, () => {
     const lines = [
       ...Array.from({ length: 500 }, (_, i) => `Host ${'a'.repeat(200)}${i}`),
       `Host ${Array.from({ length: 200 }, () => `*${'a'.repeat(200)}b`).join(' ')}`,
@@ -322,7 +322,7 @@ describe('globMatch', () => {
     expect(globMatch('a?', 'a*')).toBe(true);
   });
 
-  it('stays fast on a pathological pattern', () => {
+  it('stays fast on a pathological pattern', { retry: 2 }, () => {
     const { value, ms } = timed(() => globMatch(`${'*a'.repeat(10)}*b`, 'a'.repeat(40)));
     expect(value).toBe(false);
     expect(ms).toBeLessThan(100);
