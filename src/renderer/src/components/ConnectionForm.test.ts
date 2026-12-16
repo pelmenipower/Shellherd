@@ -88,3 +88,11 @@ describe('ConnectionForm tabs', () => {
     expect(render()).not.toContain('Löschen…');
   });
 });
+
+describe('ConnectionForm connect button', () => {
+  // Local shells connect like every other entry; the tree menu also says "Verbinden".
+  it.each(['powershell', 'cmd', 'bash', 'zsh', 'fish'])('labels %s with Verbinden', protocol => {
+    const connection = { id: 'l', type: 'connection', protocol, name: 'local', tags: [] } as unknown as ConnectionNode;
+    expect(render({ connection, protocol, onConnect: () => {} })).toMatch(/class="primary-button"[^>]*>Verbinden</);
+  });
+});
