@@ -30,7 +30,7 @@ import { ContextMenu } from './components/ContextMenu';
 import type { ContextMenuEntry } from './components/ContextMenu';
 import { FolderEditor } from './components/FolderEditor';
 import type { FolderEditorValues } from './components/FolderEditor';
-import { DEFAULT_FOLDER_ICON } from '../../shared/vault/appearance';
+import { applyFolderEdit } from './folder-edit';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { DeleteNodeDialog } from './components/DeleteNodeDialog';
 import { ToastStack } from './components/Toast';
@@ -591,17 +591,7 @@ export default function App() {
     if (!vault || busy || selectedNode?.type !== 'folder') return false;
     return persistVault({
       ...vault,
-      nodes: updateNode(vault.nodes, selectedNode.id, (node) => {
-        if (node.type !== 'folder') return node;
-        const rest: FolderNode = { ...node };
-        delete rest.comment; delete rest.icon; delete rest.color;
-        return {
-          ...rest, name: name.trim(),
-          ...(comment.trim() ? { comment: comment.trim() } : {}),
-          ...(icon !== DEFAULT_FOLDER_ICON ? { icon } : {}),
-          ...(color ? { color } : {}),
-        };
-      }),
+      nodes: updateNode(vault.nodes, selectedNode.id, (node) => node.type !== 'folder' ? node : applyFolderEdit(node, { name, comment, icon, color })),
     });
   }
 

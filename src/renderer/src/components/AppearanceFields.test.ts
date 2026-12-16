@@ -30,4 +30,18 @@ describe('AppearanceFields', () => {
     expect(html).toContain('id="x-color-error"');
     expect(html).toContain('x-color-value x-color-error');
   });
+  it('shows the default value and the colour input markup without colour', () => {
+    const html = render();
+    expect(html).toContain('>Standard</span>');
+    expect(html).toMatch(/<input type="color" id="x-color"/);
+    expect(html).not.toContain('aria-invalid');
+  });
+  it('flags the colour input invalid on a colour error', () => {
+    expect(render({ error: { field: 'color', message: 'Fehler' } })).toContain('aria-invalid="true"');
+  });
+  it('renders only the icon error for an icon error', () => {
+    const html = render({ error: { field: 'icon', message: 'F' } });
+    expect(html).toContain('id="x-icon-error"');
+    expect(html).not.toContain('x-color-error');
+  });
 });
