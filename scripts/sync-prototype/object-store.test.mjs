@@ -55,7 +55,8 @@ it('answers 409 while an operation runs', async () => {
   await scratch(async directory => {
     const store = await open(directory); const id = (await store.put('keep')).id;
     const first = store.put('a'.repeat(MAX)); const second = store.put('second'); const third = store.remove(id);
-    expect([await status(first), await status(second), await status(third)]).toEqual([0, 409, 409]);
+    // Settle all three at once: awaiting them one by one leaves the later rejections unhandled for a while.
+    expect(await Promise.all([status(first), status(second), status(third)])).toEqual([0, 409, 409]);
     expect(await status(store.remove('f'.repeat(64)))).toBe(404);
     await store.remove(id); expect(store.has(id)).toBe(false);
   });
