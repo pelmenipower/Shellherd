@@ -169,8 +169,8 @@ it('keeps a device id active in one account only: 412 at account creation, 409 a
   const winner = owners[0] ? 'bob' : 'carol'; expect((await sessionRaw(ctx, racer)).json.username).toBe(winner);
   // Same race through account creation against password enrollment.
   const second = createDeviceIdentity(); const attempts = [() => createRaw(ctx, second, { secret: link.secret, username: 'frank' }), () => passwordRaw(ctx, second, 'bob')];
-  // Both paths share the one-scrypt budget (B5): the side that found it busy gets 429 and tries once more, as a client would.
-  const mixed = await Promise.all(attempts.map(async attempt => { const first = await attempt(); return first.status === 429 ? attempt() : first; }));
+  // Both paths share the one-scrypt budget (B5): the side that found it busy gets 429 and retries until the budget is free, as a client honouring Retry-After would.
+  const mixed = await Promise.all(attempts.map(async attempt => { for (let round = 0; ; round += 1) { const result = await attempt(); if (result.status !== 429 || round >= 50) return result; await new Promise(resolve => setTimeout(resolve, 100)); } }));
   expect(mixed.map(r => r.status).filter(code => code === 201)).toHaveLength(1); expect(mixed.map(r => r.status).filter(code => code === 412 || code === 409)).toHaveLength(1);
 }, 90_000);
 it('answers a repeated account creation of the same device with 200 and changes nothing (B6)', async () => {
