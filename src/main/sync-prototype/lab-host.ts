@@ -7,7 +7,8 @@ import { isDeviceName } from '../../shared/device-name';
 import { normalizeRecoveryCode } from '../../shared/recovery-code';
 import { VAULT_PASSWORD_MIN_LENGTH } from '../../shared/vault-password';
 import { FINGERPRINT_RE } from '../../shared/sync-lab';
-import type { SyncLabReply, SyncLabState } from '../../shared/sync-lab';
+import type { SyncAdminUser, SyncLabErrorCode, SyncLabReply, SyncLabState, SyncTeamLink } from '../../shared/sync-lab';
+import { formatJoinLink, parseJoinLink } from '../../shared/join-link';
 import { normalizeSyncServerUrl } from '../../shared/sync-server-url.mjs';
 import { inviteEnrollSecret } from './vault-sync-crypto';
 import type { SyncDevice } from './vault-sync-crypto';
@@ -37,7 +38,13 @@ export interface AccountDriver {
   enroll(identity: RemoteIdentity, input: { username: string; password: string; name: string; ephemeral: boolean }): Promise<unknown>;
   enrollWithInvite(identity: RemoteIdentity, input: { secret: string; name: string; ephemeral: boolean }): Promise<{ username: string } & Record<string, unknown>>;
   invite(identity: RemoteIdentity, input: { secret: string; object: string | null }): Promise<{ expiresAt: number }>;
-  openSession(identity: RemoteIdentity): Promise<{ signedIn: true; expiresAt: number; device: string }>;
+  createAccount(identity: RemoteIdentity, input: { kind: 'setup' | 'team'; secret: string; username: string; password: string; name: string; ephemeral: boolean }): Promise<{ username: string; namespace: string; role: 'admin' | 'member' }>;
+  openSession(identity: RemoteIdentity): Promise<{ signedIn: true; expiresAt: number; device: string; username?: string; namespace?: string; role?: 'admin' | 'member' }>;
+  adminUsers(): Promise<(Omit<SyncAdminUser, 'createdVia'> & { createdVia: string })[]>;
+  adminUser(identity: RemoteIdentity, input: { username: string; action: 'disable' | 'enable' | 'remove' }): Promise<unknown>;
+  adminTeamLinks(): Promise<SyncTeamLink[]>;
+  adminCreateTeamLink(identity: RemoteIdentity, input: { expiresInDays: number; maxUses: number | null }): Promise<{ id: string; secret: string; expiresAt: number }>;
+  adminRevokeTeamLink(identity: RemoteIdentity, id: string): Promise<unknown>;
   devices(): Promise<DeviceEntry[]>; revoke(identity: RemoteIdentity, id: string): Promise<unknown>;
   list(): Promise<unknown>; get?(id: string): Promise<string>; put?(wire: string): Promise<string>; remove?(id: string): Promise<boolean>; close(): void;
 }
@@ -49,10 +56,14 @@ export type SyncVaultOutcome = VaultSyncResult | { removedForeign: number } | { 
 const digestOf = (key: Buffer, password: string): Buffer => createHmac('sha256', key).update(password.normalize('NFKC')).digest();
 type ServerInfo = NonNullable<SyncLabState['server']>;
 type Loaded = { identity: RemoteIdentity; persistent: boolean };
-type Failure = { code: 'connection' | 'unavailable' | 'identity' | 'authentication' | 'limit' | 'stale' | 'enrolledElsewhere' | 'syncRoster' | 'invite' | 'enrollmentLocked' };
+type Failure = { code: 'connection' | 'unavailable' | 'identity' | 'authentication' | 'limit' | 'stale' | 'enrolledElsewhere' | 'syncRoster' | 'invite' | 'enrollmentLocked' | 'accountDisabled' };
 const failure = (code: Failure['code']): Failure & { host: true } => ({ code, host: true });
 const isFailure = (error: unknown): error is Failure & { host: true } => !!error && typeof error === 'object' && 'host' in error && error.host === true;
 const statusOf = (error: unknown): number | undefined => error && typeof error === 'object' && 'status' in error && typeof error.status === 'number' ? error.status : undefined;
+const codeOf = (error: unknown): string | undefined => error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' ? error.code : undefined;
+/** Server `createdVia` is `migrated`, `setup` or `team:<id>`; the renderer only sees the kind. */
+const viaOf = (via: string): SyncAdminUser['createdVia'] => via === 'migrated' ? 'migrated' : via.startsWith('team') ? 'team' : 'setup';
+const USERNAME_NEW = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}$/;
 const syncCodes = { locked: 'syncLocked', changed: 'syncChanged', history: 'syncHistory', wrongVault: 'syncWrongVault', recovery: 'syncRecovery', limit: 'syncLimit', conflict: 'syncConflict', bindings: 'syncBindings', syncKey: 'syncKey', recoveryCode: 'syncRecoveryCode', migrate: 'syncMigrate',
   rotated: 'syncRotated', rotateBlocked: 'syncRotateBlocked', rotateRaced: 'syncRotateRaced', inviteKey: 'syncInviteKey',
   foreignKey: 'syncForeignKey', otherServer: 'syncOtherServer', platform: 'syncPlatform', interactive: 'syncInteractive' } as const;
@@ -61,6 +72,10 @@ interface Connection {
   account?: AccountDriver; signedIn?: SyncLabState['account']; sync?: SyncLabState['sync']; foreign?: string[]; passwordDigest?: { key: Buffer; digest: Buffer };
   /** Sync-key carrying enrollment code (K12): a Buffer so it can be zeroed. */
   inviteCode?: Buffer; invitesIssued: number; ownInvited?: ReadonlySet<string>; rotationAdvised?: boolean; hints?: Hints;
+  /** Storage namespace of the signed-in user; absent (old server) means the server namespace (B1). */
+  vaultNamespace?: string; role?: 'admin' | 'member'; admin?: SyncLabState['admin'];
+  /** Team link secret and its certificate fingerprint: held only here, zeroed on wipe, close, reset and after the account exists. */
+  joinToken?: Buffer; joinFingerprint?: string; joinLink?: NonNullable<SyncLabState['joinLink']>;
   store?: RemoteIdentityStore; loaded?: Loaded; enrolled?: SyncLabState['enrolled']; enrolledElsewhere?: string; expiresAt?: number; roster?: DeviceEntry[]; devices?: SyncLabState['devices'];
 }
 /** The one certificate rejection a dialog may confirm (K10). */
@@ -69,12 +84,12 @@ export class SyncLabHost {
   #connection?: Connection;
   #pendingCertificate?: PendingCertificate;
   constructor(private readonly probe?: (serverUrl: string, allowPrivateHttp: boolean, signal: AbortSignal) => Promise<ServerInfo>,
-    private readonly createAccount?: (info: ServerInfo, signal: AbortSignal) => AccountDriver,
+    private readonly accountFactory?: (info: ServerInfo, signal: AbortSignal) => AccountDriver,
     private readonly syncVault?: (account: AccountDriver, info: ServerInfo, signal: AbortSignal, request: SyncVaultRequest, device: SyncDevice | undefined) => Promise<SyncVaultOutcome | undefined>,
     private readonly matchesVaultPassword?: (password: string) => Promise<boolean | undefined>,
     private readonly identity?: () => RemoteIdentityStore,
     private readonly trust?: HostTrust) {}
-  get enabled(): boolean { return Boolean(this.probe && this.createAccount && this.identity); }
+  get enabled(): boolean { return Boolean(this.probe && this.accountFactory && this.identity); }
   /** True while a dialog or run holds the connection. */
   get active(): boolean { return this.#connection !== undefined; }
   /** Renderer-visible state of a connection; never contains keys, tokens or the recovery code. */
@@ -84,6 +99,7 @@ export class SyncLabHost {
       ...(c.signedIn ? { account: c.signedIn } : {}), ...(c.sync ? { sync: c.sync } : {}),
       ...(c.enrolled ? { enrolled: c.enrolled } : {}), ...(c.enrolledElsewhere ? { enrolledElsewhere: c.enrolledElsewhere } : {}),
       ...(c.loaded ? { identity: { fingerprint: c.loaded.identity.id, persistent: c.loaded.persistent } } : {}), ...(c.devices ? { devices: c.devices } : {}),
+      ...(c.joinLink ? { joinLink: c.joinLink } : {}), ...(c.admin ? { admin: c.admin } : {}),
       ...(c.inviteCode ? { inviteKey: true as const } : {}), ...(c.rotationAdvised ? { rotationAdvised: true as const } : {}),
       ...(c.hints?.newDevices.length ? { newDevices: c.hints.newDevices } : {}), ...(c.hints?.revived.length ? { revived: c.hints.revived } : {}),
     };
@@ -96,12 +112,27 @@ export class SyncLabHost {
   #failed(c: Connection, error: unknown): SyncLabReply {
     if (this.#connection !== c || (isFailure(error) && error.code === 'stale')) return { ok: false, code: 'stale' };
     if (isFailure(error)) return { ok: false, code: error.code };
+    if (codeOf(error) === 'encoded') return { ok: false, code: 'encoded' };
     const status = statusOf(error);
     if (status === 401) {
-      c.account?.close(); c.account = undefined; c.signedIn = undefined; c.expiresAt = undefined; c.roster = undefined; c.devices = undefined; c.hints = undefined;
+      c.account?.close(); c.account = undefined; c.signedIn = undefined; c.expiresAt = undefined; c.roster = undefined; c.devices = undefined; c.hints = undefined; c.admin = undefined; c.role = undefined;
       return { ok: false, code: 'authentication', state: this.#state(c) };
     }
     return { ok: false, code: status === 429 ? 'limit' : 'connection' };
+  }
+  /** Takes expiry, role and storage namespace from a session reply; a changed namespace is a connection problem (B1). */
+  #apply(c: Connection, session: { expiresAt: number; namespace?: string; role?: 'admin' | 'member' }): void {
+    if (session.namespace !== undefined) {
+      if (c.vaultNamespace !== undefined && c.vaultNamespace !== session.namespace) throw failure('connection');
+      c.vaultNamespace = session.namespace;
+    }
+    c.expiresAt = session.expiresAt; c.role = session.role;
+    if (c.signedIn) { const { role: _old, ...rest } = c.signedIn; c.signedIn = { ...rest, ...(c.role ? { role: c.role } : {}) }; }
+  }
+  /** Server info with the storage namespace of the user: the frame of `.sync-state` and the keybox (B1). */
+  #vaultInfo(c: Connection): ServerInfo { return { ...c.info!, namespace: c.vaultNamespace ?? c.info!.namespace }; }
+  #signedIn(c: Connection, username: string, name: string, persistent: boolean): NonNullable<SyncLabState['account']> {
+    return { signedIn: true, username, ...(c.role ? { role: c.role } : {}), device: { fingerprint: c.loaded!.identity.id, name, persistent } };
   }
   /** Opens a device session; one retry on 401 with a fresh challenge, a second 401 forgets the enrollment (B6). */
   async #open(c: Connection, account: AccountDriver): Promise<void> {
@@ -109,9 +140,10 @@ export class SyncLabHost {
     for (let attempt = 0; ; attempt++) {
       try {
         const session = await account.openSession(identity); this.#live(c);
-        c.expiresAt = session.expiresAt; return;
+        this.#apply(c, session); return;
       } catch (error) {
         this.#live(c);
+        if (statusOf(error) === 403) throw failure('accountDisabled'); // Disabled by the admin: the enrollment stays.
         if (statusOf(error) !== 401) throw error;
         if (attempt === 1) {
           c.store?.forgetEnrollment(c.info!.serverId, c.info!.serverUrl); c.enrolled = undefined;
@@ -160,12 +192,16 @@ export class SyncLabHost {
   }
   async connect(owner: number, raw: unknown): Promise<SyncLabReply> {
     if (!this.enabled || !this.probe || !this.identity) return { ok: false, code: 'unavailable' };
-    const parsed = z.object({ kind: z.literal('connect'), clientId: token, serverUrl: z.string().max(2048), privateNetwork: z.boolean().optional() }).strict().safeParse(raw);
+    const parsed = z.object({ kind: z.literal('connect'), clientId: token, serverUrl: z.string().max(2048), privateNetwork: z.boolean().optional(), joinLink: z.string().max(2048).optional() }).strict().safeParse(raw);
     const url = parsed.success ? normalizeSyncServerUrl(parsed.data.serverUrl, { loopback: true, private: parsed.data.privateNetwork === true }) : null;
     if (!parsed.success || !url) return { ok: false, code: 'invalid' };
+    // The main parses the link itself; the server URL must be the one the link names.
+    const link = parsed.data.joinLink === undefined ? undefined : parseJoinLink(parsed.data.joinLink);
+    if (parsed.data.joinLink !== undefined && (!link || url !== `${link.server}/`)) return { ok: false, code: 'invalid' };
     if (this.#connection) return { ok: false, code: 'stale' };
     const privateNetwork = parsed.data.privateNetwork === true;
-    const connection: Connection = { owner, clientId: parsed.data.clientId, controller: new AbortController(), invitesIssued: 0 };
+    const connection: Connection = { owner, clientId: parsed.data.clientId, controller: new AbortController(), invitesIssued: 0,
+      ...(link ? { joinToken: Buffer.from(link.code, 'hex'), joinLink: { host: new URL(link.server).hostname, certificate: link.fingerprint !== undefined }, ...(link.fingerprint ? { joinFingerprint: link.fingerprint } : {}) } : {}) };
     let attemptSince: number | undefined;
     this.#connection = connection;
     try {
@@ -181,18 +217,25 @@ export class SyncLabHost {
       // Relay protection: never open a session for another URL without explicit confirmation (K10, C1).
       // Same origin with another namespace (server reset): not another address, so enroll normally and replace the entry (N7).
       else if (!e) connection.enrolledElsewhere = connection.store.enrolledElsewhere(info.serverId, info.serverUrl);
+      if (info.users !== true) this.#wipeJoin(connection); // No accounts here: the link token is useless.
+      connection.joinFingerprint = undefined; // Connected without a rejection: the local trust decides, the link value is dropped (E11).
       return { ok: true, state: this.#state(connection) };
     } catch (error) {
       if (this.#connection !== connection) return { ok: false, code: 'stale' };
       this.#connection = undefined;
+      const joinFingerprint = connection.joinFingerprint; this.#wipe(connection);
+      if (!isFailure(error) && codeOf(error) === 'encoded') return { ok: false, code: 'encoded' };
       if (!isFailure(error) && attemptSince !== undefined) {
         const hostname = new URL(url).hostname.toLowerCase();
         const rejection = this.trust?.rejectionSince(hostname, attemptSince);
         if (rejection) {
           const previous = this.trust?.pinned(hostname);
-          const certificate = { hostname, fingerprint: rejection.fingerprint, validTo: rejection.validTo, ...(previous ? { previous } : {}) };
+          // The link fingerprint only replaces the comparison; an existing pin goes first (E11).
+          const linked = joinFingerprint !== undefined && !previous;
+          if (linked && joinFingerprint !== rejection.fingerprint) { this.#pendingCertificate = undefined; return { ok: false, code: 'certificateMismatch' }; }
+          const certificate = { hostname, fingerprint: rejection.fingerprint, validTo: rejection.validTo, ...(previous ? { previous } : {}), ...(linked ? { fromLink: true as const } : {}) };
           // A run of the coordinator (negative owner) is never confirmable by a dialog.
-          this.#pendingCertificate = owner >= 0 ? { owner, clientId: parsed.data.clientId, ...certificate, at: rejection.at } : undefined;
+          this.#pendingCertificate = owner >= 0 ? { owner, clientId: parsed.data.clientId, hostname, fingerprint: rejection.fingerprint, validTo: rejection.validTo, ...(previous ? { previous } : {}), at: rejection.at } : undefined;
           return { ok: false, code: previous ? 'certificateChanged' : 'certificate', certificate };
         }
       }
@@ -210,7 +253,7 @@ export class SyncLabHost {
     return { ok: true, state: { phase: 'idle' } };
   }
   async signIn(owner: number, raw: unknown): Promise<SyncLabReply> {
-    if (!this.enabled || !this.createAccount) return { ok: false, code: 'unavailable' };
+    if (!this.enabled || !this.accountFactory) return { ok: false, code: 'unavailable' };
     const parsed = z.object({ kind: z.literal('signIn'), clientId: token, username: z.string().regex(/^[a-zA-Z0-9_.-]{1,64}$/), password: z.string().min(1).max(1024), deviceName: z.string().max(1024), confirmElsewhere: z.literal(true).optional() }).strict().safeParse(raw);
     if (!parsed.success || !isDeviceName(parsed.data.deviceName)) return { ok: false, code: 'invalid' };
     const current = this.#own(owner, parsed.data.clientId);
@@ -222,30 +265,30 @@ export class SyncLabHost {
       // Never send the vault password to the server; undefined means the vault is locked, so no check is possible.
       const same = await this.matchesVaultPassword?.(password); this.#live(current);
       if (same === true) return { ok: false, code: 'samePassword' };
-      const account = current.account = this.createAccount(current.info, current.controller.signal);
+      const account = current.account = this.accountFactory(current.info, current.controller.signal);
       enrolling = true; await account.enroll(identity, { username, password, name: deviceName, ephemeral: !persistent }); enrolling = false; this.#live(current);
       const session = await account.openSession(identity); this.#live(current);
-      current.expiresAt = session.expiresAt;
-      current.store!.rememberEnrollment({ serverId: current.info.serverId, namespace: current.info.namespace, serverUrl: current.info.serverUrl, username, name: deviceName, enrolledAt: Date.now() }); remembered = true;
+      this.#apply(current, session);
+      current.store!.rememberEnrollment({ serverId: current.info.serverId, namespace: current.info.namespace, serverUrl: current.info.serverUrl, username, name: deviceName, enrolledAt: Date.now() }); remembered = true; this.#wipeJoin(current);
       { const key = randomBytes(32); current.passwordDigest = { key, digest: digestOf(key, password) }; } // Held after every sign-in, checked or not (E3).
       await account.list(); this.#live(current); // Verify access, never upload a Vault as a side effect of sign-in.
       await this.#roster(current, false);
       current.enrolled = { username, name: deviceName }; current.enrolledElsewhere = undefined;
-      current.signedIn = { signedIn: true, username, device: { fingerprint: identity.id, name: deviceName, persistent } };
+      current.signedIn = this.#signedIn(current, username, deviceName, persistent);
       return { ok: true, state: this.#state(current) };
     } catch (error) {
       if (this.#connection === current) {
-        current.account?.close(); current.account = undefined; current.expiresAt = undefined; current.roster = undefined; current.devices = undefined; current.hints = undefined;
+        current.account?.close(); current.account = undefined; current.expiresAt = undefined; current.roster = undefined; current.devices = undefined; current.hints = undefined; current.role = undefined;
         if (remembered) current.enrolled = { username, name: deviceName }; // The store knows the enrollment, so the dialog must not ask for the password again.
       }
       if (this.#connection !== current || (isFailure(error) && error.code === 'stale')) return { ok: false, code: 'stale' };
       const status = statusOf(error);
-      return { ok: false, code: isFailure(error) ? error.code : status === 401 ? 'authentication' : status === 429 ? 'limit' : status === 403 && enrolling ? 'enrollmentLocked' : 'connection' };
+      return { ok: false, code: isFailure(error) ? error.code : codeOf(error) === 'encoded' ? 'encoded' : status === 401 ? 'authentication' : status === 429 ? 'limit' : status === 403 ? (enrolling ? 'enrollmentLocked' : 'accountDisabled') : 'connection' };
     } finally { current.busy = false; }
   }
   /** Enrolls with a one-time enrollment code; the code also carries the sync key and is held until the first import or sync (K12). */
   async signInWithInvite(owner: number, raw: unknown): Promise<SyncLabReply> {
-    if (!this.enabled || !this.createAccount) return { ok: false, code: 'unavailable' };
+    if (!this.enabled || !this.accountFactory) return { ok: false, code: 'unavailable' };
     const parsed = z.object({ kind: z.literal('signInWithInvite'), clientId: token, code: z.string().max(64), deviceName: z.string().max(1024), confirmElsewhere: z.literal(true).optional() }).strict().safeParse(raw);
     const code = parsed.success ? normalizeRecoveryCode(parsed.data.code) : null;
     if (!parsed.success || code === null || !isDeviceName(parsed.data.deviceName)) return { ok: false, code: 'invalid' };
@@ -257,31 +300,121 @@ export class SyncLabHost {
     const { identity, persistent } = current.loaded; const { deviceName } = parsed.data;
     current.busy = true; let remembered: string | undefined; let enrolling = false;
     try {
-      const account = current.account = this.createAccount(current.info, current.controller.signal);
+      const account = current.account = this.accountFactory(current.info, current.controller.signal);
       enrolling = true; const result = await account.enrollWithInvite(identity, { secret, name: deviceName, ephemeral: !persistent }); enrolling = false; this.#live(current);
       const username = result.username;
       if (typeof username !== 'string' || !/^[a-zA-Z0-9_.-]{1,64}$/.test(username)) throw failure('connection');
       const session = await account.openSession(identity); this.#live(current);
-      current.expiresAt = session.expiresAt;
-      current.store!.rememberEnrollment({ serverId: current.info.serverId, namespace: current.info.namespace, serverUrl: current.info.serverUrl, username, name: deviceName, enrolledAt: Date.now() }); remembered = username;
+      this.#apply(current, session);
+      current.store!.rememberEnrollment({ serverId: current.info.serverId, namespace: current.info.namespace, serverUrl: current.info.serverUrl, username, name: deviceName, enrolledAt: Date.now() }); remembered = username; this.#wipeJoin(current);
       current.inviteCode = Buffer.from(code, 'hex');
       await account.list(); this.#live(current);
       await this.#roster(current, false);
       current.enrolled = { username, name: deviceName }; current.enrolledElsewhere = undefined;
-      current.signedIn = { signedIn: true, username, device: { fingerprint: identity.id, name: deviceName, persistent } };
+      current.signedIn = this.#signedIn(current, username, deviceName, persistent);
       return { ok: true, state: this.#state(current) };
     } catch (error) {
       if (this.#connection === current) {
-        current.account?.close(); current.account = undefined; current.expiresAt = undefined; current.roster = undefined; current.devices = undefined; current.hints = undefined;
+        current.account?.close(); current.account = undefined; current.expiresAt = undefined; current.roster = undefined; current.devices = undefined; current.hints = undefined; current.role = undefined;
         if (remembered !== undefined) current.enrolled = { username: remembered, name: deviceName };
       }
       if (this.#connection !== current || (isFailure(error) && error.code === 'stale')) return { ok: false, code: 'stale' };
       const status = statusOf(error);
-      return { ok: false, code: isFailure(error) ? error.code : status === 401 ? (enrolling ? 'invite' : 'authentication') : status === 429 ? 'limit' : 'connection' };
+      return { ok: false, code: isFailure(error) ? error.code : codeOf(error) === 'encoded' ? 'encoded' : status === 401 ? (enrolling ? 'invite' : 'authentication') : status === 429 ? 'limit' : 'connection' };
+    } finally { current.busy = false; }
+  }
+  /** Creates a new account on a multi-user server with a setup code or the held team link, then signs in (B2, B6). */
+  async createAccount(owner: number, raw: unknown): Promise<SyncLabReply> {
+    if (!this.enabled || !this.accountFactory) return { ok: false, code: 'unavailable' };
+    const parsed = z.object({ kind: z.literal('createAccount'), clientId: token, username: z.string().regex(USERNAME_NEW), password: z.string().min(20).max(1024), deviceName: z.string().max(1024),
+      setupCode: z.string().max(64).optional(), confirmElsewhere: z.literal(true).optional() }).strict().safeParse(raw);
+    if (!parsed.success || !isDeviceName(parsed.data.deviceName)) return { ok: false, code: 'invalid' };
+    const current = this.#own(owner, parsed.data.clientId);
+    if (!current?.info || !current.loaded || current.busy || current.signedIn) return { ok: false, code: 'stale' };
+    if (current.info.users !== true || current.enrolled) return { ok: false, code: 'invalid' };
+    // A held link token and a typed setup code exclude each other; without a link the code is required.
+    const setup = parsed.data.setupCode === undefined ? undefined : normalizeRecoveryCode(parsed.data.setupCode);
+    if (current.joinToken ? parsed.data.setupCode !== undefined : setup == null) return { ok: false, code: 'invalid' };
+    if (current.enrolledElsewhere && parsed.data.confirmElsewhere !== true) return { ok: false, code: 'enrolledElsewhere' };
+    const { identity, persistent } = current.loaded; const { username, password, deviceName } = parsed.data;
+    const kind = current.joinToken ? 'team' as const : 'setup' as const;
+    const secret = current.joinToken ? current.joinToken.toString('hex') : setup!;
+    current.busy = true; let remembered = false; let enrolling = false;
+    try {
+      const same = await this.matchesVaultPassword?.(password); this.#live(current);
+      if (same === true) return { ok: false, code: 'samePassword' };
+      const account = current.account = this.accountFactory(current.info, current.controller.signal);
+      enrolling = true; await account.createAccount(identity, { kind, secret, username, password, name: deviceName, ephemeral: !persistent }); enrolling = false; this.#live(current);
+      const session = await account.openSession(identity); this.#live(current);
+      this.#apply(current, session);
+      current.store!.rememberEnrollment({ serverId: current.info.serverId, namespace: current.info.namespace, serverUrl: current.info.serverUrl, username, name: deviceName, enrolledAt: Date.now() }); remembered = true;
+      this.#wipeJoin(current); // Spent only once the account is remembered locally, so a retry can still send it (R-REV-2).
+      current.enrolled = { username, name: deviceName }; current.enrolledElsewhere = undefined;
+      { const key = randomBytes(32); current.passwordDigest = { key, digest: digestOf(key, password) }; }
+      await account.list(); this.#live(current);
+      await this.#roster(current, false);
+      current.signedIn = this.#signedIn(current, username, deviceName, persistent);
+      return { ok: true, state: this.#state(current) };
+    } catch (error) {
+      if (this.#connection === current) {
+        current.account?.close(); current.account = undefined; current.expiresAt = undefined; current.roster = undefined; current.devices = undefined; current.hints = undefined; current.role = undefined;
+        if (remembered) current.enrolled = { username, name: deviceName };
+      }
+      if (this.#connection !== current || (isFailure(error) && error.code === 'stale')) return { ok: false, code: 'stale' };
+      if (isFailure(error)) return { ok: false, code: error.code };
+      if (codeOf(error) === 'encoded') return { ok: false, code: 'encoded' };
+      const status = statusOf(error);
+      const mapped: SyncLabErrorCode = status === 401 ? (enrolling ? (kind === 'team' ? 'teamLink' : 'setupCode') : 'authentication') : status === 409 ? 'usernameTaken' : status === 412 ? 'deviceTaken'
+        : status === 429 ? 'limit' : status === 400 ? 'invalid' : status === 403 && !enrolling ? 'accountDisabled' : 'connection';
+      return { ok: false, code: mapped };
+    } finally { current.busy = false; }
+  }
+  /** Admin calls of a multi-user server: users, team links, disable/enable/remove. The server checks the role again (B7). */
+  async admin(owner: number, raw: unknown): Promise<SyncLabReply> {
+    if (!this.enabled) return { ok: false, code: 'unavailable' };
+    const parsed = z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('adminUsers'), clientId: token }).strict(),
+      z.object({ kind: z.literal('adminTeamLinks'), clientId: token }).strict(),
+      z.object({ kind: z.literal('adminUser'), clientId: token, username: z.string().regex(/^[a-zA-Z0-9_.-]{1,64}$/), action: z.enum(['disable', 'enable', 'remove']) }).strict(),
+      z.object({ kind: z.literal('adminCreateTeamLink'), clientId: token, expiresInDays: z.number().int().min(1).max(30), maxUses: z.number().int().min(1).max(100).optional() }).strict(),
+      z.object({ kind: z.literal('adminRevokeTeamLink'), clientId: token, id: z.string().regex(/^[a-f0-9]{16}$/) }).strict(),
+    ]).safeParse(raw);
+    if (!parsed.success) return { ok: false, code: 'invalid' };
+    const data = parsed.data;
+    const current = this.#own(owner, data.clientId);
+    if (!current?.info || !current.loaded || !current.account || current.busy) return { ok: false, code: 'stale' };
+    if (!current.signedIn || current.role !== 'admin') return { ok: false, code: 'admin' }; // No network call; the server decides again.
+    const identity = current.loaded.identity; const account = current.account;
+    current.busy = true;
+    try {
+      await this.#renew(current);
+      const users = async () => { const list = await account.adminUsers(); this.#live(current); current.admin = { ...current.admin, users: list.map(u => ({ ...u, createdVia: viaOf(u.createdVia) })) }; };
+      const links = async () => { const list = await account.adminTeamLinks(); this.#live(current); current.admin = { ...current.admin, teamLinks: list }; };
+      let teamLink: string | undefined;
+      if (data.kind === 'adminUsers') await users();
+      else if (data.kind === 'adminTeamLinks') await links();
+      else if (data.kind === 'adminUser') { await account.adminUser(identity, { username: data.username, action: data.action }); this.#live(current); await users(); await links(); }
+      else if (data.kind === 'adminRevokeTeamLink') { await account.adminRevokeTeamLink(identity, data.id); this.#live(current); await links(); }
+      else {
+        const made = await account.adminCreateTeamLink(identity, { expiresInDays: data.expiresInDays, maxUses: data.maxUses ?? null }); this.#live(current);
+        const url = new URL(current.info.serverUrl); const pinned = this.trust?.pinned(url.hostname.toLowerCase());
+        // The secret travels only in this one reply, never in held state.
+        teamLink = formatJoinLink({ server: url.origin, code: made.secret, ...(pinned ? { fingerprint: pinned } : {}) });
+        await links();
+      }
+      return { ok: true, state: this.#state(current), ...(teamLink ? { teamLink } : {}) };
+    } catch (error) {
+      if (this.#connection === current && !isFailure(error)) {
+        const status = statusOf(error);
+        if (status === 403) return { ok: false, code: 'admin' };
+        if (status === 409) return { ok: false, code: 'lastAdmin' };
+        if (status === 404) return { ok: false, code: 'invalid' };
+      }
+      return this.#failed(current, error);
     } finally { current.busy = false; }
   }
   async openSession(owner: number, raw: unknown): Promise<SyncLabReply> {
-    if (!this.enabled || !this.createAccount) return { ok: false, code: 'unavailable' };
+    if (!this.enabled || !this.accountFactory) return { ok: false, code: 'unavailable' };
     const parsed = z.object({ kind: z.literal('openSession'), clientId: token }).strict().safeParse(raw);
     if (!parsed.success) return { ok: false, code: 'invalid' };
     const current = this.#own(owner, parsed.data.clientId);
@@ -289,18 +422,18 @@ export class SyncLabHost {
     const { identity, persistent } = current.loaded; const enrolled = current.enrolled;
     current.busy = true;
     try {
-      const account = current.account = this.createAccount(current.info, current.controller.signal);
+      const account = current.account = this.accountFactory(current.info, current.controller.signal);
       await this.#open(current, account);
       await account.list(); this.#live(current);
       await this.#roster(current, false);
-      current.signedIn = { signedIn: true, username: enrolled.username, device: { fingerprint: identity.id, name: enrolled.name, persistent } };
+      current.signedIn = this.#signedIn(current, enrolled.username, enrolled.name, persistent);
       return { ok: true, state: this.#state(current) };
     } catch (error) {
-      if (this.#connection === current) { current.account?.close(); current.account = undefined; current.expiresAt = undefined; current.roster = undefined; current.devices = undefined; current.hints = undefined; }
+      if (this.#connection === current) { current.account?.close(); current.account = undefined; current.expiresAt = undefined; current.roster = undefined; current.devices = undefined; current.hints = undefined; current.role = undefined; }
       if (this.#connection !== current || (isFailure(error) && error.code === 'stale')) return { ok: false, code: 'stale' };
       if (isFailure(error)) return { ok: false, code: error.code };
       const status = statusOf(error);
-      return { ok: false, code: status === 401 ? 'authentication' : status === 429 ? 'limit' : 'connection', ...(status === 401 ? { state: this.#state(current) } : {}) };
+      return { ok: false, code: codeOf(error) === 'encoded' ? 'encoded' : status === 401 ? 'authentication' : status === 429 ? 'limit' : 'connection', ...(status === 401 ? { state: this.#state(current) } : {}) };
     } finally { current.busy = false; }
   }
   async devices(owner: number, raw: unknown): Promise<SyncLabReply> {
@@ -403,7 +536,7 @@ export class SyncLabHost {
         : data.kind === 'synchronize' ? { kind: 'synchronize', ...(code !== undefined ? { recoveryCode: code } : current.inviteCode ? { inviteCode: current.inviteCode.toString('hex') } : {}), ...(automatic ? { automatic: true as const } : {}) }
         : data.kind === 'keepLocal' ? { kind: 'keepLocal', reviewed: true, revision: data.revision }
         : data.kind === 'invite' ? { kind: 'createInvite', origin: new URL(current.info.serverUrl).origin } : { kind: 'rotateKey' };
-      const result = await this.syncVault(current.account, current.info, current.controller.signal, request, device);
+      const result = await this.syncVault(current.account, this.#vaultInfo(current), current.controller.signal, request, device);
       this.#live(current);
       if (data.kind === 'rotateKey') {
         // The code travels only in this one reply, never in held state (K13).
@@ -412,7 +545,11 @@ export class SyncLabHost {
       }
       if (data.kind === 'invite') {
         const issued = result as { code: string; enrollSecret: string; keyboxId: string };
-        try { await current.account.invite(current.loaded.identity, { secret: issued.enrollSecret, object: issued.keyboxId }); this.#live(current); }
+        // The target knows only the server namespace when it redeems the code, so the secret is bound to that, not to the storage namespace (B1).
+        try {
+          const secret = inviteEnrollSecret(issued.code, current.info, new URL(current.info.serverUrl).origin);
+          await current.account.invite(current.loaded.identity, { secret, object: issued.keyboxId }); this.#live(current);
+        }
         catch (error) {
           // The keybox is already stored; take it back best effort so no orphan stays behind.
           try { await current.account.remove?.(issued.keyboxId); } catch { /* Housekeeping only. */ }
@@ -448,8 +585,12 @@ export class SyncLabHost {
     if (!connection?.inviteCode) return;
     connection.inviteCode.fill(0); connection.inviteCode = undefined;
   }
-  #wipe(connection?: { passwordDigest?: { key: Buffer; digest: Buffer }; inviteCode?: Buffer }): void {
-    this.#wipeInvite(connection);
+  #wipeJoin(connection?: { joinToken?: Buffer; joinFingerprint?: string }): void {
+    if (!connection) return;
+    connection.joinToken?.fill(0); connection.joinToken = undefined; connection.joinFingerprint = undefined;
+  }
+  #wipe(connection?: { passwordDigest?: { key: Buffer; digest: Buffer }; inviteCode?: Buffer; joinToken?: Buffer; joinFingerprint?: string }): void {
+    this.#wipeInvite(connection); this.#wipeJoin(connection);
     const held = connection?.passwordDigest; if (!held) return;
     held.key.fill(0); held.digest.fill(0); connection!.passwordDigest = undefined;
   }

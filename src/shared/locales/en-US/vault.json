@@ -52,6 +52,15 @@
     "clusterDirect": "Cluster · direct"
   },
   "disabled": "disabled",
+  "treeActions": {
+    "connectSsh": "Connect via SSH",
+    "edit": "Edit…",
+    "docker": "Open Docker",
+    "podman": "Open Podman",
+    "cluster": "Open cluster",
+    "toggle": "Expand/collapse",
+    "none": "No action"
+  },
   "tree": {
     "aria": "Connections and folders",
     "searchAria": "Search connections",
@@ -63,7 +72,6 @@
     "renameFailed": "Not renamed.",
     "newConnection": "New connection",
     "newConnectionIn": "New connection in “{{name}}”",
-    "newConnectionBeside": "New connection alongside",
     "newFolder": "New folder",
     "findRuntimes": "Find local runtimes",
     "openLocalView": "Open local container view",
@@ -89,11 +97,20 @@
     "renameFolder": "Rename folder",
     "renameConnection": "Rename connection",
     "ok": "OK",
-    "connectNamed": "Connect {{name}}",
-    "connectTitle": "Connect (Enter)",
-    "editNamed": "Edit {{name}}",
-    "renameNamed": "Rename {{name}}",
-    "renameTitle": "Rename (F2)"
+    "typeFolder": "Folder",
+    "groupServices": "Detected services",
+    "openCluster": "Open cluster “{{name}}”",
+    "connectHint": "Double-click · Enter",
+    "doubleClickHint": "Double-click",
+    "treeSettings": "Settings…",
+    "deleteItem": "Delete…",
+    "newIn": "New in “{{name}}”…",
+    "blocked": {
+      "noDocker": "Docker was not detected on this host.",
+      "noPodman": "Podman was not detected on this host.",
+      "discoveryFailed": "The runtimes of this host could not be checked.",
+      "noCluster": "No cluster uses this host for access."
+    }
   },
   "folderEditor": {
     "title": "Edit folder",
@@ -102,9 +119,7 @@
     "nameRequired": "Enter a folder name.",
     "discard": "Discard",
     "saveChanges": "Save changes",
-    "manage": "Manage folder",
-    "manageHint": "Deleting also removes all subfolders and connections.",
-    "deleteFolder": "Delete folder",
+    "deleteFolder": "Delete…",
     "confirmTitle": "Delete folder “{{name}}”?",
     "confirmDescription": "All contents of this folder will be permanently removed. Connections are also removed from saved workspaces. Active SSH sessions in this folder will be ended."
   },

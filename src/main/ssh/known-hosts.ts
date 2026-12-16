@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { renameWithRetry } from '../platform/rename-retry';
 import { dirname } from 'node:path';
 import { z } from 'zod';
 import { AppError } from '../../shared/errors';
@@ -86,7 +87,7 @@ export class KnownHosts {
     try {
       await mkdir(dirname(this.filePath), { recursive: true });
       await writeFile(temporary, JSON.stringify(next), { mode: 0o600, flag: 'wx' });
-      await rename(temporary, this.filePath);
+      await renameWithRetry(temporary, this.filePath);
     } finally { await rm(temporary, { force: true }); }
   }
 

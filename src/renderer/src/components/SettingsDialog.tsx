@@ -6,7 +6,7 @@ import { TERMINAL_LIMITS, effectiveTerminalSettings } from '../../../shared/vaul
 import { formatNumber } from '../../../shared/format';
 import { VIEW_KINDS, type ViewKind } from '../../../shared/view-kind';
 import { VIEW_COLORS, effectiveViewColors, type ViewColor } from '../../../shared/vault/view-colors';
-import { DEFAULT_SYNC_INTERVAL, SYNC_INTERVALS, type SyncIntervalMinutes, type SyncStatus } from '../../../shared/sync-status';
+import { SYNC_INTERVALS, type SyncIntervalMinutes, type SyncStatus } from '../../../shared/sync-status';
 import { SYNC_SETTINGS_KEYS } from '../sync-keep-keys';
 import { errorText } from '../error-text';
 import { syncBadgeView } from '../sync-badge';
@@ -16,9 +16,11 @@ import { aiProviderSummary, initialSettingsSection, parseFontFamily, parseGroupe
 import { LanguageSetting } from './LanguageSetting';
 import { ThemeSetting } from './ThemeSetting';
 import { FileTypeSetting } from './FileTypeSetting';
+import { TeamSettings } from './TeamSettings';
 import { UpdateSetting } from './UpdateSetting';
 import { HelloSetting } from './HelloSetting';
 import { ConfirmDialog } from './ConfirmDialog';
+import { nextTabIndex } from '../tab-keys';
 import '../settings-ui.css';
 
 export interface SettingsDialogProps {
@@ -30,10 +32,12 @@ export interface SettingsDialogProps {
   /** Skip the open animation (Ctrl+, and the return from the AI providers). */
   instant?: boolean;
   /** Element focused after showModal(); 'manageAi' falls back to 'close' without a vault. Default 'close'. */
-  initialFocus?: 'close' | 'manageAi' | 'manageHostKeys';
+  initialFocus?: 'close' | 'manageAi' | 'manageHostKeys' | 'manageTreeActions';
   onClose: () => void;
   onManageAi: () => void;
   onManageHostKeys: () => void;
+  /** Opens the connection tree controls dialog; the button is hidden without it. */
+  onManageTreeActions?: () => void;
   /** Vault sync (beta): the shared status, its updates and the entry into the sync dialog (autoSync = connect and sync at once). */
   sync?: { status: SyncStatus | null; onStatus: (status: SyncStatus) => void; onOpen: (autoSync: boolean) => void;
     /** Restores device-local parts from a sync backup; resolves when done (the caller reports the result). */
@@ -50,6 +54,7 @@ const sectionTitle = (section: SettingsSection): string => ({
   terminal: t('app:settings.sections.terminal'),
   views: t('app:settings.sections.views'),
   assistant: t('app:settings.sections.assistant'),
+  team: t('app:settings.sections.team'),
 })[section];
 
 const kindLabel = (kind: ViewKind): string => ({
@@ -143,27 +148,26 @@ function FontSetting({ id, value, busy, hintId, onCommit }: FontSettingProps) {
 }
 
 /** Language, colour scheme, file association, vault, terminal and AI provider entry points; every value applies immediately. */
-export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus = 'close', onClose, onManageAi, onManageHostKeys, onSaveSettings, sync, onRemoteLab }: SettingsDialogProps) {
+export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus = 'close', onClose, onManageAi, onManageHostKeys, onManageTreeActions, onSaveSettings, sync, onRemoteLab }: SettingsDialogProps) {
   const { t } = useT();
   const id = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const manageRef = useRef<HTMLButtonElement>(null);
   const hostKeysRef = useRef<HTMLButtonElement>(null);
+  const treeActionsRef = useRef<HTMLButtonElement>(null);
   const terminal = effectiveTerminalSettings(vault?.settings);
-  const [selected, setSelected] = useState<SettingsSection>(() => initialSettingsSection(vault, initialFocus));
-  const sections = settingsSections(vault);
+  const [selected, setSelected] = useState<SettingsSection>(() => initialSettingsSection(vault, initialFocus, sync?.status ?? null));
+  const sections = settingsSections(vault, sync?.status ?? null);
   const active = sections.includes(selected) ? selected : 'general';
   const viewColors = effectiveViewColors(vault?.settings);
   function select(section: SettingsSection): void { setSelected(section); rememberSettingsSection(section); }
   function onTabKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
     if (!(event.target instanceof HTMLElement) || event.target.getAttribute('role') !== 'tab') return;
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-    event.preventDefault();
     const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-    const current = buttons.indexOf(event.target as HTMLButtonElement);
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
-      : (current + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length;
+    const next = nextTabIndex(event.key, buttons.indexOf(event.target as HTMLButtonElement), buttons.length);
+    if (next === null) return;
+    event.preventDefault();
     select(sections[next]!);
     buttons[next]!.focus();
   }
@@ -176,7 +180,7 @@ export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus =
   useEffect(() => {
     dialogRef.current?.showModal();
     // Not the language select: an arrow key there would switch the language of every window.
-    const first = initialFocus === 'manageAi' ? manageRef.current : initialFocus === 'manageHostKeys' ? hostKeysRef.current : null;
+    const first = initialFocus === 'manageAi' ? manageRef.current : initialFocus === 'manageHostKeys' ? hostKeysRef.current : initialFocus === 'manageTreeActions' ? treeActionsRef.current : null;
     (first ?? closeRef.current)?.focus();
   }, []);
 
@@ -230,7 +234,7 @@ export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus =
               {syncView && <p className="settings-hint">{t(syncView.textKey)}</p>}
               <div className="settings-field">
               <label htmlFor={`${id}-sync-interval`}>{t(SYNC_SETTINGS_KEYS.intervalLabel)}</label>
-              <select id={`${id}-sync-interval`} value={syncStatus.intervalMinutes ?? DEFAULT_SYNC_INTERVAL} disabled={busy} aria-describedby={`${id}-sync-interval-hint`}
+              <select id={`${id}-sync-interval`} value={syncStatus.intervalMinutes} disabled={busy} aria-describedby={`${id}-sync-interval-hint`}
                 onChange={event => { setSyncFailure(null); window.desktopApi.syncSetInterval(Number(event.target.value) as SyncIntervalMinutes).then(sync.onStatus).catch((error: unknown) => setSyncFailure(errorText(error))); }}>
                 {SYNC_INTERVALS.map(minutes => <option key={minutes} value={minutes}>{minutes === 0 ? t(SYNC_SETTINGS_KEYS.intervalOff) : t(SYNC_SETTINGS_KEYS.intervalMinutes, { count: minutes })}</option>)}
               </select>
@@ -274,6 +278,11 @@ export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus =
           <button ref={hostKeysRef} type="button" className="secondary-button settings-host-keys" disabled={busy}
             aria-describedby={`${id}-hostkeys-hint`} onClick={onManageHostKeys}>{t('app:settings.hostKeys.manage')}</button>
           <p className="settings-hint" id={`${id}-hostkeys-hint`}>{t('app:settings.hostKeys.hint')}</p>
+          {onManageTreeActions && <>
+            <button ref={treeActionsRef} type="button" className="secondary-button settings-tree-actions" disabled={busy}
+              aria-describedby={`${id}-treeactions-hint`} onClick={onManageTreeActions}>{t('app:settings.treeActions.manage')}</button>
+            <p className="settings-hint" id={`${id}-treeactions-hint`}>{t('app:settings.treeActions.hint')}</p>
+          </>}
         </>}
         {section === 'terminal' && vault && <>
           <FontSetting id={`${id}-font`} value={terminal.fontFamily} busy={busy} hintId={`${id}-terminal-hint`}
@@ -319,6 +328,7 @@ export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus =
           <p className="settings-summary">{aiProviderSummary(vault.ai)}</p>
           <button ref={manageRef} type="button" className="secondary-button" disabled={busy} onClick={onManageAi}>{t('app:settings.assistant.manage')}</button>
         </>}
+        {section === 'team' && vault && sync && syncStatus?.vault?.mode === 'server' && <TeamSettings serverUrl={syncStatus.vault.serverUrl} busy={busy} onOpenDialog={() => sync.onOpen(false)} />}
       </section>)}
       <div className="form-actions"><button ref={closeRef} type="button" className="primary-button" disabled={busy} onClick={onClose}>{t('common:actions.close')}</button></div>
     </dialog>

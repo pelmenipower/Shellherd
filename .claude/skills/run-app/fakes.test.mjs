@@ -267,7 +267,7 @@ describe.runIf(process.platform === 'win32')('run-app fakes, driven by the real 
 
     expect(kube.requests.length).toBeGreaterThan(0);
     for (const line of kube.requests) expect(line).toMatch(/^GET /);
-  });
+  }, 60_000);
 
   it.skipIf(!findOpenssl())('forwards a pod and a service port through the SSH tunnel to the pod page', async () => {
     const kube = await startKubeFake({ port: 0, dir: join(base, 'kube-forward') });

@@ -63,7 +63,7 @@ it('reports a manual run only for synchronize and keepLocal that ended synced wi
   const perform = vi.spyOn(host, 'performSync');
   perform.mockResolvedValue(syncedReply('synced'));
   await handler(event, { kind: 'synchronize', clientId });
-  expect(onManualSynced).toHaveBeenCalledWith('https://sync.example.net/');
+  expect(onManualSynced).toHaveBeenCalledWith('https://sync.example.net/', undefined);
   onManualSynced.mockClear();
   await handler(event, { kind: 'keepLocal', clientId });
   expect(onManualSynced).toHaveBeenCalledTimes(1);
@@ -87,7 +87,7 @@ it('links an imported vault (R-SB-12): onImported first, then onManualSynced; no
   perform.mockResolvedValue({ ...syncedReply('synced'), vaultChanged });
   await handler(event, { kind: 'importVault', clientId });
   expect(order).toEqual(['synced', 'manual']);
-  expect(onManualSynced).toHaveBeenCalledWith('https://sync.example.net/');
+  expect(onManualSynced).toHaveBeenCalledWith('https://sync.example.net/', undefined);
   onManualSynced.mockClear();
   perform.mockResolvedValue(syncedReply('synced')); // Cancelled path pick: no vault came back.
   await handler(event, { kind: 'importVault', clientId });
@@ -202,13 +202,38 @@ it('passes the trusted fetch to both modules and the automatic flag to the core'
   const fetch = vi.fn(); const trust = { beginAttempt: vi.fn(), rejectionSince: vi.fn(), pinned: vi.fn(), pin: vi.fn(), fetch };
   const probeSyncServer = vi.fn(async () => ({ serverUrl: 'u', serverId: 's', namespace: 'n' })); const AccountStore = vi.fn();
   const host = buildSyncLabHost({ probeSyncServer }, { AccountStore: AccountStore as never }, { sessions: {} as never }, trust) as unknown as {
-    probe: (u: string, p: boolean, s: AbortSignal) => Promise<unknown>; createAccount: (i: unknown, s: AbortSignal) => unknown; syncVault: (...a: unknown[]) => Promise<unknown> };
+    probe: (u: string, p: boolean, s: AbortSignal) => Promise<unknown>; accountFactory: (i: unknown, s: AbortSignal) => unknown; syncVault: (...a: unknown[]) => Promise<unknown> };
   const signal = new AbortController().signal;
   await host.probe('https://x.example', false, signal);
   expect(probeSyncServer).toHaveBeenCalledWith('https://x.example', { allowLoopbackHttp: true, allowPrivateHttp: false, signal, fetch });
-  host.createAccount({ serverId: 's' }, signal);
+  host.accountFactory({ serverId: 's' }, signal);
   expect(AccountStore).toHaveBeenCalledWith({ serverId: 's' }, { signal, fetch });
   sync.synchronizeVault.mockResolvedValue({});
   await host.syncVault({ list: async () => [], get: async () => 'w', put: async () => 'id' }, {} as never, signal, { kind: 'synchronize', automatic: true }, undefined);
   expect(sync.synchronizeVault.mock.calls[0][4]).toMatchObject({ automatic: true });
+});
+it('routes createAccount and the admin kinds to the host (T5)', async () => {
+  const { host, handler } = register();
+  const reply = { ok: true as const, state: { phase: 'idle' as const } };
+  const create = vi.spyOn(host, 'createAccount').mockResolvedValue(reply); const admin = vi.spyOn(host, 'admin').mockResolvedValue(reply);
+  const request = { kind: 'createAccount', clientId, username: 'bob' };
+  expect(await handler(event, request)).toEqual(reply); expect(create).toHaveBeenCalledWith(1, request);
+  for (const kind of ['adminUsers', 'adminUser', 'adminTeamLinks', 'adminCreateTeamLink', 'adminRevokeTeamLink']) {
+    const raw = { kind, clientId }; await handler(event, raw); expect(admin).toHaveBeenLastCalledWith(1, raw);
+  }
+  expect(admin).toHaveBeenCalledTimes(5);
+});
+it('answers the new kinds with unavailable while the beta is off', async () => {
+  const { host, handler } = register({ isEnabled: () => false });
+  const create = vi.spyOn(host, 'createAccount'); const admin = vi.spyOn(host, 'admin');
+  for (const kind of ['createAccount', 'adminUsers', 'adminUser', 'adminTeamLinks', 'adminCreateTeamLink', 'adminRevokeTeamLink']) expect(await handler(event, { kind, clientId })).toEqual({ ok: false, code: 'unavailable' });
+  expect(create).not.toHaveBeenCalled(); expect(admin).not.toHaveBeenCalled();
+});
+it('passes the role of the signed-in account to onManualSynced (K12)', async () => {
+  const onManualSynced = vi.fn();
+  const { host, handler } = register({ onManualSynced, sessions: { isUnlocked: () => true } as never });
+  const state = { ...syncedReply('synced').state, account: { signedIn: true as const, username: 'a', role: 'admin' as const, device: { fingerprint: 'f', name: 'd', persistent: true } } };
+  vi.spyOn(host, 'performSync').mockResolvedValue({ ok: true, state });
+  await handler(event, { kind: 'synchronize', clientId });
+  expect(onManualSynced).toHaveBeenCalledWith('https://sync.example.net/', 'admin');
 });

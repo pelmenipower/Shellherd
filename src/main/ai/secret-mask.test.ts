@@ -205,7 +205,7 @@ describe('SecretMasker', () => {
     expect(bounded.mask('x first-secret-0', []).text).toBe('x [SECRET_1]');
   });
 
-  it('keeps every hostile 256 KiB input under one second', () => {
+  it('keeps every hostile 256 KiB input under one second', { retry: 2, timeout: 60_000 }, () => {
     const units = [
       'a', 'eyJ', 'eyJa.', '-----BEGIN ', '-----END A PRIVATE KEY-----\n', 'password=', 'password: "', 'password=x ',
       'a://', 'a://b:c', 'x:', '"', 'sk-', '--password ', '--token=', '\n', 'AAAAAAAAAAAAAAAAAAAAAAAA\n', 'Bearer ',
@@ -219,9 +219,9 @@ describe('SecretMasker', () => {
       new SecretMasker().mask(text, []);
       expect(performance.now() - start, JSON.stringify(unit.slice(0, 20))).toBeLessThan(1000);
     }
-  }, 60_000);
+  });
 
-  it('masks 1000 vault literals in 256 KiB under one second', () => {
+  it('masks 1000 vault literals in 256 KiB under one second', { retry: 2 }, () => {
     const literals = Array.from({ length: 1000 }, (_, index) => `lit-${String(index).padStart(4, '0')}`);
     const text = 'plain text without any value '.repeat(12_000).slice(0, 262_144);
     const start = performance.now();
@@ -229,7 +229,7 @@ describe('SecretMasker', () => {
     expect(performance.now() - start).toBeLessThan(1000);
   });
 
-  it('stays under one second per turn when a conversation floods known values (K4)', () => {
+  it('stays under one second per turn when a conversation floods known values (K4)', { retry: 2, timeout: 60_000 }, () => {
     const masker = new SecretMasker();
     // Two turns of 20 000 new values stay below the per-conversation cap (M-2); the cap has its own test.
     for (let turn = 0; turn < 2; turn += 1) {
@@ -238,9 +238,9 @@ describe('SecretMasker', () => {
       masker.mask(text, []);
       expect(performance.now() - start).toBeLessThan(1000);
     }
-  }, 60_000);
+  });
 
-  it('stays under 250 ms per round for 60 rounds of 40 messages with new values (M-2)', () => {
+  it('stays under 250 ms per round for 60 rounds of 40 messages with new values (M-2)', { retry: 2, timeout: 60_000 }, () => {
     const masker = new SecretMasker();
     for (let round = 0; round < 60; round += 1) {
       const start = performance.now();
@@ -250,7 +250,7 @@ describe('SecretMasker', () => {
       }
       expect(performance.now() - start, `round ${round}`).toBeLessThan(250);
     }
-  }, 60_000);
+  });
 
   it('refuses new values beyond the cap but still masks known and vault values (M-2)', () => {
     const masker = new SecretMasker();

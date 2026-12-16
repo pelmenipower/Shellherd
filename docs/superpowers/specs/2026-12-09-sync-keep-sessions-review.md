@@ -142,3 +142,88 @@ Ich habe die Selektoren gegen den Code abgeglichen: `.terminal-tab:not([data-fix
 | **F2 Code-Minors und Poll** | `src/main/sync-prototype/coordinator.ts` + `coordinator.test.ts`, `src/main/sync-prototype/lab-ipc.ts` + `lab-ipc.test.ts`, `src/shared/sync-status.ts`, `src/main/sync-prototype/status-ipc.test.ts`, `src/renderer/src/App.tsx`, `src/renderer/src/hooks/usePersistVault.ts`, `src/renderer/src/sync-badge.css`, `src/shared/locales/{de-DE,en-US}/syncLab.json` | M-1, m-1, m-2, m-3, m-6, m-7, m-8. `npm run typecheck` und `npx vitest run` müssen grün sein. |
 
 m-4, m-5 und die KI-Beobachtung sind Folgeaufgaben außerhalb dieses Branches.
+
+---
+
+## Nachprüfung
+
+Stand 2026-12-11 · Prüfer (Opus) · HEAD 9374b1e. Geprüft wurden die Fix-Commits 1b9818e (F1), 859b2a4 (F2) und 9374b1e (Umbenennen mit Wiederholung) sowie das Ledger.
+Lokal (Windows): `npm run typecheck` grün, `npx vitest run` grün (248 Dateien / 4178 Tests, 18 Dateien übersprungen).
+CI auf PR #70 (Head 9374b1e): `check (ubuntu-latest)` und `build-linux` **rot**, wie vorhergesagt mit genau 2 Fehlern in `local-parts-ipc.test.ts` (`:39` erwartet den Windows-Pfad `C:\vaults`, `:115` `false` statt `true`; 1 Datei / 2 Tests rot, 4443 grün). Die `.mjs`-Linux-Tests laufen jetzt durch. `version`, `container-check` und `container` sind grün, die Windows-Jobs liefen noch. Die Szene ist erneut nicht gelaufen.
+
+### Urteil
+
+**not ready.** Restbefunde: Blocker 1 (B-1 nur teilweise behoben), Minor 1 offen (m-3). Neu im Fix-Diff: Minor 3. Alles andere ist behoben.
+Der Blocker liegt allein am Test `local-parts-ipc.test.ts`: Die Linux-CI ist dort mit denselben zwei Fehlern wie vorher rot, und die Szene ist deshalb wieder nicht gelaufen.
+
+### Befunde aus dem Review
+
+| Nr | Status | Beleg |
+| --- | --- | --- |
+| B-1 `password-sync.test.mjs` | ADDRESSED | `:66` übergibt jetzt `a.getSnapshot().revision` bzw. `b.getSnapshot().revision`. `av` stammt aus einem früheren `getSnapshot()` mit gleichem `updatedAt`; das passt, weil dazwischen nichts gespeichert wird. |
+| B-1 `vault-integration.test.mjs` | ADDRESSED | `:44` erwartet `toBeUndefined()`. `:45-50` ergänzen einen Host-Wechsel (`moved.internal`) mit `disabled === true`. Damit ist der Schutz weiter belegt. |
+| B-1 `local-parts-ipc.test.ts` | **NOT ADDRESSED** | Der Commit fügt nur `import { join } from 'node:path'` hinzu (`:1`). `join` wird nirgends benutzt. Die Fixtures bleiben Windows-Pfade: `:11-12` (`VAULT`, `GOOD`), `:39` `toHaveBeenCalledWith('C:\\vaults')`, `:56-57`, `:114` `syncBackupName('C:\\v\\my.vault (1).term')`. Unter POSIX liefert `dirname` weiter `'.'`, und `basename` gibt den ganzen String zurück. Damit schlagen `:39` und `:115` in `check (ubuntu-latest)` und `build-linux` wie vorher fehl. Die Fälle `:56-57` bestehen unter Linux nur zufällig, weil der Name nicht passt, und nicht wegen der Ordnerprüfung. **Fix** wie im Review: `const DIR = join(tmpdir(), 'vaults')`, daraus `VAULT`, `GOOD` und die Ablehnungsfälle (`join(tmpdir(), 'other', …)`, `join(DIR, 'other.term')`) bauen, `toHaveBeenCalledWith(DIR)` prüfen und `syncBackupName(join('v', 'my.vault (1).term'))` aufrufen. Danach auf grüne Linux-CI und die gelaufene Szene warten und `sync-keep-sessions.png` ansehen. |
+| B-1 Szene in CI | NOT ADDRESSED | `build-linux` bricht an Vitest ab; die Szene ist nicht gelaufen. |
+| M-1 | ADDRESSED | `coordinator.ts:201` ruft am Ende von `manualSynced` `#schedulePoll()` auf. Der Test `coordinator.test.ts:482-492` deckt `certificate` und `certificateChanged` ab: vorher kein Poll, danach ein Poll nach `5 * MIN`. `#schedulePoll` löscht einen bestehenden Timer vorher (keine Doppelplanung), und bei Intervall 0 plant es nichts. |
+| m-1 | ADDRESSED | `onSynced` ist aus `SyncLabIpcOptions` entfernt. `lab-ipc.ts:89` ruft `options.onImported?.(reply.vaultChanged)` ohne `?? 1` auf. Der Typecheck ist grün, es gibt also keinen Aufrufer mehr. |
+| m-2 | ADDRESSED | `sync-status.ts:12` macht `intervalMinutes` zur Pflicht. Die Fixtures in `status-ipc.test.ts` und `sync-badge.test.ts` sind nachgezogen. Rest siehe N-2. |
+| m-3 | **NOT ADDRESSED** | `App.tsx` ist in keinem Fix-Commit enthalten. `toggleDisabled` (`App.tsx:951-961`) markiert weiter **jede** wieder aktivierte Verbindung als `changed`, und `saveConnection` wandelt `held` nicht um. Das Ledger nennt nur die zweite Hälfte als offen; tatsächlich fehlen beide. **Fix** wie im Review: in `:960` zusätzlich `terminals.tabs.some(tab => tab.connection.id === id && tab.connectionState === 'held')` prüfen; dieselbe Umwandlung nach erfolgreichem `saveConnection`, wenn der Knoten nicht mehr `disabled` ist. Ohne Sicherheitsfolge (Main entscheidet), deshalb Minor. |
+| m-4, m-5, R-V-5 | ACCEPTED | Laut Review Folgeaufgaben, nicht Teil der Fix-Welle. |
+| m-6 | ADDRESSED | `syncLab.json:60` in de-DE und en-US hat den Wortlaut aus dem Review. Der Katalogtest ist grün. |
+| m-7 | ADDRESSED | `sync-badge.css:6` lautet jetzt `.sync-badge[data-phase='offline'] .sync-badge-dot`. |
+| m-8 | ADDRESSED | `usePersistVault.ts:43-46` prüft `result.revision > deps.revision()` und ruft `setRevision` ohne `if` auf. Die Rollback-Logik (gleiche Revision) bleibt unverändert. |
+
+### Neu: Umbenennen mit Wiederholung (`src/main/platform/rename-retry.ts`)
+
+**Korrektheit: in Ordnung.**
+- Wiederholt wird nur unter `win32` und nur bei `EPERM`, `EACCES` oder `EBUSY`; bei allen anderen Codes bricht die Funktion sofort ab.
+- Nach 10 Versuchen wirft sie den letzten Fehler. Die Wartezeiten sind 20, 40, 80, 160 und fünfmal 300 ms, zusammen 1,8 s.
+- libuv bildet `ERROR_SHARING_VIOLATION` auf `EBUSY` und `ERROR_ACCESS_DENIED` auf `EPERM` ab. Damit ist der Scanner-Fall abgedeckt.
+- Die Tests decken Erfolg nach drei Fehlern, Aufgeben nach 10 Versuchen, andere Codes und andere Plattformen ab.
+- Echte Rechtefehler (schreibgeschützte Datei, Ziel ist ein Ordner) kosten jetzt 1,8 s, bevor sie gemeldet werden. Das ist hinnehmbar.
+
+**Doppelter Rename: kein Risiko.**
+- `MoveFileExW` mit `REPLACE_EXISTING` ist atomar: Ein gemeldeter Fehler heißt, dass sich nichts geändert hat.
+- Selbst im theoretischen Fall „erfolgreich, aber Fehler gemeldet“ fehlt beim nächsten Versuch die Quelle. Dann kommt `ENOENT`, das nicht wiederholt, sondern geworfen wird. Damit bleibt das Verhalten so sicher wie vorher:
+  - In `storage.ts` wird `onCommitted` dann nicht gerufen. Die Folge ist ein gemeldeter Fehler bei neuem Datei-Inhalt. `captureForSync` erkennt das beim nächsten Lauf über den Inhaltsvergleich (`'changed'`), und ein normales `save` überschreibt konsistent.
+  - In `vault-sync-state.ts` bleibt `renamed = false`. Dadurch wird `uncertain` nicht gesetzt, aber `expected` bleibt alt, und das nächste `write`, `read` oder `remove` scheitert fail-safe mit `'changed'`.
+
+**`renamed`/`uncertain` in `vault-sync-state.ts:96-99`: korrekt.**
+- `renamed = true` wird erst nach dem erfolgreichen Versuch gesetzt.
+- Scheitern alle Versuche, ist die alte Datei unverändert, und `uncertain = false` ist richtig.
+- Scheitert danach `syncDirectory`, ist `uncertain = true` richtig, wie vorher.
+- Das `unlink(temp)` im `finally` ignoriert `ENOENT` nach Erfolg. Nach Misserfolg räumt es die temporäre Datei weg.
+
+**`beforeCommit`/`onCommitted` in `storage.ts:68-70`: Reihenfolge unverändert und korrekt.**
+- `beforeCommit` läuft einmal vor allen Versuchen. `onCommitted` läuft genau einmal, direkt nach dem erfolgreichen Versuch und vor dem Verzeichnis-`sync`.
+- Neu ist nur, dass zwischen der letzten Prüfung (`check()` und `assertDisk()` in `session.ts:207`) und dem Rename jetzt bis zu 1,8 s liegen können statt einiger Millisekunden.
+  - Innerhalb von Shellherd ist das abgesichert: `syncing = true` sperrt `save`, und `assertCurrent()` nach dem Commit (`session.ts:221`) meldet ein zwischenzeitliches Sperren als `'locked'`.
+  - Ein Abbruch (`check`) greift erst nach dem Rename. Das ist hinnehmbar.
+  - Eine externe Änderung der Vault-Datei im selben Zeitfenster würde überschrieben. Das war vorher als enges Rennen genauso möglich. Hinnehmbar, ohne Fix.
+- Abgedeckt sind alle Vault-Schreibwege, weil alle über `writeEncryptedVaultFile` laufen: `save`, Sync-`commit`, Import (`vault-sync.ts:555`) und `saveVault`.
+
+**Weitere atomare Schreibpfade ohne Wiederholung (nur benannt, kein Fix in diesem Branch):**
+- `src/main/app-settings.ts:132`: `renameSync`, Fehler werden still zu `false`. Einstellungen wie Beta-Sync und Abholintervall gehen dann unbemerkt verloren. Außerdem ist der Temp-Name fest (`${file}.tmp`) und wird bei einem Fehler nicht aufgeräumt.
+- `src/main/sync-prototype/sync-trust-store.ts:25`: `renameSync` beim Zertifikats-Pin. Ein Fehler macht „Vertrauen“ im Dialog scheinbar wirkungslos, und der nächste Lauf meldet erneut `certificate`.
+- `src/main/ssh/known-hosts.ts:89`: asynchrones `rename`. Die Annahme eines Host-Schlüssels scheitert.
+- `src/main/remote/identity.ts:179`: `renameSync` beim Geräteschlüssel.
+- Zusätzlich gefunden: `src/main/vault/hello.ts:168` (`renameSync`, wird zu `core.settingsWriteFailed`).
+- Die synchronen Pfade bräuchten eine synchrone Variante (Warten etwa über `Atomics.wait`) oder eine Umstellung auf async. Empfehlung: als Folgeaufgabe sammeln, mit `sync-trust-store` und `app-settings` zuerst.
+
+### Neue Befunde im Fix-Diff
+
+| Nr | Stufe | Stelle | Fehlerszenario | Fix |
+| --- | --- | --- | --- | --- |
+| N-1 | Minor | `src/main/vault/local-parts-ipc.test.ts:1` | Unbenutzter Import `join` (Teil von B-1). Ohne `noUnusedLocals` bleibt das unbemerkt und verschleiert, dass der Fix fehlt. | Mit dem B-1-Fix benutzen. |
+| N-2 | Minor | `src/renderer/src/components/SettingsDialog.tsx:233` | `syncStatus.intervalMinutes ?? DEFAULT_SYNC_INTERVAL` ist seit m-2 tot und verdeckt künftige Lücken, also genau das, was m-2 beseitigen sollte. | `?? DEFAULT_SYNC_INTERVAL` entfernen (und den Import, falls er dann unbenutzt ist). |
+| N-3 | Minor | `src/main/platform/rename-retry.ts:13`, `src/shared/sync-status.ts:12` | Der Kommentar nennt „about 1.5 s“, tatsächlich sind es 1,8 s. Bei `intervalMinutes:SyncIntervalMinutes` fehlt das Leerzeichen. Rein kosmetisch. | Kommentar auf „about 1.8 s“ ändern, Leerzeichen ergänzen. |
+
+### Sicherheit im Fix-Diff
+
+Keine neuen IPC-Wege, keine Secrets in Fehlern oder Logs, keine Exec ohne Klick, die kubeconfig ist nicht berührt. `onImported` bekommt jetzt das unveränderte `reply.vaultChanged`. Dessen `revision` ist seit T8 ein Pflichtfeld (der Typecheck ist grün), sodass der Wegfall von `?? 1` nichts ändert.
+
+### Nächste Schritte
+
+1. Den B-1-Rest in `local-parts-ipc.test.ts` beheben (siehe oben), N-1 entfällt dabei.
+2. Auf `check (ubuntu-latest)` und `build-linux` grün warten, außerdem auf die gelaufene Szene `sync-keep-sessions-scene.mjs`, und `sync-keep-sessions.png` ansehen.
+3. m-3 (beide Hälften) in `App.tsx` und dazu N-2. Danach ist der Branch mergefähig.

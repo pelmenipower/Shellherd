@@ -26,7 +26,7 @@
     "invalid": "Die Eingabe ist ungültig. Verwende die Basis-URL deines Sync-Servers ohne Zugangsdaten, Suchparameter oder Pfad.",
     "stale": "Diese Einrichtung ist nicht mehr aktuell. Schließe den Dialog und öffne ihn erneut.",
     "connection": "Der Server konnte nicht bestätigt werden. Prüfe URL, HTTPS-Zertifikat und ob der Shellherd-Sync-Dienst erreichbar ist. Weiterleitungen werden nicht übernommen.",
-    "authentication": "Benutzername oder Serverpasswort ist falsch, oder dieses Gerät wurde am Server entfernt.",
+    "authentication": "Benutzername oder Passwort ist falsch, oder dieses Gerät wurde am Server entfernt.",
     "syncLocked": "Öffne und entsperre deinen Vault für den Abgleich. Beim erstmaligen Laden darf kein anderer Vault geöffnet sein.",
     "syncChanged": "Der Vault wurde während des Abgleichs lokal oder extern geändert. Wiederhole den Abgleich; diese Änderungen wurden nicht überschrieben.",
     "syncHistory": "Die verschlüsselte Historie ist unvollständig oder ungültig. Der lokale Vault wird nicht überschrieben.",
@@ -52,7 +52,16 @@
     "syncRotateBlocked": "Vor dem Erneuern muss der Abgleich ohne Konflikte und ohne offene lokale Änderungen abgeschlossen sein. Synchronisiere zuerst.",
     "syncRotateRaced": "Ein anderes Gerät hat den Sync-Schlüssel gleichzeitig erneuert. Es wurde nichts geändert. Synchronisiere und versuche es erneut.",
     "syncRoster": "Die Geräteliste des Servers widerspricht der zuletzt gespeicherten: Ein bekanntes Gerät hat einen anderen Schlüssel. Es wurde nichts abgeglichen. Prüfe den Server.",
-    "syncInviteKey": "Der Sync-Schlüssel aus dem Anmeldecode liegt nicht mehr auf dem Server, etwa weil zehn Minuten vergangen sind oder der Schlüssel erneuert wurde. Gib den Wiederherstellungscode ein."
+    "syncInviteKey": "Der Sync-Schlüssel aus dem Anmeldecode liegt nicht mehr auf dem Server, etwa weil zehn Minuten vergangen sind oder der Schlüssel erneuert wurde. Gib den Wiederherstellungscode ein.",
+    "setupCode": "Der Einrichtungscode ist falsch, abgelaufen oder schon verwendet. Erzeuge auf dem Server mit setup-code einen neuen.",
+    "teamLink": "Der Einladungslink ist ungültig, abgelaufen, widerrufen oder aufgebraucht. Bitte den Admin um einen neuen.",
+    "usernameTaken": "Dieser Benutzername ist auf dem Server schon vergeben.",
+    "deviceTaken": "Dieses Gerät gehört auf dem Server schon zu einem anderen Zugang. Entferne es dort oder bitte den Admin, den alten Zugang zu entfernen.",
+    "accountDisabled": "Dein Zugang auf diesem Server ist gesperrt. Wende dich an den Admin.",
+    "admin": "Diese Aktion ist nur für Admins.",
+    "lastAdmin": "Der letzte Admin und der eigene Zugang können nicht gesperrt oder entfernt werden.",
+    "encoded": "Der Server oder ein Proxy davor liefert komprimierte Antworten (Content-Encoding). Schalte die Kompression für /v1/ aus, in nginx mit „gzip off;“ im Serverblock.",
+    "certificateMismatch": "Das Zertifikat des Servers stimmt nicht mit dem Einladungslink überein. Es wurde nichts übertragen. Frage die Person, die den Link erstellt hat."
   },
   "username": "Benutzername",
   "serverPassword": "Serverpasswort",
@@ -112,7 +121,7 @@
   "removeForeignVersions": "Auch verschlüsselte Versionen entfernen, die mit einem anderen Sync-Schlüssel erstellt wurden",
   "removeForeignVersionsHint": "Solche Versionen stammen von einem Gerät mit eigenem Sync-Schlüssel oder aus einer abgebrochenen Einrichtung. Ein Gerät, das noch mit diesem anderen Schlüssel abgleicht, verliert damit seine Serverhistorie. Sein lokaler Vault bleibt erhalten.",
   "deviceNameHint": "1–64 Zeichen: Buchstaben, Ziffern, Leerzeichen und - _ . , ( ) '. Keine Folge von 8 oder mehr Zeichen aus 0–9 und a–f, auch nicht durch Leerzeichen getrennt, weil sie wie ein Prüfcode aussieht.",
-  "enrollWithPassword": "Mit Serverpasswort",
+  "enrollWithPassword": "Mit Benutzername und Passwort",
   "enrollWithInvite": "Mit Anmeldecode",
   "inviteCodeLabel": "Anmeldecode (32 Zeichen)",
   "inviteCodeHint": "Von einem bereits angemeldeten Gerät über „Gerät einladen“ erzeugt. Gilt zehn Minuten und genau einmal. Er bringt diesem Gerät die Anmeldung und den Sync-Schlüssel; ein Serverpasswort ist nicht nötig.",
@@ -141,7 +150,8 @@
     "previous": "Bisher bestätigt:",
     "validTo": "Gültig bis {{date}}",
     "confirm": "Der Fingerabdruck stimmt überein",
-    "trust": "Zertifikat vertrauen"
+    "trust": "Zertifikat vertrauen",
+    "fromLink": "Der Fingerabdruck stimmt mit dem Einladungslink überein."
   },
   "chip": {
     "idle": "Sync: ausstehend",
@@ -153,5 +163,20 @@
     "attention": "Sync: Aktion nötig",
     "reasonNotEnrolled": "Dieses Gerät ist am Server nicht angemeldet.",
     "reasonReview": "Neue Geräte oder Hinweise im Sync-Dialog prüfen."
-  }
+  },
+  "serverUrlOrLink": "Server-URL oder Einladungslink",
+  "joinLinkHint": "Einen Einladungslink (shellherd://join?…) fügst du hier unverändert ein.",
+  "joinLinkDetected": "Einladungslink erkannt: Zugang auf {{host}} anlegen.",
+  "joinLinkInvalid": "Der Einladungslink ist unvollständig oder beschädigt. Kopiere ihn noch einmal vollständig.",
+  "enrollCreate": "Neuen Zugang anlegen",
+  "setupCodeLabel": "Einrichtungscode (32 Zeichen)",
+  "setupCodeHint": "Vom Installer ausgegeben. Gilt 24 Stunden und genau einmal. Der erste Zugang ist Admin.",
+  "usernameHint": "1–64 Zeichen: Buchstaben, Ziffern, _ . -; am Anfang ein Buchstabe, eine Ziffer oder _.",
+  "newServerPassword": "Passwort",
+  "suggestedPasswordHint": "Vorgeschlagen und nur hier sichtbar. Du brauchst es nur, um weitere eigene Geräte anzumelden; notiere es. Nicht dein Vault-Passwort.",
+  "serverPasswordTooShort": "Mindestens 20 Zeichen.",
+  "suggestAgain": "Neu vorschlagen",
+  "createAccount": "Zugang anlegen",
+  "creatingAccount": "Zugang wird angelegt …",
+  "signedInAdmin": "Rolle: Admin. Benutzer und Einladungslinks verwaltest du in Einstellungen → Team."
 }

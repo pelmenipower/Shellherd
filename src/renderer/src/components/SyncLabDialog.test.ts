@@ -2,7 +2,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { DeviceNotices, EnrolledElsewhere, InviteCodeNotice, RotateConfirm, RemoveForeign, RecoveryCodeNotice, SyncDeviceList, SyncLabDialog, CertificateConfirm } from './SyncLabDialog';
+import { DeviceNotices, EnrolledElsewhere, InviteCodeNotice, RotateConfirm, RemoveForeign, RecoveryCodeNotice, SyncDeviceList, SyncLabDialog, CertificateConfirm, CreateAccountForm, EnrollToggle } from './SyncLabDialog';
 
 const CODE = '0123456789abcdef0123456789abcdef';
 const device = (over: Record<string, unknown>) => ({ id: 'x', name: 'Laptop', enrolledAt: 1, revokedAt: null, ephemeral: false, self: false, enrolledVia: 'password' as const, ...over });
@@ -122,5 +122,53 @@ describe('CertificateConfirm', () => {
     expect(changed).toContain('Achtung: Der Fingerabdruck hat sich geändert');
     expect(changed).toContain('Bisher bestätigt');
     expect(changed.match(/sync-cert-fingerprint/g)).toHaveLength(2);
+  });
+});
+
+describe('multi-user enrollment', () => {
+  const toggle = (users: boolean) => renderToStaticMarkup(createElement(EnrollToggle, { users, mode: 'password', busy: false, onMode: () => {} }));
+  it('offers the create mode only on multi-user servers', () => {
+    expect(toggle(true)).toContain('Neuen Zugang anlegen');
+    expect(toggle(true).match(/<button/g)).toHaveLength(3);
+    expect(toggle(false)).not.toContain('Neuen Zugang anlegen');
+    expect(toggle(false).match(/<button/g)).toHaveLength(2);
+    expect(toggle(false)).toContain('Mit Benutzername und Passwort');
+  });
+  const form = (over: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(CreateAccountForm, { id: 'f', busy: false, joinHost: null, setupCode: '', username: '', password: 'x'.repeat(24), deviceName: '', elsewhere: null,
+    ready: false, onSetupCode: () => {}, onUsername: () => {}, onPassword: () => {}, onSuggest: () => {}, onDeviceName: () => {}, onElsewhere: () => {}, onSubmit: () => {}, ...over }));
+  it('asks for the setup code without a link and names the host with one', () => {
+    const withCode = form();
+    expect(withCode).toContain('Einrichtungscode (32 Zeichen)');
+    expect(withCode).toContain('Gilt 24 Stunden und genau einmal');
+    expect(withCode).not.toContain('Einladungslink erkannt');
+    const withLink = form({ joinHost: 'sync.lan' });
+    expect(withLink).toContain('Einladungslink erkannt: Zugang auf sync.lan anlegen.');
+    expect(withLink).not.toContain('Einrichtungscode');
+  });
+  it('shows the suggested password visibly, with a suggest button and the create button', () => {
+    const markup = form();
+    expect(markup).toContain('x'.repeat(24));
+    expect(markup).toMatch(/<input[^>]*value="x{24}"[^>]*autoComplete="off"|<input[^>]*autoComplete="off"[^>]*value="x{24}"/);
+    expect(markup).not.toMatch(/type="password"/);
+    expect(markup).toContain('Neu vorschlagen');
+    expect(markup).toContain('nur hier sichtbar');
+    expect(markup).toContain('Zugang anlegen');
+    expect(markup).not.toContain('Mindestens 20 Zeichen.');
+  });
+  it('flags a password below 20 characters and disables the button until ready', () => {
+    expect(form({ password: 'short' })).toContain('Mindestens 20 Zeichen.');
+    expect(form()).toMatch(/<button[^>]*disabled[^>]*>Zugang anlegen/);
+    expect(form({ ready: true })).not.toMatch(/<button[^>]*disabled[^>]*>Zugang anlegen/);
+    expect(form({ busy: true, ready: true })).toContain('Zugang wird angelegt');
+  });
+  it('shows the elsewhere warning first when the server is known at another address', () => {
+    expect(form({ elsewhere: { url: 'https://old.example.net/', confirmed: false } })).toContain('https://old.example.net/');
+  });
+  it('shows the link fingerprint note above the checkbox and the dialog starts without admin text', () => {
+    const FP = Array.from({ length: 32 }, (_, index) => index.toString(16).padStart(2, '0').toUpperCase()).join(':');
+    const markup = renderToStaticMarkup(createElement(CertificateConfirm, { certificate: { hostname: 'h', fingerprint: FP, validTo: 0, fromLink: true }, checked: true, busy: false, onChange: () => {}, onTrust: () => {} }));
+    expect(markup).toContain('Der Fingerabdruck stimmt mit dem Einladungslink überein.');
+    expect(markup.indexOf('mit dem Einladungslink')).toBeLessThan(markup.indexOf('type="checkbox"'));
+    expect(markup).toContain('checked=""');
   });
 });

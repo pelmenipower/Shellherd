@@ -4,6 +4,30 @@ All notable changes to Shellherd (called Terminus up to 0.9.0). Version numbers 
 MAJOR for incompatible changes (e.g. to the vault format), MINOR for new features, PATCH for bug fixes.
 Every version needs a section `## [x.y.z] – YYYY-MM-DD` here; the build fails otherwise.
 
+## [0.41.0] – 2026-12-16
+
+- New: A sync server has several users (company network). Every user has their own separate storage area with their own vault, devices and recovery code; the server still only sees encrypted data.
+- New: At the end the installer prints a setup code (valid for 24 hours, single use) instead of a password. In the sync dialog you use it under “Create new account” to create the first account, which is the admin. Shellherd suggests the password and shows it only there.
+- New: Admins manage users under Settings → Team (lock, unlock, remove) and create invitation links (1 to 30 days, optionally with a maximum number of uses). Anyone who pastes a link into the address field of the sync dialog creates their own account; the fingerprint in the link replaces the comparison on the first connection.
+- New: An existing server with one account is migrated to a multi-user server automatically when the new image starts for the first time; the old account becomes admin, and signing in with username and password stays unchanged for all devices.
+
+## [0.40.1] – 2026-12-16
+
+- Fixed: Disabling and re-enabling a connection in the tree no longer shows a wrong “connection changed – reconnect” hint on tabs that were never held. Connections held after a sync still show it when released.
+- Fixed: Settings, host keys, Windows Hello data, sync trust and the remote identity are written on Windows even when a virus scanner briefly locks the file.
+
+## [0.40.0] – 2026-12-15
+
+- New: The editor for connections and clusters is organized in tabs: Connection, Session, Forwards, Cluster and General, each type showing only the ones it needs. The name stays above the tabs, the arrow keys, Home and End switch tabs, and an error on save or test jumps to the field in its tab.
+- New: “Delete…” sits directly at the left of the bar in the connection and folder editor. The collapsible sections “More options”, “Manage connection” and “Manage folder” are gone.
+
+## [0.39.0] – 2026-12-15
+
+- New: Tree rows no longer have buttons. Everything works via the context menu (right-click, menu key or Shift+F10) and always applies to the row you clicked.
+- New: The right-click menu is organized in groups (header, bar, open, detected services, host functions, manage, settings, delete). The entries for creating things are gone; create connections and folders with "New", in the folder of the selection.
+- New: Settings → Connections → "Double-click and context menu…" or right-click → "Settings…" sets, in tabs per connection type, what a double-click does and which actions the context menu bar has, with a preview, dragging or Alt+Arrow to sort, and "Restore defaults". The choice applies to the whole vault and travels with sync. Enter, F2 and Del stay unchanged.
+- New: In the connection editor you choose the color only with the color picker; the value is shown next to it.
+
 ## [0.38.1] – 2026-12-11
 
 - New: Delete connections and folders right in the tree with right-click → “Delete” or the Del key. A dialog asks first and names the connections that use a jump host. No need to open the editor.

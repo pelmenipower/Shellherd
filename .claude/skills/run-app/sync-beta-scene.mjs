@@ -226,6 +226,9 @@ async function run(servers) {
   const pins = JSON.parse(fs.readFileSync(TRUST, 'utf8')).servers ?? [];
   if (!pins.some(pin => pin.host === '127.0.0.1' && pin.fingerprint === servers.fingerprint)) throw new Fail('sync-trust.json enthält den bestätigten Fingerabdruck nicht');
   log('4b: bestätigt, erneut verbunden (Einschreibeformular), Pin gespeichert');
+  // The stub is no multi-user server: the toggle offers the password path (selected) and the invite code, no "Neuen Zugang anlegen".
+  const toggle = await evaluate(`[...document.querySelectorAll('${DIALOG} div.sync-lab-toggle[role=group] button')].map(b => b.textContent.trim() + (b.getAttribute('aria-pressed') === 'true' ? '*' : ''))`);
+  if (toggle.length !== 2 || toggle[0] !== `${de.enrollWithPassword}*` || toggle[1] !== de.enrollWithInvite) throw new Fail(`Umschalter ${JSON.stringify(toggle)}, erwartet Passwort (gewählt) und Anmeldecode`);
   // m-7: a POST body over the pinned TLS connection; the stub answers 401, the dialog shows the authentication error.
   await call('fill', `${DIALOG} input[autocomplete=username]
 scene-user`);

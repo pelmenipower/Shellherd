@@ -11,6 +11,7 @@ import {
 } from './schema';
 import { DEFAULT_TERMINAL_SETTINGS } from './terminal-settings';
 import { exampleVault } from './example';
+import type { Vault } from './types';
 
 
 describe('ConnectionNodeSchema login block', () => {
@@ -359,5 +360,35 @@ describe('VaultSettingsSchema viewColors', () => {
     });
     it('is valid without the block', () => {
         expect(VaultSettingsSchema.safeParse(base).success).toBe(true);
+    });
+});
+
+describe('VaultSettingsSchema treeActions', () => {
+    const base = { theme: 'dark', autoLockMinutes: 5, confirmBeforeClosingSession: true };
+    it('is valid without the block', () => {
+        expect(VaultSettingsSchema.safeParse(base).success).toBe(true);
+    });
+    it('accepts a binding per group', () => {
+        const treeActions = { ssh: { doubleClick: 'files', quick: ['connect', 'files'] }, folder: { quick: [] }, rdp: {} };
+        expect(VaultSettingsSchema.parse({ ...base, treeActions }).treeActions).toEqual(treeActions);
+    });
+    it('accepts up to 16 quick ids and rejects 17 (B3)', () => {
+        const ids = (n: number) => Array.from({ length: n }, (_, i) => `a${i}`);
+        expect(VaultSettingsSchema.safeParse({ ...base, treeActions: { ssh: { quick: ids(16) } } }).success).toBe(true);
+        expect(VaultSettingsSchema.safeParse({ ...base, treeActions: { ssh: { quick: ids(17) } } }).success).toBe(false);
+    });
+    it('keeps unknown action ids as strings but rejects empty or overlong ones', () => {
+        expect(VaultSettingsSchema.parse({ ...base, treeActions: { ssh: { doubleClick: 'future', quick: ['future'] } } }).treeActions)
+            .toEqual({ ssh: { doubleClick: 'future', quick: ['future'] } });
+        expect(VaultSettingsSchema.safeParse({ ...base, treeActions: { ssh: { doubleClick: '' } } }).success).toBe(false);
+        expect(VaultSettingsSchema.safeParse({ ...base, treeActions: { ssh: { quick: ['x'.repeat(41)] } } }).success).toBe(false);
+    });
+    it('drops an unknown group instead of failing', () => {
+        expect(VaultSettingsSchema.parse({ ...base, treeActions: { ssh: {}, future: {} } }).treeActions).toEqual({ ssh: {} });
+    });
+    it('survives the local VaultSchema roundtrip (K13)', () => {
+        const vault: Vault = structuredClone(exampleVault);
+        vault.settings.treeActions = { ssh: { doubleClick: 'files', quick: ['connect', 'files', 'edit'] } };
+        expect(VaultSchema.parse(vault).settings.treeActions).toEqual(vault.settings.treeActions);
     });
 });

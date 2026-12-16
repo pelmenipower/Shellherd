@@ -149,9 +149,9 @@ async function connect(side, url, mode = 'link') {
     await side.waitFor('Dialog verbunden (automatischer Abgleich)', `${has(`${DIALOG} .sync-server-ready`)} || ${has(`${DIALOG} input[type=password]`)} || ${has(`${DIALOG} .field-error[role=alert]`)}`, 30000);
     return;
   }
-  await side.fill(`${DIALOG} input[type=url]`, url);
+  await side.fill(`${DIALOG} input[id$="-server-url"]`, url);
   await side.click(`${DIALOG} form button[type=submit]`);
-  await side.waitFor('Server verbunden', `!${has(`${DIALOG} input[type=url]`)} && (${has(`${DIALOG} input[type=password]`)} || ${has(`${DIALOG} section.sync-server-form button.primary-button`)})`);
+  await side.waitFor('Server verbunden', `!${has(`${DIALOG} input[id$="-server-url"]`)} && (${has(`${DIALOG} input[type=password]`)} || ${has(`${DIALOG} section.sync-server-form button.primary-button`)})`);
 }
 
 async function enroll(side, name) {
@@ -194,12 +194,18 @@ async function addSsh(side, name) {
 
 const row = name => `.vault-tree-row >> text=${name} >> nth=0`;
 const showAll = side => side.call('eval', `[...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Alle Verbindungen')?.click()`);
+// The connection editor has tabs and remembers the last one: steps pick their tab explicitly.
+async function editorTab(side, label) {
+  await side.click(`section.node-editor [role="tab"]:text-is(${JSON.stringify(label)})`);
+  await side.waitFor(`Editor-Tab ${label}`, `[...document.querySelectorAll('section.node-editor [role="tab"]')].some(t => t.textContent.trim() === ${JSON.stringify(label)} && t.getAttribute('aria-selected') === 'true')`);
+}
 // Opens the editor of a connection through its context menu entry "Bearbeiten".
 async function openEditor(side, name) {
   await showAll(side);
   await side.rclick(row(name));
   await side.menuItem('Bearbeiten');
   await side.waitFor(`Editor ${name}`, has('input[id$="-name"]'));
+  await editorTab(side, 'Verbindung');
 }
 const saveEditor = async side => { await side.click('button[type=submit]:has-text("Verbindung speichern")'); await pause(800); };
 // Fills a text field by the start of its label (comment); inputs are set through the native setter so React sees the change.
@@ -287,6 +293,7 @@ async function run(url) {
   await B.fill('input[id$="-username"]', 'demo-neu');
   await saveEditor(B);
   await openEditor(B, 'web-01');
+  await editorTab(B, 'Allgemein');
   await labelled(B, 'Kommentar', `nur Kommentar ${RUN}`);
   await saveEditor(B);
   await openEditor(B, 'web-03');
@@ -295,9 +302,8 @@ async function run(url) {
   await showAll(B);
   await B.rclick(row('db-01'));
   await B.menuItem('Bearbeiten');
-  await B.waitFor('Editor db-01', has('section.node-editor .editor-management > summary'));
-  await B.click('section.node-editor .editor-management > summary');
-  await B.click('section.node-editor .editor-management .danger-button');
+  await B.waitFor('Editor db-01', has('section.node-editor .editor-action-bar .danger-button'));
+  await B.click('section.node-editor .editor-action-bar .danger-button');
   await B.click('dialog.compact-confirm[open] .primary-button, dialog.compact-confirm[open] .danger-button');
   await B.waitFor('db-01 bei B entfernt', `![...document.querySelectorAll('.vault-tree-row')].some(r => r.textContent.includes('db-01'))`);
   await openDialog(B);

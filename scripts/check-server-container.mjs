@@ -50,11 +50,11 @@ try {
   // The trusted proxy is the gateway of the fixed project network: both must stay the same address.
   assert.equal(compose.services.server.environment.SHELLHERD_SERVER_TRUSTED_PROXY, compose.networks.default.ipam.config[0].gateway);
   for (const item of [volume, restored]) { await docker(['volume', 'create', item]); volumes.push(item); }
-  // The account comes from the image's own init --generated; the password is read back from the volume and never printed.
-  const readPassword = () => docker(['run', '--rm', '--network', 'none', '--read-only', ...volumeMount(volume), '--entrypoint', 'cat', image, '/data/initial-password.txt']);
-  const initOutput = await docker(['run', '--rm', '--network', 'none', '--read-only', ...volumeMount(volume), image, 'init', '--generated', 'container-test']);
-  assert.equal(initOutput.includes('initial-password.txt'), true);
-  const password = await readPassword(); assert.equal(password.length, 24); assert.equal(initOutput.includes(password), false);
+  // The server starts without an account: init prints one setup code (one line), the first account is created with it in the app.
+  const initOutput = await docker(['run', '--rm', '--network', 'none', '--read-only', ...volumeMount(volume), image, 'init']);
+  const setupCode = /^[0-9a-f]{4}(?:-[0-9a-f]{4}){7}$/.exec(initOutput)?.[0]; assert.ok(setupCode, 'init must print exactly one setup code line');
+  const setupSecret = setupCode.replaceAll('-', ''); const password = randomBytes(24).toString('hex');
+  await assert.rejects(() => docker(['run', '--rm', '--network', 'none', '--read-only', ...volumeMount(volume), image, 'init']));
   await assert.rejects(() => docker(['run', '--rm', '--network', 'none', '--read-only', ...volumeMount(volume), image, 'init', '--generated', 'container-test']));
   let info = await start(volume);
   // Enroll a device with the account password (needed once), or sign an enrolled one in with its key alone.
@@ -63,9 +63,12 @@ try {
     await store.enroll(identity, { username: 'container-test', password: enrollPassword, name: 'synthetic-device-' + ++devices, ephemeral: false }); await store.openSession(identity); return { store, identity };
   }
   async function signIn(currentInfo, identity) { const store = new AccountStore(currentInfo); stores.push(store); await store.openSession(identity); return store; }
-  const { store: first, identity: firstIdentity } = await enroll(info); const { store: second, identity: secondIdentity } = await enroll(info);
-  // The first enrollment consumes the initial password file.
-  await assert.rejects(readPassword);
+  const firstIdentity = createDeviceIdentity(); const first = new AccountStore(info); stores.push(first);
+  assert.equal((await first.createAccount(firstIdentity, { kind: 'setup', secret: setupSecret, username: 'container-test', password, name: 'synthetic-device-' + ++devices, ephemeral: false })).role, 'admin');
+  await first.openSession(firstIdentity);
+  const { store: second, identity: secondIdentity } = await enroll(info);
+  // The setup code is single use.
+  await assert.rejects(() => new AccountStore(info).createAccount(createDeviceIdentity(), { kind: 'setup', secret: setupSecret, username: 'container-late', password, name: 'synthetic-late-device', ephemeral: false }), error => error.status === 401);
   // Enrollment code: the first device invites, a third one enrolls with the code alone and the roster names the issuer.
   async function enrollByInvite(issuerStore, issuerIdentity, currentInfo) {
     const secret = randomBytes(32).toString('hex'); await issuerStore.invite(issuerIdentity, { secret, object: null });
@@ -83,7 +86,7 @@ try {
   await b.accept();
   for (let round = 0; round < 6 && !(a.ready && b.ready); round++) { await a.receive(); await b.receive(); }
   assert.equal(a.ready && b.ready, true); await a.send('SYNTHETIC_PRIVATE_SIGNAL'); assert.deepEqual(await b.receive(), ['SYNTHETIC_PRIVATE_SIGNAL']);
-  console.log('PASS: image runs as UID 1000 with read-only root; enrollment, device sessions and encrypted signaling over the published loopback port.');
+  console.log('PASS: image runs as UID 1000 with read-only root; setup-code account, enrollment, device sessions and encrypted signaling over the published loopback port.');
   const nonce = randomBytes(12); const key = randomBytes(32);
   const cipher = createCipheriv('aes-256-gcm', key, nonce); cipher.setAAD(Buffer.from('shellherd-container-check'));
   const payload = Buffer.concat([cipher.update('SYNTHETIC_PRIVATE_VAULT_CONTENT'), cipher.final()]);
@@ -100,20 +103,20 @@ try {
   await stop();
   const archive = await docker(['run', '--rm', '--network', 'none', '--read-only', ...volumeMount(volume), '--entrypoint', 'tar', image, '-C', '/data', '-czf', '-', '.'], { binary: true });
   await docker(['run', '--rm', '-i', '--network', 'none', '--read-only', ...volumeMount(restored), '--entrypoint', 'tar', image, '-C', '/data', '-xzf', '-'], { input: archive });
-  const inspection = await docker(['run', '--rm', '--network', 'none', '--read-only', ...volumeMount(restored), '--entrypoint', 'node', image, '--input-type=module', '-e', "import {readFile,readdir} from 'node:fs/promises'; let text=await readFile('/data/server.json','utf8'); for(const name of await readdir('/data/objects'))text+=await readFile('/data/objects/'+name,'utf8'); console.log(text);"]);
-  for (const marker of [password, 'SYNTHETIC_PRIVATE_SIGNAL', 'SYNTHETIC_PRIVATE_VAULT_CONTENT']) assert.equal(inspection.includes(marker), false);
+  const inspection = await docker(['run', '--rm', '--network', 'none', '--read-only', ...volumeMount(restored), '--entrypoint', 'node', image, '--input-type=module', '-e', "import {readFile,readdir} from 'node:fs/promises'; let text=await readFile('/data/server.json','utf8')+await readFile('/data/users.json','utf8'); for(const user of await readdir('/data/users'))for(const name of await readdir('/data/users/'+user))text+=await readFile('/data/users/'+user+'/'+name,'utf8'); console.log(text);"]);
+  for (const marker of [password, setupCode, setupSecret, 'SYNTHETIC_PRIVATE_SIGNAL', 'SYNTHETIC_PRIVATE_VAULT_CONTENT']) assert.equal(inspection.includes(marker), false);
   info = await start(restored); const fromBackup = await signIn(info, secondIdentity); const downloaded = JSON.parse(await fromBackup.get(id));
   const decipher = createDecipheriv('aes-256-gcm', key, nonce); decipher.setAAD(Buffer.from('shellherd-container-check')); decipher.setAuthTag(Buffer.from(downloaded.cipher.authTag, 'base64'));
   assert.equal(Buffer.concat([decipher.update(Buffer.from(downloaded.payload, 'base64')), decipher.final()]).toString(), 'SYNTHETIC_PRIVATE_VAULT_CONTENT'); key.fill(0);
   console.log('PASS: backup restored into a fresh volume, private file permissions preserved, no plaintext markers in server storage.');
   await stop();
-  const newPassword = randomBytes(32).toString('hex'); const newAccount = await createAccount('container-test', newPassword);
-  const rotate = "import {readFileSync} from 'node:fs'; import {replaceAccount} from './server/main.mjs'; await replaceAccount('/data',JSON.parse(readFileSync(0,'utf8')));";
+  const newPassword = randomBytes(32).toString('hex'); const { username: _username, ...newAccount } = await createAccount('container-test', newPassword); // setPassword takes { algorithm, salt, hash } only
+  const rotate = "import {readFileSync} from 'node:fs'; import {setPassword} from './server/main.mjs'; await setPassword('/data','container-test',JSON.parse(readFileSync(0,'utf8')));";
   await docker(['run', '--rm', '-i', '--network', 'none', '--read-only', ...volumeMount(restored), '--entrypoint', 'node', image, '--input-type=module', '-e', rotate], { input: JSON.stringify(newAccount) });
   info = await start(restored); await assert.rejects(() => enroll(info), error => error.status === 401);
   assert.equal(await (await enroll(info, newPassword)).store.get(id), wire);
   assert.equal(await (await signIn(info, firstIdentity)).get(id), wire); // enrolled devices keep working without the password
-  console.log('PASS: atomic account rotation rejects the old password for new enrollments and retains server identity, roster and encrypted objects.');
+  console.log('PASS: atomic password rotation (setPassword) rejects the old password for new enrollments and retains server identity, roster and encrypted objects.');
   // Offline switch to invite-only: the password form is refused after the restart, an enrollment code still works.
   await stop();
   const lock = "import {setEnrollment} from './server/main.mjs'; await setEnrollment('/data','invite-only');";

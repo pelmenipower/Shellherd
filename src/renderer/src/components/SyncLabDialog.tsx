@@ -7,7 +7,8 @@ import type { SyncLabCertificate, SyncLabErrorCode, SyncLabReply, SyncLabRequest
 import { needsPrivateNetwork, normalizeSyncServerUrl } from '../../../shared/sync-server-url.mjs';
 import { useNativeSurfaceBlock } from '../native-surface';
 import { useT } from '../i18n';
-import { canRevoke, certificateReady, deferVaultChange, enrollReady, importReady, inviteReady, needsRecoveryCode, nextAutoStep, passwordTooShort, recoveryCodeValid, syncErrorKeys, type AutoStep } from '../sync-lab-view';
+import { SERVER_PASSWORD_MIN } from '../../../shared/password-suggest';
+import { canRevoke, certificateReady, createReady, deferVaultChange, enrollReady, importReady, inviteReady, needsRecoveryCode, nextAutoStep, parseServerInput, passwordTooShort, recoveryCodeValid, startEnrollMode, submitCreate, suggestServerPassword, syncErrorKeys, type AutoStep, type EnrollMode } from '../sync-lab-view';
 import '../sync-lab.css';
 
 type SyncDevice = NonNullable<SyncLabState['devices']>[number];
@@ -113,6 +114,57 @@ export function SyncDeviceList({ devices, busy, onRevoke }: { devices: SyncDevic
   </section>;
 }
 
+/** Mode switch of the enrollment step; "create" exists only on multi-user servers. */
+export function EnrollToggle({ users, mode, busy, onMode }: { users: boolean; mode: EnrollMode; busy: boolean; onMode: (mode: EnrollMode) => void }) {
+  const { t } = useT();
+  return <div className="sync-lab-toggle" role="group" aria-label={t('syncLab:stepAuthorize')}>
+    {users && <button type="button" className="secondary-button" aria-pressed={mode === 'create'} disabled={busy} onClick={() => onMode('create')}>{t('syncLab:enrollCreate')}</button>}
+    <button type="button" className="secondary-button" aria-pressed={mode === 'password'} disabled={busy} onClick={() => onMode('password')}>{t('syncLab:enrollWithPassword')}</button>
+    <button type="button" className="secondary-button" aria-pressed={mode === 'invite'} disabled={busy} onClick={() => onMode('invite')}>{t('syncLab:enrollWithInvite')}</button>
+  </div>;
+}
+
+export interface CreateAccountFormProps {
+  id: string; busy: boolean;
+  /** Host from a recognized invitation link; null = the setup code is asked for. */
+  joinHost: string | null;
+  setupCode: string; username: string; password: string; deviceName: string;
+  elsewhere: { url: string; confirmed: boolean } | null;
+  ready: boolean;
+  onSetupCode: (value: string) => void; onUsername: (value: string) => void; onPassword: (value: string) => void; onSuggest: () => void;
+  onDeviceName: (value: string) => void; onElsewhere: (confirmed: boolean) => void; onSubmit: () => void;
+}
+
+/** Account creation on a multi-user server: invitation link or setup code, user name, a visible suggested server password and the device name. */
+export function CreateAccountForm(props: CreateAccountFormProps) {
+  const { t } = useT(); const { id, busy } = props;
+  const tooShort = props.password !== '' && props.password.length < SERVER_PASSWORD_MIN;
+  return <form className="sync-server-form" onSubmit={event => { event.preventDefault(); props.onSubmit(); }}>
+    {props.elsewhere && <EnrolledElsewhere url={props.elsewhere.url} confirmed={props.elsewhere.confirmed} busy={busy} onChange={props.onElsewhere} />}
+    {props.joinHost !== null ? <p className="sync-lab-notice sync-lab-notice-info">{t('syncLab:joinLinkDetected', { host: props.joinHost })}</p> : <>
+      <label htmlFor={`${id}-setup-code`}>{t('syncLab:setupCodeLabel')}</label>
+      <input id={`${id}-setup-code`} value={props.setupCode} maxLength={RECOVERY_CODE_INPUT_MAX} autoComplete="off" spellCheck={false} disabled={busy}
+        aria-invalid={props.setupCode !== '' && !recoveryCodeValid(props.setupCode) || undefined} aria-describedby={`${id}-setup-code-hint`} onChange={event => props.onSetupCode(event.target.value)} />
+      <p className="settings-hint" id={`${id}-setup-code-hint`}>{t('syncLab:setupCodeHint')}</p>
+    </>}
+    <label htmlFor={`${id}-create-username`}>{t('syncLab:username')}</label>
+    <input id={`${id}-create-username`} value={props.username} maxLength={64} autoComplete="username" spellCheck={false} disabled={busy}
+      aria-describedby={`${id}-create-username-hint`} onChange={event => props.onUsername(event.target.value)} />
+    <p className="settings-hint" id={`${id}-create-username-hint`}>{t('syncLab:usernameHint')}</p>
+    <label htmlFor={`${id}-create-password`}>{t('syncLab:newServerPassword')}</label>
+    <input id={`${id}-create-password`} value={props.password} maxLength={1024} autoComplete="off" spellCheck={false} disabled={busy}
+      aria-invalid={tooShort || undefined} aria-describedby={`${id}-create-password-hint`} onChange={event => props.onPassword(event.target.value)} />
+    {tooShort && <p className="field-error" role="alert">{t('syncLab:serverPasswordTooShort')}</p>}
+    <button type="button" className="secondary-button" disabled={busy} onClick={props.onSuggest}>{t('syncLab:suggestAgain')}</button>
+    <p className="settings-hint" id={`${id}-create-password-hint`}>{t('syncLab:suggestedPasswordHint')}</p>
+    <label htmlFor={`${id}-create-device-name`}>{t('syncLab:deviceName')}</label>
+    <input id={`${id}-create-device-name`} value={props.deviceName} maxLength={DEVICE_NAME_MAX} autoComplete="off" spellCheck={false} disabled={busy}
+      aria-describedby={`${id}-create-device-name-hint`} onChange={event => props.onDeviceName(event.target.value)} />
+    <p className="settings-hint" id={`${id}-create-device-name-hint`}>{t('syncLab:deviceNameHint')}</p>
+    <button className="primary-button" type="submit" disabled={busy || !props.ready}>{busy ? t('syncLab:creatingAccount') : t('syncLab:createAccount')}</button>
+  </form>;
+}
+
 /** Fingerprint comparison before a self-signed server certificate is pinned; only the checkbox enables the button. No copy button on purpose. */
 export function CertificateConfirm({ certificate, checked, busy, onChange, onTrust }: { certificate: SyncLabCertificate; checked: boolean; busy: boolean; onChange: (checked: boolean) => void; onTrust: () => void }) {
   const { t } = useT(); const id = useId();
@@ -125,6 +177,7 @@ export function CertificateConfirm({ certificate, checked, busy, onChange, onTru
       <p className="sync-lab-caption">{t('syncLab:certificate.previous')}</p>
       <code className="sync-cert-fingerprint">{certificate.previous}</code>
     </>}
+    {certificate.fromLink && <p className="sync-lab-notice sync-lab-notice-info">{t('syncLab:certificate.fromLink')}</p>}
     <label className="sync-lab-check"><input type="checkbox" checked={checked} disabled={busy} onChange={event => onChange(event.target.checked)} />{t('syncLab:certificate.confirm')}</label>
     <button type="button" className="primary-button" disabled={!certificateReady(checked, busy)} onClick={onTrust}>{t('syncLab:certificate.trust')}</button>
   </section>;
@@ -140,15 +193,18 @@ export function SyncLabDialog({ onClose, vaultName, onVaultChanged, initialServe
   const [deviceName, setDeviceName] = useState('');
   const [codeInput, setCodeInput] = useState(''); const [newPassword, setNewPassword] = useState(''); const [repeatPassword, setRepeatPassword] = useState('');
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null); const [heldVault, setHeldVault] = useState<VaultSessionResult | null>(null); const [inviteCode, setInviteCode] = useState<string | null>(null);
-  const [enrollMode, setEnrollMode] = useState<'password' | 'invite' | null>(null); const [enrollCode, setEnrollCode] = useState('');
+  const [enrollMode, setEnrollMode] = useState<EnrollMode | null>(null); const [enrollCode, setEnrollCode] = useState('');
   const [state, setState] = useState<SyncLabState>({ phase: 'idle' });
   const [error, setError] = useState<SyncLabErrorCode | null>(null);
   const [privateChecked, setPrivateChecked] = useState(() => initialServerUrl !== undefined && needsPrivateNetwork(initialServerUrl));
   const [certificate, setCertificate] = useState<SyncLabCertificate | null>(null); const [certChecked, setCertChecked] = useState(false); const tried = useRef<AutoStep[]>([]);
+  const [setupCode, setSetupCode] = useState(''); const [createUser, setCreateUser] = useState(''); const [createPassword, setCreatePassword] = useState(''); const passwordSeeded = useRef(false);
   const [elsewhereConfirmed, setElsewhereConfirmed] = useState(false); const [confirmRotate, setConfirmRotate] = useState(false); const [removeVersions, setRemoveVersions] = useState(false);
-  const privateCandidate = needsPrivateNetwork(serverUrl);
+  const input = parseServerInput(serverUrl); const link = input.kind === 'link' ? input.link : null;
+  const addressText = link ? `${link.server}/` : serverUrl;
+  const privateCandidate = input.kind !== 'invalidLink' && needsPrivateNetwork(addressText);
   const privateNetwork = privateCandidate && privateChecked;
-  const normalized = normalizeSyncServerUrl(serverUrl, { loopback: true, private: privateNetwork });
+  const normalized = input.kind === 'invalidLink' ? null : normalizeSyncServerUrl(addressText, { loopback: true, private: privateNetwork });
   useNativeSurfaceBlock(true);
   useEffect(() => {
     mounted.current = true; dialog.current?.showModal(); close.current?.focus();
@@ -178,9 +234,9 @@ export function SyncLabDialog({ onClose, vaultName, onVaultChanged, initialServe
     try {
       await window.desktopApi.syncLabAction({ kind: 'close', clientId });
       if (!mounted.current) return;
-      const discovery = await window.desktopApi.syncLabAction(privateNetwork ? { kind: 'connect', clientId, serverUrl: normalized, privateNetwork: true } : { kind: 'connect', clientId, serverUrl: normalized });
+      const discovery = await window.desktopApi.syncLabAction({ kind: 'connect', clientId, serverUrl: normalized, ...(privateNetwork ? { privateNetwork: true } : {}), ...(link ? { joinLink: serverUrl.trim() } : {}) });
       if (!mounted.current) return;
-      if (!discovery.ok) { setError(discovery.code); setCertificate(discovery.certificate ?? null); setCertChecked(false); return; }
+      if (!discovery.ok) { setError(discovery.code); setCertificate(discovery.certificate ?? null); setCertChecked(discovery.certificate?.fromLink === true); return; }
       setCertificate(null);
       if (discovery.state.server?.authentication !== 'enrolled-device') { setError('unavailable'); return; }
       setState(discovery.state);
@@ -210,11 +266,17 @@ export function SyncLabDialog({ onClose, vaultName, onVaultChanged, initialServe
     const draft: Draft = { kind: 'signInWithInvite', code: typed, deviceName: normalizeDeviceName(deviceName) };
     await exec(elsewhere ? { ...draft, confirmElsewhere: true } : draft);
   }
+  async function create(): Promise<void> {
+    const elsewhere = Boolean(state.enrolledElsewhere); const linkHeld = Boolean(state.joinLink);
+    if (!createReady(createUser, createPassword, deviceName, setupCode, linkHeld, !elsewhere || elsewhereConfirmed)) return;
+    const draft: Draft = { kind: 'createAccount', username: createUser, password: createPassword, deviceName: normalizeDeviceName(deviceName), ...(linkHeld ? {} : { setupCode }), ...(elsewhere ? { confirmElsewhere: true as const } : {}) };
+    await submitCreate(() => exec(draft), () => { if (mounted.current) { setCreatePassword(''); setSetupCode(''); if (link) setServerUrl(`${link.server}/`); } }); // The pasted link is no longer needed after success (M-6).
+  }
   async function disconnect(): Promise<void> {
     if (pending.current) return; pending.current = true; setBusy(true);
     try {
       await window.desktopApi.syncLabAction({ kind: 'close', clientId });
-      if (mounted.current) { setState({ phase: 'idle' }); setError(null); setRecoveryCode(null); setInviteCode(null); setEnrollCode(''); setEnrollMode(null); setElsewhereConfirmed(false); setConfirmRotate(false); setRemoveVersions(false); }
+      if (mounted.current) { setState({ phase: 'idle' }); setError(null); setRecoveryCode(null); setInviteCode(null); setEnrollCode(''); setEnrollMode(null); setSetupCode(''); setCreateUser(''); setCreatePassword(''); passwordSeeded.current = false; setElsewhereConfirmed(false); setConfirmRotate(false); setRemoveVersions(false); }
     } catch { if (mounted.current) setError('connection'); }
     finally { pending.current = false; if (mounted.current) setBusy(false); }
   }
@@ -244,7 +306,11 @@ export function SyncLabDialog({ onClose, vaultName, onVaultChanged, initialServe
     tried.current = [...tried.current, step];
     if (step === 'connect') void connect(); else if (step === 'openSession') void exec({ kind: 'openSession' }); else void sync('synchronize');
   });
-  const mode = enrollMode ?? (state.server?.enrollment === 'invite-only' ? 'invite' : 'password');
+  const users = state.server?.users === true;
+  const mode: EnrollMode = enrollMode === 'create' && !users ? 'password' : enrollMode ?? (state.server ? startEnrollMode(state.server, Boolean(state.joinLink)) : 'password');
+  const creating = Boolean(state.server) && !signedIn && !state.enrolled && mode === 'create';
+  // The suggested password appears when the create form is first shown and stays until suggested again.
+  useEffect(() => { if (creating && !passwordSeeded.current) { passwordSeeded.current = true; setCreatePassword(suggestServerPassword()); } });
   const codeField = <>
     <label htmlFor={`${id}-code`}>{t('syncLab:recoveryCodeLabel')}</label>
     <input id={`${id}-code`} value={codeInput} maxLength={RECOVERY_CODE_INPUT_MAX} autoComplete="off" spellCheck={false} disabled={busy}
@@ -269,11 +335,13 @@ export function SyncLabDialog({ onClose, vaultName, onVaultChanged, initialServe
     {recoveryCode && <RecoveryCodeNotice code={recoveryCode} onNoted={() => { setRecoveryCode(null); if (heldVault) onVaultChanged(heldVault); }} />}
     {inviteCode && <InviteCodeNotice code={inviteCode} onDone={() => setInviteCode(null)} />}
     {!state.server && <form className="sync-server-form" onSubmit={event => { event.preventDefault(); void connect(); }}>
-      <label htmlFor={`${id}-server-url`}>{t('syncLab:serverUrl')}</label>
-      <input id={`${id}-server-url`} type="url" value={serverUrl} placeholder={t('syncLab:serverPlaceholder')} maxLength={2048}
+      <label htmlFor={`${id}-server-url`}>{t('syncLab:serverUrlOrLink')}</label>
+      <input id={`${id}-server-url`} type="text" value={serverUrl} placeholder={t('syncLab:serverPlaceholder')} maxLength={2048}
         autoComplete="off" spellCheck={false} disabled={busy} aria-invalid={serverUrl.trim() !== '' && !normalized || undefined}
-        aria-describedby={`${id}-server-hint`} onChange={event => { setServerUrl(event.target.value); setPrivateChecked(false); setError(null); }} />
+        aria-describedby={`${id}-server-hint ${id}-link-hint${input.kind === 'invalidLink' ? ` ${id}-link-error` : ''}`} onChange={event => { setServerUrl(event.target.value); setPrivateChecked(false); setError(null); }} />
       <p className="settings-hint" id={`${id}-server-hint`}>{t('syncLab:serverHint')}</p>
+      <p className="settings-hint" id={`${id}-link-hint`}>{t('syncLab:joinLinkHint')}</p>
+      {input.kind === 'invalidLink' && <p className="field-error" id={`${id}-link-error`} role="alert">{t('syncLab:joinLinkInvalid')}</p>}
       {privateCandidate && <>
         <label className="sync-lab-check"><input type="checkbox" checked={privateChecked} disabled={busy} onChange={event => setPrivateChecked(event.target.checked)} />{t('syncLab:privateNetwork.label')}</label>
         <p className="sync-lab-notice">{t('syncLab:privateNetwork.hint')}</p>
@@ -287,11 +355,13 @@ export function SyncLabDialog({ onClose, vaultName, onVaultChanged, initialServe
         <p>{t('syncLab:enrolledHint')}</p>
         <button type="button" className="primary-button" disabled={busy} onClick={() => void exec({ kind: 'openSession' })}>{t('syncLab:openSession')}</button>
       </> : <>
-      <div className="sync-lab-toggle" role="group" aria-label={t('syncLab:stepAuthorize')}>
-        <button type="button" className="secondary-button" aria-pressed={mode === 'password'} disabled={busy} onClick={() => setEnrollMode('password')}>{t('syncLab:enrollWithPassword')}</button>
-        <button type="button" className="secondary-button" aria-pressed={mode === 'invite'} disabled={busy} onClick={() => setEnrollMode('invite')}>{t('syncLab:enrollWithInvite')}</button>
-      </div>
-      {mode === 'invite' ? <form className="sync-server-form" onSubmit={event => { event.preventDefault(); void enrollInvite(); }}>
+      <EnrollToggle users={users} mode={mode} busy={busy} onMode={setEnrollMode} />
+      {mode === 'create' ? <CreateAccountForm id={id} busy={busy} joinHost={state.joinLink?.host ?? null} setupCode={setupCode} username={createUser} password={createPassword} deviceName={deviceName}
+        elsewhere={state.enrolledElsewhere ? { url: state.enrolledElsewhere, confirmed: elsewhereConfirmed } : null}
+        ready={createReady(createUser, createPassword, deviceName, setupCode, Boolean(state.joinLink), !state.enrolledElsewhere || elsewhereConfirmed)}
+        onSetupCode={value => { setSetupCode(value); setError(null); }} onUsername={value => { setCreateUser(value); setError(null); }} onPassword={value => { setCreatePassword(value); setError(null); }}
+        onSuggest={() => setCreatePassword(suggestServerPassword())} onDeviceName={value => { setDeviceName(value); setError(null); }} onElsewhere={setElsewhereConfirmed} onSubmit={() => void create()} />
+      : mode === 'invite' ?<form className="sync-server-form" onSubmit={event => { event.preventDefault(); void enrollInvite(); }}>
         {state.enrolledElsewhere && <EnrolledElsewhere url={state.enrolledElsewhere} confirmed={elsewhereConfirmed} busy={busy} onChange={setElsewhereConfirmed} />}
         <label htmlFor={`${id}-enroll-code`}>{t('syncLab:inviteCodeLabel')}</label>
         <input id={`${id}-enroll-code`} value={enrollCode} maxLength={RECOVERY_CODE_INPUT_MAX} autoComplete="off" spellCheck={false} disabled={busy}
@@ -326,6 +396,7 @@ export function SyncLabDialog({ onClose, vaultName, onVaultChanged, initialServe
       <dl><dt>{t('syncLab:serverUrl')}</dt><dd>{state.server.serverUrl}</dd></dl>
       <p>{t('syncLab:signedInDevice', { name: state.account.device.name, username: state.account.username })}</p>
       {!state.account.device.persistent && <p className="sync-lab-notice">{t('syncLab:identityTemporary')}</p>}
+      {state.account.role === 'admin' && <p className="sync-lab-notice sync-lab-notice-info">{t('syncLab:signedInAdmin')}</p>}
       <p>{t('syncLab:readyHint')}</p><p className="sync-lab-notice">{t('syncLab:manualNotice')}</p>
       {vaultName ? <section aria-label={t('syncLab:vaultSync')}>
         <p>{t('syncLab:activeVault', { name: vaultName })}</p>

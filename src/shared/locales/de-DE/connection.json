@@ -64,7 +64,6 @@
       "targetFolder": "Zielordner",
       "comment": "Kommentar",
       "tags": "Tags (durch Komma getrennt)",
-      "color": "Farbe (optional, #RRGGBB)",
       "idleMinutes": "Leerlauf-Trennung (min)",
       "keepaliveSeconds": "Keepalive (s)",
       "keepaliveCount": "Keepalive-Fehlversuche",
@@ -76,7 +75,8 @@
       "iconButton": "Symbol: {{name}}",
       "colorLabel": "Verbindungsfarbe",
       "colorTitle": "Verbindungsfarbe wählen",
-      "defaultColor": "Standardfarbe"
+      "defaultColor": "Standardfarbe",
+      "colorDefaultValue": "Standard"
     },
     "rdp": {
       "hint": "Alternativ DOMÄNE\\Benutzer oder benutzer@domäne als Benutzername.",
@@ -108,7 +108,6 @@
       "hint": "Leer: Vorgabe aus den Einstellungen."
     },
     "details": {
-      "summary": "Weitere Angaben",
       "vaultRoot": "Vault-Ebene"
     },
     "secret": {
@@ -130,8 +129,15 @@
     "saveFailed": "Nicht gespeichert. Deine Eingaben bleiben erhalten.",
     "save": "Verbindung speichern",
     "saveAndConnect": "Speichern und verbinden",
-    "manage": "Verbindung verwalten",
-    "delete": "Verbindung löschen",
+    "tabs": {
+      "label": "Abschnitte der Verbindung",
+      "connection": "Verbindung",
+      "session": "Sitzung",
+      "forwards": "Weiterleitungen",
+      "cluster": "Cluster",
+      "general": "Allgemein"
+    },
+    "delete": "Löschen…",
     "deleteTitle": "Verbindung „{{name}}“ löschen?",
     "deleteDescription": "Die Verbindung wird unwiderruflich entfernt, auch aus gespeicherten Workspaces. Ihre aktiven Sitzungen werden beendet.",
     "jump": {
@@ -178,7 +184,7 @@
     "commandMissing": "Gib den Befehl an, z. B. aider --model sonnet.",
     "commandSingleLine": "Der Befehl muss eine Zeile sein.",
     "namespaceInvalid": "Gib einen gültigen Namespace ein, z. B. default.",
-    "colorInvalid": "Gib die Farbe als #RRGGBB an.",
+    "colorInvalid": "Die gespeicherte Farbe ist ungültig. Wähle eine Farbe oder „Standardfarbe“.",
     "iconInvalid": "Wähle ein verfügbares Symbol.",
     "checkData": "Prüfe die Verbindungsdaten.",
     "jumpSelf": "Eine Verbindung kann nicht ihr eigener Sprunghost sein.",

@@ -11,6 +11,8 @@ const DIGEST = `sha256:${'a'.repeat(64)}`;
 const IMAGE_LINE = (version = '9.9.9') => `ghcr.io/pelmenipower/shellherd-server:v${version}@${DIGEST}\n`;
 const sha = (data) => createHash('sha256').update(data).digest('hex');
 const CADDY_RE = /^caddy:2\.\d+\.\d+-alpine@sha256:[a-f0-9]{64}$/;
+/** Fixture for the one-time setup code the stubbed `init --setup` prints (8 x 4 lowercase hex). */
+const FIXTURE_CODE = '0a1b-2c3d-4e5f-6071-8293-a4b5-c6d7-e8f9';
 /** Fixture for the fingerprint the server container prints; not a real certificate. */
 const FIXTURE_FP = Array.from({ length: 32 }, (_, i) => ((i * 7 + 1) % 256).toString(16).toUpperCase().padStart(2, '0')).join(':');
 
@@ -59,7 +61,9 @@ case "$*" in
   *' exec -T caddy cat '*) printf -- '-----BEGIN CERTIFICATE-----\\nFIXTURE\\n-----END CERTIFICATE-----\\n'; exit 0;;
   *' exec -T server node -e '*) printf '%s\\n' "\${FP-${FIXTURE_FP}}"; exit 0;;
   pull\\ *) exit "\${PULL_EXIT:-0}";;
-  *'init --generated'*) exit "\${INIT_EXIT:-0}";;
+  *'init --setup'*)
+    if [[ -n \${SETUP_OUT+x} ]]; then printf '%s' "$SETUP_OUT"; else printf 'Creating shellherd-server-server-run\\r\\n%s\\r\\nDone\\n' "${FIXTURE_CODE}"; fi
+    exit "\${INIT_EXIT:-0}";;
   *'up --no-start'*) exit "\${UP_NO_START_EXIT:-0}";;
   *' --entrypoint test '*) [[ \${CONFIGURED:-0} == 1 ]]; exit $?;;
 esac
@@ -158,6 +162,8 @@ describe.runIf(process.platform === 'linux')('Linux Docker server installer', ()
     const help = spawnSync('bash', [installer, '--help'], { encoding: 'utf8' });
     expect(help.status).toBe(0);
     for (const word of ['--https', '--tls', '--email', '--origin', '--local', '--image']) expect(help.stdout).toContain(word);
+    expect(help.stdout).not.toContain('--user');
+    expect(help.stdout).toContain('Der Installer fragt nie nach einem Passwort. Beim ersten Lauf gibt er einen einmaligen Einrichtungscode aus.');
   });
 
   it('never uses sudo, source, eval or exported variables', () => {
@@ -342,7 +348,7 @@ describe.runIf(process.platform === 'linux')('Linux Docker server installer', ()
         expect(compose).not.toMatch(/^\s*SHELLHERD_SERVER_TRUSTED_PROXY:/m);
         for (const needle of ['ipam', 'networks:', 'build:', '${']) expect(compose).not.toContain(needle);
         expect(read('shellherd-server.conf')).toBe(
-          '# Written by install-server.sh. Not read by Docker Compose.\nMODE=local\nORIGIN=http://127.0.0.1:8787\nPORT=8787\nACCOUNT=shellherd\nIMAGE=shellherd-server:local\nVERSION=local\n',
+          '# Written by install-server.sh. Not read by Docker Compose.\nMODE=local\nORIGIN=http://127.0.0.1:8787\nPORT=8787\nIMAGE=shellherd-server:local\nVERSION=local\n',
         );
         expect(readdirSync(srv).sort()).toEqual(['compose.yaml', 'shellherd-server.conf']);
         expect(statSync(join(srv, 'compose.yaml')).mode & 0o777).toBe(0o644);
@@ -351,15 +357,16 @@ describe.runIf(process.platform === 'linux')('Linux Docker server installer', ()
       });
     });
 
-    it('writes the exact proxy compose file with a custom port and account', () => {
+    it('writes the exact proxy compose file with a custom port', () => {
       withSandbox(({ run, read }) => {
-        const result = run(['--origin', 'https://sync.example.home:8443/', '--port', '9000', '--user', 'alice', '--image', IMAGE]);
+        const result = run(['--origin', 'https://sync.example.home:8443/', '--port', '9000', '--image', IMAGE]);
         expect(result.status, result.stderr).toBe(0);
         const compose = read('compose.yaml');
         expect(compose).toBe(expectedCompose({ mode: 'proxy', image: IMAGE, origin: 'https://sync.example.home:8443', port: 9000 }));
         expect(compose).toContain('SHELLHERD_SERVER_TRUSTED_PROXY: "172.31.87.1"');
         expect(compose).toContain('gateway: 172.31.87.1');
-        expect(read('shellherd-server.conf')).toContain('MODE=proxy\nORIGIN=https://sync.example.home:8443\nPORT=9000\nACCOUNT=alice\n');
+        expect(read('shellherd-server.conf')).toContain('MODE=proxy\nORIGIN=https://sync.example.home:8443\nPORT=9000\nIMAGE=shellherd-server:local\n');
+        expect(read('shellherd-server.conf')).not.toContain('ACCOUNT');
       });
     });
 
@@ -388,60 +395,136 @@ describe.runIf(process.platform === 'linux')('Linux Docker server installer', ()
     });
   });
 
-  describe('account setup', () => {
-    it('runs init --generated with the account name only, and leaks nothing secret to Docker', () => {
-      withSandbox(({ run, log, srv }) => {
-        const result = run(['--local', '--image', 'shellherd-server:local']);
+  describe('setup code', () => {
+    const IMG = 'shellherd-server:local';
+    const CODE_LINE = `Einrichtungscode (24 Stunden gültig, genau einmal): ${FIXTURE_CODE}`;
+
+    it('runs init --setup, takes the code from noisy output and prints it, in local, proxy and https mode', () => {
+      for (const args of [['--local'], ['--origin', 'https://sync.example.home'], ['--https', 'sync.example.org']]) {
+        withSandbox(({ run, log, srv }) => {
+          const result = run([...args, '--image', IMG]);
+          expect(result.status, result.stderr).toBe(0);
+          const docker = log('docker');
+          expect(docker).toContain(`compose -f ${srv}/compose.yaml run --rm -T server init --setup\n`);
+          expect(docker).toContain(`compose -f ${srv}/compose.yaml run --rm -T --entrypoint test server -f /data/server.json\n`);
+          expect(docker).not.toContain('init --generated');
+          expect(result.stdout.split('\n')).toContain(CODE_LINE);
+          expect(result.stdout.match(new RegExp(FIXTURE_CODE, 'g'))).toHaveLength(1);
+          // The code reaches no argv, no state file and no log of Docker calls.
+          expect(docker).not.toContain(FIXTURE_CODE);
+          for (const name of readdirSync(srv)) expect(readFileSync(join(srv, name), 'utf8')).not.toContain(FIXTURE_CODE);
+        });
+      }
+    });
+
+    it('prints neither a password file command nor lock-enrollment, and never reads a password', () => {
+      withSandbox(({ run, log }) => {
+        const result = run(['--local', '--image', IMG]);
         expect(result.status, result.stderr).toBe(0);
-        const docker = log('docker');
-        expect(docker).toContain(`compose -f ${srv}/compose.yaml run --rm -T server init --generated shellherd\n`);
-        expect(docker).toContain(`compose -f ${srv}/compose.yaml run --rm -T --entrypoint test server -f /data/server.json\n`);
-        const text = docker.replaceAll('/data/initial-password.txt', '');
-        expect(text).not.toMatch(/password/i);
-        expect(text).not.toMatch(/\b[A-Za-z0-9]{24}\b/);
-        expect(result.stdout).not.toMatch(/password\s*[:=]/i);
-        expect(result.stdout + result.stderr).not.toMatch(/\b[A-HJ-NP-Za-km-z2-9]{24}\b/);
+        expect(result.stdout).not.toContain('initial-password');
+        expect(result.stdout).not.toContain('lock-enrollment');
+        expect(result.stdout).not.toContain('Serverpasswort');
+        expect(log('docker')).not.toContain('initial-password');
+        expect(log('docker')).not.toContain('--entrypoint cat');
       });
     });
 
-    it('skips init when the configuration exists and ignores a differing --user', () => {
+    it('takes the last code line when the output has several', () => {
+      withSandbox(({ run }) => {
+        const result = run(['--local', '--image', IMG], { SETUP_OUT: `1111-2222-3333-4444-5555-6666-7777-8888\n${FIXTURE_CODE}\n` });
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).toContain(CODE_LINE);
+      });
+    });
+
+    it('warns about --user and ignores it', () => {
       withSandbox(({ run, log, read }) => {
-        expect(run(['--local', '--user', 'alice', '--image', 'shellherd-server:local']).status).toBe(0);
-        expect(log('docker')).toContain('init --generated alice');
-        const second = run(['--user', 'bob', '--image', 'shellherd-server:local'], { CONFIGURED: '1' });
+        const result = run(['--local', '--user', 'alice', '--image', IMG]);
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).toContain('--user wird nicht mehr gebraucht und ignoriert: Zugänge legst du in Shellherd an (Einrichtungscode).');
+        expect(log('docker')).not.toContain('alice');
+        expect(read('shellherd-server.conf')).not.toContain('alice');
+        expect(run(['--local', '--user', 'a b']).status).toBe(1);
+      });
+    });
+
+    it('skips init on a configured server and names the setup-code command instead', () => {
+      withSandbox(({ run, log, srv }) => {
+        expect(run(['--local', '--image', IMG]).status).toBe(0);
+        const before = log('docker').split('init --setup').length;
+        const second = run(['--image', IMG], { CONFIGURED: '1' });
         expect(second.status, second.stderr).toBe(0);
-        expect(second.stdout).toContain('init übersprungen');
-        expect(second.stdout).toContain('--user wird ignoriert: Das Serverkonto „alice“ besteht bereits.');
-        expect(log('docker')).not.toContain('init --generated bob');
-        expect(read('shellherd-server.conf')).toContain('ACCOUNT=alice\n');
+        expect(log('docker').split('init --setup')).toHaveLength(before);
+        expect(second.stdout).toContain('Konfiguration vorhanden, init übersprungen.');
+        expect(second.stdout).not.toContain('Einrichtungscode (24 Stunden');
+        expect(second.stdout).not.toContain('Das bestehende Konto');
+        const c = `docker compose -f ${srv}/compose.yaml`;
+        const lines = second.stdout.split('\n');
+        for (const line of [
+          'Zugänge verwaltest du in Shellherd: Einstellungen → Team.',
+          'Neuer Einrichtungscode (z. B. für den ersten Admin-Zugang):',
+          `  ${c} stop server && ${c} run --rm -T server setup-code && ${c} up -d`,
+        ]) expect(lines, line).toContain(line);
+        expect(second.stdout).not.toContain('Nächste Schritte');
+        expect(second.stdout).not.toContain('lock-enrollment');
+      });
+    });
+
+    it('accepts a state file without ACCOUNT and writes none', () => {
+      withSandbox(({ run, srv, read }) => {
+        expect(run(['--local', '--image', IMG]).status).toBe(0);
+        const text = read('shellherd-server.conf');
+        expect(text).not.toContain('ACCOUNT');
+        writeFileSync(join(srv, 'shellherd-server.conf'), text);
+        const second = run(['--image', IMG], { CONFIGURED: '1' });
+        expect(second.status, second.stderr).toBe(0);
+        expect(second.stdout).not.toContain('Das bestehende Konto');
+      });
+    });
+
+    it('accepts an old state file with ACCOUNT, names the migration and drops the key', () => {
+      withSandbox(({ run, srv, read }) => {
+        expect(run(['--local', '--image', IMG]).status).toBe(0);
+        writeFileSync(join(srv, 'shellherd-server.conf'), `# old\nMODE=local\nORIGIN=http://127.0.0.1:8787\nPORT=8787\nACCOUNT=alice\nIMAGE=${IMG}\nVERSION=local\n`);
+        const second = run(['--image', IMG], { CONFIGURED: '1' });
+        expect(second.status, second.stderr).toBe(0);
+        expect(second.stdout).toContain('Das bestehende Konto „alice“ wird beim Start zum Admin; Daten und Geräte bleiben erhalten.');
+        expect(read('shellherd-server.conf')).not.toContain('ACCOUNT');
+        writeFileSync(join(srv, 'shellherd-server.conf'), `MODE=local\nORIGIN=http://127.0.0.1:8787\nPORT=8787\nACCOUNT=a b\nIMAGE=${IMG}\nVERSION=local\n`);
+        const bad = run(['--image', IMG], { CONFIGURED: '1' });
+        expect(bad.status).toBe(1);
+        expect(bad.stderr).toContain('shellherd-server.conf ist beschädigt');
       });
     });
 
     it('reports a network problem from up --no-start and never runs init', () => {
       withSandbox(({ run, log }) => {
-        const result = run(['--origin', 'https://sync.example.home', '--image', 'shellherd-server:local'], { UP_NO_START_EXIT: '1' });
+        const result = run(['--origin', 'https://sync.example.home', '--image', IMG], { UP_NO_START_EXIT: '1' });
         expect(result.status).toBe(1);
         expect(result.stderr).toContain('172.31.87.0/24');
-        expect(log('docker')).not.toContain('init --generated');
+        expect(log('docker')).not.toContain('init --setup');
         expect(log('docker')).not.toContain('--entrypoint test');
-      });
-    });
-
-    it('keeps the old account name in the state file when init fails after a differing --user', () => {
-      withSandbox(({ run, read }) => {
-        expect(run(['--local', '--user', 'alice', '--image', 'shellherd-server:local']).status).toBe(0);
-        const result = run(['--user', 'bob', '--image', 'shellherd-server:local'], { INIT_EXIT: '1' });
-        expect(result.status).toBe(1);
-        expect(read('shellherd-server.conf')).toContain('ACCOUNT=alice\n');
       });
     });
 
     it('fails clearly when init fails', () => {
       withSandbox(({ run }) => {
-        const result = run(['--local', '--image', 'shellherd-server:local'], { INIT_EXIT: '1' });
+        const result = run(['--local', '--image', IMG], { INIT_EXIT: '1' });
         expect(result.status).toBe(1);
-        expect(result.stderr).toContain('Die Einrichtung des Serverkontos ist fehlgeschlagen.');
+        expect(result.stderr).toContain('Die Einrichtung des Servers ist fehlgeschlagen.');
       });
+    });
+
+    it('aborts when the output holds no code line, also for near misses', () => {
+      for (const out of ['Done\n', '', '0A1B-2C3D-4E5F-6071-8293-A4B5-C6D7-E8F9\n', '0a1b-2c3d-4e5f-6071-8293-a4b5-c6d7\n', ` ${FIXTURE_CODE}x\n`]) {
+        withSandbox(({ run }) => {
+          const result = run(['--local', '--image', IMG], { SETUP_OUT: out });
+          expect(result.status, out).toBe(1);
+          expect(result.stderr).toContain('Die Einrichtung des Servers ist fehlgeschlagen.');
+          expect(result.stdout).not.toContain('Einrichtungscode (24');
+          expect(result.stdout).not.toContain('Nächste Schritte');
+        });
+      }
     });
   });
 
@@ -463,7 +546,7 @@ describe.runIf(process.platform === 'linux')('Linux Docker server installer', ()
         const changed = run(['--origin', 'https://neu.example', '--image', 'shellherd-server:local'], { CONFIGURED: '1' });
         expect(changed.status, changed.stderr).toBe(0);
         expect(changed.stdout).toContain('Die Origin ändert sich. Eingeschriebene Geräte sind an die alte Origin gebunden und müssen neu angemeldet werden.');
-        expect(changed.stdout).toContain('Neu anmelden: unlock-enrollment ausführen, bei gelöschter Passwortdatei mit rotate-password ein neues Serverpasswort setzen, Geräte neu einschreiben, danach wieder lock-enrollment (siehe server/README.md, „Einschreibung sperren“).');
+        expect(changed.stdout).toContain('Neu anmelden: Jeder Zugang meldet seine Geräte mit Benutzername und Passwort neu an (bei gesperrter Einschreibung vorher unlock-enrollment, danach wieder lock-enrollment). Vergessene Passwörter setzt rotate-password <benutzer> bei gestopptem Server neu (siehe server/README.md, „Einschreibung sperren“).');
         expect(read('compose.yaml')).toContain('SHELLHERD_SERVER_ORIGIN: "https://neu.example"');
         expect(read('shellherd-server.conf')).toContain('MODE=proxy\nORIGIN=https://neu.example\n');
       });
@@ -519,7 +602,7 @@ describe.runIf(process.platform === 'linux')('Linux Docker server installer', ()
   });
 
   describe('output', () => {
-    it('prints the proxy block with the password and lock-enrollment commands', () => {
+    it('prints the proxy block with the setup code and next steps', () => {
       withSandbox(({ run, srv }) => {
         const result = run(['--origin', 'https://sync.example.home', '--image', 'shellherd-server:local']);
         expect(result.status, result.stderr).toBe(0);
@@ -527,15 +610,15 @@ describe.runIf(process.platform === 'linux')('Linux Docker server installer', ()
         const lines = result.stdout.split('\n');
         for (const line of [
           `Shellherd-Server läuft: https://sync.example.home (Ordner ${srv}, Port 127.0.0.1:8787)`,
-          'Serverpasswort für Benutzer „shellherd“ lesen (die Datei verschwindet nach der ersten Einschreibung):',
-          `  ${c} run --rm -T --entrypoint cat server /data/initial-password.txt`,
+          `Einrichtungscode (24 Stunden gültig, genau einmal): ${FIXTURE_CODE}`,
           'Nächste Schritte:',
           '  1. 127.0.0.1:8787 unter https://sync.example.home per HTTPS erreichbar machen, z. B. mit tailscale serve --bg 8787 oder Caddy (siehe server/README.md).',
           'Vault-Sync: Beta · ohne unabhängigen Sicherheitsreview.',
           '  2. In Shellherd: Einstellungen → Allgemein → „Vault-Sync mit eigenem Server (Beta)“ einschalten.',
-          '  3. Vault entsperren, Einstellungen → Vault → „Mit Server synchronisieren …“, Server-URL https://sync.example.home/ eingeben, Gerät anmelden und synchronisieren. Den Wiederherstellungscode notieren.',
-          '  4. Danach die Einschreibung sperren:',
-          `     ${c} stop server && ${c} run --rm -T server lock-enrollment && ${c} up -d`,
+          '  3. Vault entsperren, Einstellungen → Vault → „Mit Server synchronisieren …“, Server-URL https://sync.example.home/ eingeben, „Neuen Zugang anlegen“ wählen und den Einrichtungscode eingeben. Dieser erste Zugang ist Admin. Den Wiederherstellungscode notieren.',
+          '  4. Kollegen einladen: Einstellungen → Team → „Einladungslink erzeugen“. Jede Person legt damit ihren eigenen Zugang an.',
+          'Neuer Einrichtungscode, falls abgelaufen:',
+          `  ${c} stop server && ${c} run --rm -T server setup-code && ${c} up -d`,
           `Update: den Installationsbefehl erneut ausführen. Logs: ${c} logs server`,
         ]) expect(lines, line).toContain(line);
       });
@@ -549,12 +632,13 @@ describe.runIf(process.platform === 'linux')('Linux Docker server installer', ()
         const lines = result.stdout.split('\n');
         for (const line of [
           `Shellherd-Server läuft: http://127.0.0.1:9200 (Ordner ${srv}, nur auf diesem Rechner)`,
-          `  ${c} run --rm -T --entrypoint cat server /data/initial-password.txt`,
+          `Einrichtungscode (24 Stunden gültig, genau einmal): ${FIXTURE_CODE}`,
           'Vault-Sync: Beta · ohne unabhängigen Sicherheitsreview.',
           '  1. In Shellherd: Einstellungen → Allgemein → „Vault-Sync mit eigenem Server (Beta)“ einschalten.',
-          '  2. Vault entsperren, Einstellungen → Vault → „Mit Server synchronisieren …“, Server-URL http://127.0.0.1:9200/ eingeben (nicht localhost), Gerät anmelden und synchronisieren. Den Wiederherstellungscode notieren.',
-          '  3. Danach die Einschreibung sperren:',
-          `     ${c} stop server && ${c} run --rm -T server lock-enrollment && ${c} up -d`,
+          '  2. Vault entsperren, Einstellungen → Vault → „Mit Server synchronisieren …“, Server-URL http://127.0.0.1:9200/ eingeben (nicht localhost), „Neuen Zugang anlegen“ wählen und den Einrichtungscode eingeben. Dieser erste Zugang ist Admin. Den Wiederherstellungscode notieren.',
+          '  3. Kollegen einladen: Einstellungen → Team → „Einladungslink erzeugen“. Jede Person legt damit ihren eigenen Zugang an.',
+          'Neuer Einrichtungscode, falls abgelaufen:',
+          `  ${c} stop server && ${c} run --rm -T server setup-code && ${c} up -d`,
         ]) expect(lines, line).toContain(line);
       });
     });
@@ -739,7 +823,7 @@ volumes:
         expect(read('compose.yaml')).toBe(expectedHttpsCompose({ host: 'sync.example.org', tls: 'acme', caddy }));
         expect(read('Caddyfile')).toBe(expectedCaddyfile({ host: 'sync.example.org', tls: 'acme', email: 'admin@example.org' }));
         expect(read('shellherd-server.conf')).toBe(
-          `# Written by install-server.sh. Not read by Docker Compose.\nMODE=https\nORIGIN=https://sync.example.org\nPORT=8787\nACCOUNT=shellherd\nIMAGE=${IMAGE}\nVERSION=local\nTLS=acme\nEMAIL=admin@example.org\n`,
+          `# Written by install-server.sh. Not read by Docker Compose.\nMODE=https\nORIGIN=https://sync.example.org\nPORT=8787\nIMAGE=${IMAGE}\nVERSION=local\nTLS=acme\nEMAIL=admin@example.org\n`,
         );
         expect(readdirSync(srv).sort()).toEqual(['Caddyfile', 'compose.yaml', 'shellherd-server.conf']);
         for (const name of ['compose.yaml', 'Caddyfile', 'shellherd-server.conf']) expect(statSync(join(srv, name)).mode & 0o777).toBe(0o644);
@@ -934,13 +1018,13 @@ volumes:
             "Zertifikat: Let's Encrypt, automatisch erneuert.",
             'Firewall: eingehend TCP 80 und 443 öffnen (80 nur für die Zertifikatsausstellung), z. B.',
             '  sudo ufw allow 80/tcp && sudo ufw allow 443/tcp        (Details: server/README.md, Abschnitt „Firewall und Netz“)',
-            'Serverpasswort für Benutzer „shellherd“ lesen (die Datei verschwindet nach der ersten Einschreibung):',
-            `  ${c} exec -T server cat /data/initial-password.txt`,
+            `Einrichtungscode (24 Stunden gültig, genau einmal): ${FIXTURE_CODE}`,
             'Nächste Schritte:',
             '  1. In Shellherd: Einstellungen → Allgemein → „Vault-Sync mit eigenem Server (Beta)“ einschalten.',
-            '  2. Vault entsperren, Einstellungen → Vault → „Mit Server synchronisieren …“, Server-URL https://sync.example.org/ eingeben, Gerät anmelden und synchronisieren. Den Wiederherstellungscode notieren.',
-            '  3. Danach die Einschreibung sperren:',
-            `     ${c} stop server && ${c} run --rm -T server lock-enrollment && ${c} up -d`,
+            '  2. Vault entsperren, Einstellungen → Vault → „Mit Server synchronisieren …“, Server-URL https://sync.example.org/ eingeben, „Neuen Zugang anlegen“ wählen und den Einrichtungscode eingeben. Dieser erste Zugang ist Admin. Den Wiederherstellungscode notieren.',
+            '  3. Kollegen einladen: Einstellungen → Team → „Einladungslink erzeugen“. Jede Person legt damit ihren eigenen Zugang an.',
+            'Neuer Einrichtungscode, falls abgelaufen:',
+            `  ${c} stop server && ${c} run --rm -T server setup-code && ${c} up -d`,
             `Update: den Installationsbefehl erneut ausführen. Logs: ${c} logs server caddy`,
           ];
           for (const line of wanted) expect(lines, line).toContain(line);

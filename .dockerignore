@@ -19,6 +19,8 @@ scripts/sync-prototype/*
 !scripts/sync-prototype/device-name.mjs
 !scripts/sync-prototype/device-roster.mjs
 !scripts/sync-prototype/sync-object-wire.mjs
+!scripts/sync-prototype/object-store.mjs
+!scripts/sync-prototype/user-registry.mjs
 !src/
 src/*
 !src/shared/

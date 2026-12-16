@@ -291,6 +291,11 @@ export interface TerminalSettings {
   cursorBlink: boolean;
 }
 
+/** Connection-type groups for tree quick actions and double-click (see tree-actions.ts). Ids are a contract: only add. */
+export type TreeActionGroup = 'ssh' | 'sftp' | 'rdp' | 'local' | 'kubernetes' | 'folder';
+/** Stored ids only; unknown ids are filtered when read (effectiveTreeActions). */
+export interface TreeActionBinding { doubleClick?: string; quick?: string[] }
+
 export interface VaultSettings {
   theme: 'dark' | 'light' | 'system';
   autoLockMinutes: number;
@@ -301,4 +306,6 @@ export interface VaultSettings {
   terminal?: TerminalSettings;
   /** Absent in older vaults: DEFAULT_VIEW_COLORS apply. */
   viewColors?: Partial<Record<ViewKind, ViewColor>>;
+  /** Absent in older vaults: DEFAULT_TREE_ACTIONS apply per group. Travels with sync like viewColors. */
+  treeActions?: Partial<Record<TreeActionGroup, TreeActionBinding>>;
 }

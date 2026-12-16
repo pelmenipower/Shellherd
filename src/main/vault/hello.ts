@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
-import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { renameWithRetrySync } from '../platform/rename-retry';
 import { z } from 'zod';
 
 import { AppError } from '../../shared/errors';
@@ -165,7 +166,7 @@ export class HelloVaults {
     const tmp = `${this.file}.tmp`;
     try {
       writeFileSync(tmp, JSON.stringify({ version: 1, vaults }, null, 2), { mode: 0o600 });
-      renameSync(tmp, this.file);
+      renameWithRetrySync(tmp, this.file);
     } catch {
       throw new AppError('core.settingsWriteFailed');
     }
