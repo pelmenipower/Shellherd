@@ -79,6 +79,8 @@ export class SyncCoordinator {
   #run: Run | undefined;
   #again = false;
   #changedStreak = 0;
+  /** Signed in as admin of a multi-user server (K12); cleared with the rest of the state, kept across preempt. */
+  #admin = false;
 
   constructor(options: SyncCoordinatorOptions) {
     this.#o = options;
@@ -105,7 +107,7 @@ export class SyncCoordinator {
     if (!base.beta || !this.#o.vault()) return base;
     const link = this.#link();
     const vault: SyncVaultStatus = link
-      ? { mode: 'server', serverUrl: link.serverUrl, phase: this.#phase, ...(this.#syncedAt !== undefined ? { syncedAt: this.#syncedAt } : {}), ...(this.#phase === 'attention' && this.#reason ? { reason: this.#reason } : {}) }
+      ? { mode: 'server', serverUrl: link.serverUrl, phase: this.#phase, ...(this.#syncedAt !== undefined ? { syncedAt: this.#syncedAt } : {}), ...(this.#phase === 'attention' && this.#reason ? { reason: this.#reason } : {}), ...(this.#admin ? { admin: true as const } : {}) }
       : { mode: 'local' };
     return { ...base, vault };
   }
@@ -165,6 +167,7 @@ export class SyncCoordinator {
     this.#phase = 'idle';
     this.#reason = undefined;
     this.#syncedAt = undefined;
+    this.#admin = false;
   }
 
   /** Unlock: immediate run. */
@@ -186,7 +189,7 @@ export class SyncCoordinator {
     return status;
   }
 
-  manualSynced(serverUrl: string): void {
+  manualSynced(serverUrl: string, role?: 'admin' | 'member'): void {
     const vault = this.#o.vault();
     if (!vault) return;
     const key = recentKey(vault.filePath);
@@ -197,6 +200,7 @@ export class SyncCoordinator {
     this.#phase = 'synced';
     this.#reason = undefined;
     this.#syncedAt = this.#now();
+    this.#admin = role === 'admin';
     this.#emit();
     // A repaired certificate problem had stopped the poll (R-V-8).
     this.#schedulePoll();
@@ -275,6 +279,7 @@ export class SyncCoordinator {
     const opened = await host.openSession(OWNER_MAIN, { kind: 'openSession', clientId });
     if (run.cancelled) return { phase: 'idle' };
     if (!opened.ok) return failureOutcome(opened.code);
+    this.#admin = opened.state.account?.role === 'admin';
     const result = await host.performSync(OWNER_MAIN, { kind: 'synchronize', clientId }, { automatic: true });
     if (run.cancelled) return { phase: 'idle' };
     return result.ok ? syncOutcome(result) : failureOutcome(result.code);
