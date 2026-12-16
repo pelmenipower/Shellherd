@@ -333,4 +333,23 @@ describe('local parts survive a sync (R-KS-4, regression: toolbar and start comm
     expect(merged.conflicts).toEqual([]);
     expect(materializeVault(merged.portable!).vault!.settings.treeActions).toEqual(l.settings.treeActions);
   });
+  it('merges folder icon and color field by field and keeps them through split and materialize', () => {
+    const b = fixture(); const l = structuredClone(b); const r = structuredClone(b);
+    (find(l, 'other') as FolderNode).icon = 'star'; (find(r, 'other') as FolderNode).color = '#60a5fa';
+    const merged = merge(b, l, r);
+    expect(merged.conflicts).toEqual([]);
+    expect(find(materializeVault(merged.portable!).vault!, 'other')).toMatchObject({ icon: 'star', color: '#60a5fa' });
+    const rr = structuredClone(b); (find(rr, 'other') as FolderNode).icon = 'server';
+    expect(merge(b, l, rr).conflicts).toContainEqual({ scope: 'metadata', id: 'other', field: 'icon' });
+    const styled = structuredClone(b); Object.assign(find(styled, 'other'), { icon: 'star', color: '#60a5fa' });
+    expect(materializeVault(portable(styled), splitVaultForSync(styled).local).vault).toEqual(styled);
+  });
+  it('documents R3: a folder with fields the schema does not know cannot be validated (as older clients see icon/color)', () => {
+    const v = fixture();
+    Object.assign(find(v, 'other'), { badge: 'x' });
+    expect(() => portable(v)).toThrow('Unsupported');
+    const w = fixture(); Object.assign(find(w, 'other'), { icon: 'rocket' });
+    expect(() => validatePortableVault(w as never)).toThrow('Unsupported');
+    expect(() => portable(w)).toThrow('Unsupported');
+  });
 });
