@@ -44,7 +44,7 @@ describe('secrets', () => {
     const expired = await registry.createTeamLink('root', { expiresInDays: 1, maxUses: null });
     const revoked = await registry.createTeamLink('root', { expiresInDays: 7, maxUses: null });
     const once = await registry.createTeamLink('root', { expiresInDays: 7, maxUses: 1 });
-    await registry.revokeTeamLink(revoked.id);
+    await registry.revokeTeamLink('root', revoked.id);
     await addUser(registry, once.secret, 'bob');
     expect(registry.matchSecret(once.secret)).toBeNull();
     expect(registry.matchSecret(revoked.secret)).toBeNull();
@@ -81,7 +81,7 @@ describe('reservations', () => {
   });
   it('fails the commit with 401 when the link is revoked between reserve and commit', async () => {
     const { registry } = await withAdmin(); const link = await registry.createTeamLink('root', { expiresInDays: 7, maxUses: null });
-    const r = registry.reserve(registry.matchSecret(link.secret), 'late'); await registry.revokeTeamLink(link.id);
+    const r = registry.reserve(registry.matchSecret(link.secret), 'late'); await registry.revokeTeamLink('root', link.id);
     expect(await status(registry.commit(r, { username: 'late', account: await accountFor('x'.repeat(20)), namespace: space(5) }))).toBe(401);
     expect(registry.get('late')).toBeUndefined();
   });
@@ -198,6 +198,20 @@ describe('verifyPassword', () => {
     expect(error.status).toBe(429); expect(error.retryAfter).toBe(1);
     release(); expect((await first).username).toBe('root');
   });
+  it('hashes a password under the same scrypt flag (M-1)', async () => {
+    let release; const gate = new Promise(resolve => { release = resolve; });
+    const env = await withAdmin(); const slow = vi.fn(async (...args) => { await gate; return fast(...args); });
+    const registry = await createUserRegistry({ persist: memoryPersist(env.persist.text), serverId: SERVER, namespace: NS, clock: () => env.time.now, derive: slow });
+    const first = registry.verifyPassword({ username: 'root', password: 'pw-root' }, 'a');
+    const error = await registry.hashPassword('mia', 'x'.repeat(20)).catch(e => e);
+    expect(error.status).toBe(429); expect(error.retryAfter).toBe(1);
+    release(); await first;
+    const account = await registry.hashPassword('mia', 'x'.repeat(20));
+    expect(Object.keys(account).sort()).toEqual(['algorithm', 'hash', 'salt']); expect(account.algorithm).toBe('scrypt-v1');
+    expect(Buffer.from(account.salt, 'base64').length).toBe(16); expect(Buffer.from(account.hash, 'base64').length).toBe(32);
+    expect(await registry.hashPassword('bad name', 'x'.repeat(20)).catch(e => e.status)).toBe(400);
+    expect(await registry.hashPassword('mia', 'short').catch(e => e.status)).toBe(400);
+  });
   it('rejects malformed bodies with 400', async () => {
     const { registry } = await withAdmin();
     for (const body of [null, {}, { username: 'a b', password: 'x' }, { username: 'root', password: '' }, { username: 'root', password: 1 }, { username: 'x'.repeat(65), password: 'x' }]) expect(await registry.verifyPassword(body, 's').catch(e => e.status)).toBe(400);
@@ -210,10 +224,23 @@ describe('admin', () => {
     await addUser(registry, link.secret, 'mia');
     expect(await status(registry.setDisabled('root', 'root', true))).toBe(409);
     expect(await status(registry.remove('root', 'root'))).toBe(409);
-    expect(await status(registry.setDisabled('mia', 'root', true))).toBe(409); // the only enabled admin
-    expect(await status(registry.remove('mia', 'root'))).toBe(409);
+    expect(await status(registry.setDisabled('mia', 'root', true))).toBe(403); // a member is no admin
+    expect(await status(registry.remove('mia', 'root'))).toBe(403);
     expect(await status(registry.setDisabled('root', 'ghost', true))).toBe(404);
     expect(await status(registry.remove('root', 'ghost'))).toBe(404);
+  });
+  it('checks the actor inside the write queue (M-2)', async () => {
+    const { registry } = await withAdmin(); await addUser(registry, await registry.newSetupCode(), 'adm2');
+    const link = await registry.createTeamLink('adm2', { expiresInDays: 7, maxUses: null });
+    // root disables adm2; adm2's queued enable, remove and revoke run after that and are refused.
+    const queued = [registry.setDisabled('root', 'adm2', true)];
+    queued.push(registry.setDisabled('adm2', 'adm2', false), registry.remove('adm2', 'root'), registry.revokeTeamLink('adm2', link.id));
+    expect(await Promise.all(queued.map(status))).toEqual([0, 403, 403, 403]);
+    expect(registry.isEnabled('adm2')).toBe(false);
+    expect(await status(registry.setDisabled('adm2', 'root', true))).toBe(403);
+    await registry.setDisabled('root', 'adm2', false);
+    expect(await status(registry.setDisabled('adm2', 'adm2', false))).toBe(409); // enable for oneself is refused too
+    expect(await status(registry.revokeTeamLink('ghost', link.id))).toBe(403);
   });
   it('disables, enables and removes', async () => {
     const { registry } = await withAdmin(); const link = await registry.createTeamLink('root', { expiresInDays: 7, maxUses: null });
@@ -268,13 +295,13 @@ describe('team links', () => {
     const { registry } = await withAdmin();
     for (let i = 0; i < 8; i++) await registry.createTeamLink('root', { expiresInDays: 7, maxUses: null });
     expect(await status(registry.createTeamLink('root', { expiresInDays: 7, maxUses: null }))).toBe(429);
-    await registry.revokeTeamLink(registry.listTeamLinks()[0].id); await registry.createTeamLink('root', { expiresInDays: 7, maxUses: null });
+    await registry.revokeTeamLink('root', registry.listTeamLinks()[0].id); await registry.createTeamLink('root', { expiresInDays: 7, maxUses: null });
   });
   it('does not expose digests and keeps revocation idempotent', async () => {
     const { registry } = await withAdmin(); const link = await registry.createTeamLink('root', { expiresInDays: 7, maxUses: 5 });
     expect(Object.keys(registry.listTeamLinks()[0]).sort()).toEqual(['createdAt', 'createdBy', 'expiresAt', 'id', 'joined', 'maxUses', 'revokedAt']);
-    await registry.revokeTeamLink(link.id); const at = registry.listTeamLinks()[0].revokedAt; await registry.revokeTeamLink(link.id);
-    expect(registry.listTeamLinks()[0].revokedAt).toBe(at); expect(await status(registry.revokeTeamLink('f'.repeat(16)))).toBe(404);
+    await registry.revokeTeamLink('root', link.id); const at = registry.listTeamLinks()[0].revokedAt; await registry.revokeTeamLink('root', link.id);
+    expect(registry.listTeamLinks()[0].revokedAt).toBe(at); expect(await status(registry.revokeTeamLink('root', 'f'.repeat(16)))).toBe(404);
   });
   it('records who joined', async () => {
     const { registry } = await withAdmin(); const link = await registry.createTeamLink('root', { expiresInDays: 7, maxUses: null });
@@ -296,7 +323,7 @@ describe('team links', () => {
     expect(registry.listTeamLinks().some(l => l.id === old.id)).toBe(false);
     for (let round = 0; round < 6; round++) {
       for (let i = 0; i < 7; i++) await registry.createTeamLink('root', { expiresInDays: 7, maxUses: null });
-      for (const l of registry.listTeamLinks()) await registry.revokeTeamLink(l.id);
+      for (const l of registry.listTeamLinks()) await registry.revokeTeamLink('root', l.id);
     }
     expect(registry.listTeamLinks().length).toBeLessThanOrEqual(32);
   });

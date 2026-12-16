@@ -193,6 +193,26 @@ it('releases the code and removes the directory when the commit fails (B6)', asy
   expect((await createRaw(ctx, identity, { secret: link.secret, username: 'bob' })).status).toBe(201); // the code still works, for the same device too
   expect((await readdir(join(ctx.root, 'users'))).length).toBe(before.length + 1);
 }, 60_000);
+it('keeps the directory when the commit outcome is uncertain, and the account loads after a restart (M-3)', async () => {
+  let armed = false; const ctx = await setup({ fault: async point => { if (armed && point === 'afterUsersRename') throw Error('boom'); } });
+  const a = await admin(ctx); const link = await a.store.adminCreateTeamLink(a.identity, { expiresInDays: 7, maxUses: 1 }); const identity = createDeviceIdentity();
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+  armed = true; expect((await createRaw(ctx, identity, { secret: link.secret, username: 'bob' })).status).toBe(400); armed = false;
+  expect(errors).toHaveBeenCalledWith('Keeping a user directory after an uncertain commit; restart the server');
+  expect((await readdir(join(ctx.root, 'users'))).length).toBe(2); // the new directory is still there
+  await ctx.server.close();
+  const next = await setup({ root: ctx.root, serverId: ctx.serverId });
+  expect(next.registry.get('bob')).toBeDefined();
+  expect((await sessionRaw(next, identity)).status).toBe(200); // the device is in the loaded roster
+}, 60_000);
+it('restores the runtime when removing fails, so the admin list keeps working (I-2)', async () => {
+  let armed = false; const ctx = await setup({ fault: async point => { if (armed && point === 'beforeUsersRename') { armed = false; throw Error('boom'); } } });
+  const a = await admin(ctx); const b = await member(ctx, a, 'bob'); await b.store.put(syncObject(1));
+  armed = true; expect(await status(a.store.adminUser(a.identity, { username: 'bob', action: 'remove' }))).toBeGreaterThanOrEqual(400);
+  expect((await readdir(join(ctx.root, 'users'))).sort()).toEqual([a.namespace, b.namespace].sort()); // the directory is back
+  expect((await a.store.adminUsers()).map(u => u.username).sort()).toEqual(['admin', 'bob']);
+  expect(await store(ctx).openSession(b.identity)).toMatchObject({ username: 'bob' });
+}, 60_000);
 it('refuses names by the rules: taken (case-insensitive), dot names and short passwords', async () => {
   const ctx = await setup(); const a = await admin(ctx, 'Alice'); const link = await a.store.adminCreateTeamLink(a.identity, { expiresInDays: 7, maxUses: null });
   expect((await createRaw(ctx, createDeviceIdentity(), { secret: link.secret, username: 'alice' })).status).toBe(409);

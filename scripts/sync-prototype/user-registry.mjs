@@ -164,6 +164,8 @@ function buildRegistry({ state: initial, persist, serverId, namespace, clock, li
   });
   const find = name => state.users.find(u => u.username === name);
   const enabledAdmins = next => next.users.filter(u => u.role === 'admin' && u.disabledAt === null);
+  // The actor is checked inside the write queue: a role or lock change made by an earlier mutation applies to later ones.
+  const checkActor = (next, actor) => { const a = next.users.find(u => u.username === actor); check(a && a.role === 'admin' && a.disabledAt === null, 403); };
   const revokeBy = (next, name, now) => { for (const l of next.teamLinks) if (l.createdBy === name && l.revokedAt === null) l.revokedAt = now; };
   const sourceRecord = source => { const now = clock(); const r = sources.get(source); if (r && (now < r.last || now - r.last >= FAILURE_MEMORY)) sources.delete(source); return sources.get(source); };
   const failSource = source => {
@@ -259,18 +261,28 @@ function buildRegistry({ state: initial, persist, serverId, namespace, clock, li
         });
       } finally { releaseReservation(reservation); }
     },
+    /** Hashes a new account password under the same one-scrypt-at-a-time flag as `verifyPassword`. */
+    async hashPassword(username, password) {
+      check(typeof username === 'string' && OLD_NAME.test(username) && typeof password === 'string' && password.length >= 12 && password.length <= 1024, 400);
+      check(!scryptBusy, 429, 1); scryptBusy = true; let hash;
+      try {
+        const salt = randomBytes(16); hash = await derive(password, salt);
+        return { algorithm: 'scrypt-v1', salt: salt.toString('base64'), hash: hash.toString('base64') };
+      } finally { hash?.fill(0); scryptBusy = false; }
+    },
     async setDisabled(actor, username, disabled) {
       check(typeof disabled === 'boolean');
       return mutate((next, now) => {
-        const target = next.users.find(u => u.username === username); check(target, 404); check(next.users.some(u => u.username === actor), 404);
-        if (disabled) { check(username !== actor, 409); if (target.disabledAt === null && target.role === 'admin') check(enabledAdmins(next).length > 1, 409); }
+        const target = next.users.find(u => u.username === username); check(target, 404); checkActor(next, actor);
+        check(username !== actor, 409);
+        if (disabled) { if (target.disabledAt === null && target.role === 'admin') check(enabledAdmins(next).length > 1, 409); }
         if (disabled === (target.disabledAt !== null)) return;
         target.disabledAt = disabled ? now : null; if (disabled) revokeBy(next, username, now);
       });
     },
     async remove(actor, username) {
       return mutate((next, now) => {
-        const target = next.users.find(u => u.username === username); check(target, 404); check(next.users.some(u => u.username === actor), 404);
+        const target = next.users.find(u => u.username === username); check(target, 404); checkActor(next, actor);
         check(username !== actor, 409); if (target.disabledAt === null && target.role === 'admin') check(enabledAdmins(next).length > 1, 409);
         revokeBy(next, username, now); next.users = next.users.filter(u => u !== target); return viewOf(target);
       });
@@ -289,8 +301,9 @@ function buildRegistry({ state: initial, persist, serverId, namespace, clock, li
       });
     },
     listTeamLinks() { return state.teamLinks.map(linkView); },
-    async revokeTeamLink(id) {
+    async revokeTeamLink(actor, id) {
       return mutate((next, now) => {
+        checkActor(next, actor);
         const link = next.teamLinks.find(l => l.id === id); check(link, 404);
         if (link.revokedAt === null) link.revokedAt = now;
       });

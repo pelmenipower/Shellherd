@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { requestProof } from './http-proof.mjs';
 import { normalizeSyncServerUrl } from '../../src/shared/sync-server-url.mjs';
 import { createAccessRegistry } from './server-access.mjs';
-import { createAccount, createSessions } from './account-auth.mjs';
+import { createSessions } from './account-auth.mjs';
 import { validateSyncObject, isLegacyVaultObject } from './sync-object-wire.mjs';
 import { createDeviceRoster } from './device-roster.mjs';
 import { createObjectStore } from './object-store.mjs';
@@ -135,7 +135,7 @@ export async function createSyncServer({ directory, serverId, namespace, devices
   // Every step that adds or reactivates a device runs through this one queue, so a device id is active in at most one user (B2).
   let enrollChain = Promise.resolve();
   const enrolling = task => { const result = enrollChain.then(task); enrollChain = result.catch(() => {}); return result; };
-  let createBusy = false; let accessBusy = false;
+  let accessBusy = false;
   /** Counts a malformed password-form attempt on the source (backoff) without a password check. */
   const failPassword = source => { void registry.verifyPassword(null, source).catch(() => {}); };
   const stateOf = key => { const state = states.get(sessions.userOf(key)); check(state, 401); return state; };
@@ -278,8 +278,7 @@ export async function createSyncServer({ directory, serverId, namespace, devices
         let candidate = null;
         try {
           check(activeDeviceOwner(allRosters(), id) === undefined, 412);
-          check(!createBusy, 429, 1); createBusy = true; let hashed;
-          try { const { algorithm, salt, hash } = await createAccount(body.username, body.password); hashed = { algorithm, salt, hash }; } finally { createBusy = false; }
+          const hashed = await registry.hashPassword(body.username, body.password); // shares the one-scrypt flag with password logins
           const userNamespace = randomBytes(16).toString('hex');
           candidate = await loadUser({ username: body.username, namespace: userNamespace });
           pendingRosters.set(body.username, candidate.roster);
@@ -296,7 +295,13 @@ export async function createSyncServer({ directory, serverId, namespace, devices
         } catch (error) {
           registry.release(reservation);
           // Nothing was committed: the directory goes, the secret stays redeemable.
-          if (candidate && !states.has(body.username)) { await candidate.store.close().catch(() => {}); await rm(candidate.directory, { recursive: true, force: true }).catch(() => {}); }
+          if (candidate && !states.has(body.username)) {
+            await candidate.store.close().catch(() => {});
+            // An uncertain commit may have left users.json pointing at this directory: keep it, the next start loads it.
+            let healthy = true; try { registry.assertHealthy(); } catch { healthy = false; }
+            if (healthy) await rm(candidate.directory, { recursive: true, force: true }).catch(() => {});
+            else console.error('Keeping a user directory after an uncertain commit; restart the server');
+          }
           throw error;
         }
       }
@@ -390,14 +395,14 @@ export async function createSyncServer({ directory, serverId, namespace, devices
         actor = stateOf(key).username;
         check(registry.get(actor)?.role === 'admin', 403);
         if (path === '/v1/admin/users') {
-          send(200, { users: registry.list().map(user => { const state = states.get(user.username); const usage = state.store.usage(); return { username: user.username, role: user.role, createdAt: user.createdAt, createdVia: user.createdVia, disabledAt: user.disabledAt, devices: state.roster.list().filter(d => d.revokedAt === null).length, objects: usage.objects, bytes: usage.bytes }; }) }); return;
+          send(200, { users: registry.list().map(user => { const state = states.get(user.username); const usage = state?.store.usage() ?? { objects: 0, bytes: 0 }; return { username: user.username, role: user.role, createdAt: user.createdAt, createdVia: user.createdVia, disabledAt: user.disabledAt, devices: state ? state.roster.list().filter(d => d.revokedAt === null).length : 0, objects: usage.objects, bytes: usage.bytes }; }) }); return;
         }
         if (path === '/v1/admin/team-links' && request.method === 'GET') { send(200, { links: registry.listTeamLinks() }); return; }
         if (path === '/v1/admin/team-links' && request.method === 'POST') {
           check(sameKeys(body, 'expiresInDays,maxUses'));
           send(201, await registry.createTeamLink(actor, { expiresInDays: body.expiresInDays, maxUses: body.maxUses })); return;
         }
-        if (linkId) { await registry.revokeTeamLink(linkId); send(200, { revoked: true }); return; }
+        if (linkId) { await registry.revokeTeamLink(actor, linkId); send(200, { revoked: true }); return; }
         // POST /v1/admin/users/action: the name travels in the signed body, never in the path (B7).
         check(sameKeys(body, 'action,username') && typeof body.username === 'string' && /^[a-zA-Z0-9_.-]{1,64}$/.test(body.username) && body.username !== '.' && body.username !== '..' && ['disable', 'enable', 'remove'].includes(body.action));
         await adminAction(actor, body.username, body.action); send(200, { ok: true }); return;
@@ -494,11 +499,13 @@ export async function createSyncServer({ directory, serverId, namespace, devices
     check(username !== actor, 409);
     if (target.disabledAt === null && target.role === 'admin') check(registry.list().filter(u => u.role === 'admin' && u.disabledAt === null).length > 1, 409);
     const state = states.get(username); dropUserRuntime(username); states.delete(username);
-    await state.store.close();
+    // Puts the runtime back after a failed step; if even that fails, the original error still wins.
+    const restore = async () => { try { states.set(username, await loadUser(target)); } catch { console.error(`Could not reload user directory ${target.namespace}; restart the server`); } };
     const removed = `${state.directory}.removed-${randomBytes(8).toString('hex')}`;
-    await rename(state.directory, removed);
+    try { await state.store.close(); await rename(state.directory, removed); }
+    catch (error) { await restore(); throw error; }
     try { await registry.remove(actor, username); }
-    catch (error) { await rename(removed, state.directory); states.set(username, await loadUser(target)); throw error; }
+    catch (error) { try { await rename(removed, state.directory); } catch { /* the directory stays under its removed name */ } await restore(); throw error; }
     await rm(removed, { recursive: true, force: true }).catch(() => console.error(`Could not delete ${removed}; it is removed at the next start`));
   }
   server.requestTimeout = 15_000; server.headersTimeout = 5000; server.keepAliveTimeout = 2000; server.maxConnections = 256; server.maxHeadersCount = 32;
