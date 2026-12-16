@@ -4,7 +4,7 @@ Separater Node-Server ohne Electron oder npm-Laufzeitabhängigkeiten. Er speiche
 die Konto-Hashes mehrerer Benutzer und deren verschlüsselte Vault-Versionen (je Benutzer ein eigener Speicherbereich) dauerhaft und vermittelt
 explizit freigegebene Sitzungen mit verschlüsselten Signalisierungsnachrichten.
 Der Vault-Sync der Desktop-App (Beta, ohne unabhängigen Sicherheitsreview) kann denselben Server verwenden.
-Mehrere Benutzer pro Server gibt es ab Shellherd 0.38 (siehe „Mehrere Benutzer“).
+Mehrere Benutzer pro Server gibt es ab Shellherd 0.41 (siehe „Mehrere Benutzer“).
 
 Die Desktop-Fernsteuerung ist noch nicht implementiert: Dieser Server erfasst
 keine Bildschirme und führt keine Tastatur-/Mauseingaben aus. Der Referenzclient
@@ -220,7 +220,7 @@ Die Antwort muss `200` sein und darf **keinen** `content-encoding`-Header haben.
 
 ## Mehrere Benutzer
 
-Ab Shellherd 0.38 hat ein Server mehrere Benutzer. Jeder Benutzer hat einen eigenen, getrennten Speicherbereich mit eigenen Objekten, eigenem Geräteverzeichnis, eigenen Anmeldecodes und eigenem Rendezvous; der Server sieht weiter nur verschlüsselte Daten. Die Trennung setzt der Server über die Sitzung durch (ein Gerät kann nur in genau einem Benutzer aktiv sein). Wer nur einen Zugang braucht, merkt von alledem nichts.
+Ab Shellherd 0.41 hat ein Server mehrere Benutzer. Jeder Benutzer hat einen eigenen, getrennten Speicherbereich mit eigenen Objekten, eigenem Geräteverzeichnis, eigenen Anmeldecodes und eigenem Rendezvous; der Server sieht weiter nur verschlüsselte Daten. Die Trennung setzt der Server über die Sitzung durch (ein Gerät kann nur in genau einem Benutzer aktiv sein). Wer nur einen Zugang braucht, merkt von alledem nichts.
 
 - **Rollen:** `admin` und `member`. Der erste Zugang (Einrichtungscode) und ein migriertes Konto sind Admin. Admins verwalten in Shellherd unter Einstellungen → Team Benutzer und Einladungslinks. Der Server prüft die Rolle bei jeder Admin-Anfrage mit einer signierten Anfrage; die App-Oberfläche ist nur Komfort.
 - **Zugang anlegen:** Der Einrichtungscode legt genau einen Zugang an (den ersten, Admin). Weitere Personen legen ihren Zugang über einen **Einladungslink** an, den ein Admin erzeugt. Der Benutzername folgt `^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}$` und ist ohne Beachtung der Groß-/Kleinschreibung eindeutig. Das Passwort hat 20 bis 1024 Zeichen; die App schlägt eines vor.
@@ -230,7 +230,7 @@ Ab Shellherd 0.38 hat ein Server mehrere Benutzer. Jeder Benutzer hat einen eige
 
 ### Migration vom Einzelkonto
 
-Ein Server vor 0.38 mit einem Konto wird beim ersten Start des neuen Images automatisch migriert; es ist nichts zu tun, außer eine Sicherung des Volumes anzulegen. Das alte Konto wird Admin, behält Benutzernamen und Passwort, Geräte und Daten. Es gibt keine neue Einschreibung, und alte Clients arbeiten für diesen Zugang unverändert.
+Ein Server vor 0.41 mit einem Konto wird beim ersten Start des neuen Images automatisch migriert; es ist nichts zu tun, außer eine Sicherung des Volumes anzulegen. Das alte Konto wird Admin, behält Benutzernamen und Passwort, Geräte und Daten. Es gibt keine neue Einschreibung, und alte Clients arbeiten für diesen Zugang unverändert.
 
 Ablauf (jeder Schritt prüft seinen Vorzustand und ist wiederholbar, ein Abbruch mittendrin heilt beim nächsten Start):
 
@@ -252,7 +252,7 @@ docker compose -f server/compose.yaml run --rm --entrypoint sh server -c \
 
 ### Kompatibilität
 
-- **Clients ab 0.38** werden für alle neuen Zugänge, den Einrichtungscode und den Einladungslink gebraucht. Ältere Clients funktionieren weiter für den migrierten Admin (und für Konten, die vor der Migration bestanden). Ein gesperrter Zugang erscheint dort als Verbindungsfehler.
+- **Clients ab 0.41** werden für alle neuen Zugänge, den Einrichtungscode und den Einladungslink gebraucht. Ältere Clients funktionieren weiter für den migrierten Admin (und für Konten, die vor der Migration bestanden). Ein gesperrter Zugang erscheint dort als Verbindungsfehler.
 - **Neuer Client, alter Server:** Fehlt `users` in `/v1/info`, blendet Shellherd „Neuen Zugang anlegen“ und den Tab „Team“ aus; die Anmeldung mit Benutzername und Passwort bleibt.
 - `GET /v1/devices` und `/v1/info` haben nur zusätzliche Felder (`users`, `setupOpen`); bestehende Schlüssel sind unverändert.
 
@@ -338,7 +338,7 @@ seinem Ed25519-Schlüssel aus. `POST /v1/login` gibt es nicht mehr (404).
 gegenseitig sichtbar ab (`unavailable`); es gibt keinen Rückfall. Alle Geräte
 und der Server werden gemeinsam aktualisiert.
 
-**Geräte gehören zu einem Benutzer (ab 0.38).** Jeder Benutzer hat sein eigenes Geräteverzeichnis (`users/<namespace>/devices.json`). Eine Geräte-ID ist serverweit in höchstens einem Benutzer aktiv: Dasselbe Gerät kann nicht in einem zweiten Zugang stehen (`POST /v1/devices` ergibt 409, `POST /v1/users` 412). `GET /v1/devices` zeigt nur die eigenen Geräte, `DELETE /v1/devices/<id>` auf ein fremdes Gerät ergibt 404, Anmeldecodes und Rendezvous gelten je Benutzer. Die Sitzung findet ihren Benutzer über die aktive Geräte-ID. Alles Weitere in diesem Abschnitt gilt unverändert je Benutzer.
+**Geräte gehören zu einem Benutzer (ab 0.41).** Jeder Benutzer hat sein eigenes Geräteverzeichnis (`users/<namespace>/devices.json`). Eine Geräte-ID ist serverweit in höchstens einem Benutzer aktiv: Dasselbe Gerät kann nicht in einem zweiten Zugang stehen (`POST /v1/devices` ergibt 409, `POST /v1/users` 412). `GET /v1/devices` zeigt nur die eigenen Geräte, `DELETE /v1/devices/<id>` auf ein fremdes Gerät ergibt 404, Anmeldecodes und Rendezvous gelten je Benutzer. Die Sitzung findet ihren Benutzer über die aktive Geräte-ID. Alles Weitere in diesem Abschnitt gilt unverändert je Benutzer.
 
 **Einschreiben mit Passwort.** `POST /v1/devices` mit Benutzername, Passwort und einem
 selbstsignierten Einschreibedokument. Es bindet Signaturschlüssel, Noise-Schlüssel
@@ -683,7 +683,7 @@ alle Geräte neu einzuschreiben. Danach `SHELLHERD_SERVER_ORIGIN` setzen (siehe 
 Alte Konten ohne `passwordPolicy` werden bis zur nächsten `rotate-password` mit einer
 Warnung gestartet.
 
-### Upgrade auf Mehrbenutzer (0.38)
+### Upgrade auf Mehrbenutzer (0.41)
 
 Automatische Migration beim ersten Start, siehe „Mehrere Benutzer“. Einige Befehle haben sich
 geändert: `init --generated <benutzername>` und die Passwortdatei `initial-password.txt` für neue Installationen entfallen,
