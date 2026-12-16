@@ -149,9 +149,9 @@ async function connect(side, url, mode = 'link') {
     await side.waitFor('Dialog verbunden (automatischer Abgleich)', `${has(`${DIALOG} .sync-server-ready`)} || ${has(`${DIALOG} input[type=password]`)} || ${has(`${DIALOG} .field-error[role=alert]`)}`, 30000);
     return;
   }
-  await side.fill(`${DIALOG} input[type=url]`, url);
+  await side.fill(`${DIALOG} input[id$="-server-url"]`, url);
   await side.click(`${DIALOG} form button[type=submit]`);
-  await side.waitFor('Server verbunden', `!${has(`${DIALOG} input[type=url]`)} && (${has(`${DIALOG} input[type=password]`)} || ${has(`${DIALOG} section.sync-server-form button.primary-button`)})`);
+  await side.waitFor('Server verbunden', `!${has(`${DIALOG} input[id$="-server-url"]`)} && (${has(`${DIALOG} input[type=password]`)} || ${has(`${DIALOG} section.sync-server-form button.primary-button`)})`);
 }
 
 async function enroll(side, name) {

@@ -4,6 +4,13 @@ All notable changes to Shellherd (called Terminus up to 0.9.0). Version numbers 
 MAJOR for incompatible changes (e.g. to the vault format), MINOR for new features, PATCH for bug fixes.
 Every version needs a section `## [x.y.z] – YYYY-MM-DD` here; the build fails otherwise.
 
+## [0.41.0] – 2026-12-16
+
+- New: A sync server has several users (company network). Every user has their own separate storage area with their own vault, devices and recovery code; the server still only sees encrypted data.
+- New: At the end the installer prints a setup code (valid for 24 hours, single use) instead of a password. In the sync dialog you use it under “Create new account” to create the first account, which is the admin. Shellherd suggests the password and shows it only there.
+- New: Admins manage users under Settings → Team (lock, unlock, remove) and create invitation links (1 to 30 days, optionally with a maximum number of uses). Anyone who pastes a link into the address field of the sync dialog creates their own account; the fingerprint in the link replaces the comparison on the first connection.
+- New: An existing server with one account is migrated to a multi-user server automatically when the new image starts for the first time; the old account becomes admin, and signing in with username and password stays unchanged for all devices.
+
 ## [0.40.1] – 2026-12-16
 
 - Fixed: Disabling and re-enabling a connection in the tree no longer shows a wrong “connection changed – reconnect” hint on tabs that were never held. Connections held after a sync still show it when released.

@@ -36,7 +36,7 @@ Bereitschaft abwarten: `for i in $(seq 1 60); do curl -sf -m 2 -H "x-driver-toke
 
 `node .claude/skills/run-app/release-screens.mjs` ergänzt nach den Komponentenszenen die README-Bilder `screenshot-terminals.png`, `screenshot-terminals-light.png` und `screenshot-toolbar.png`. Es nutzt den festen Demo-Vault, einen temporären lokalen SSH-Fake mit synthetischen CPU-/RAM-Antworten und stellt die gespeicherte Vault-Konfiguration anschließend wieder her. Die vollständigen Befehle stehen in `docs/images/README.md`.
 
-**Pflichtprüfung CSP:** Nach `screens.mjs` (mindestens `terminal`, `sftp`, `settings`) und nach `remote-scene.mjs`, `sync-scene.mjs`, `sync-beta-scene.mjs` und `sync-keep-sessions-scene.mjs` muss `GET /console` frei von Meldungen mit `Content Security Policy` sein, zum Beispiel `curl -s -H "$T" http://127.0.0.1:9333/console | grep -c "Content Security Policy"` ergibt 0. Die Remote- und die Sync-Szene prüfen das für A und B selbst. Der Treiber sammelt ab dem Start; nach einem Neustart beginnt die Liste leer.
+**Pflichtprüfung CSP:** Nach `screens.mjs` (mindestens `terminal`, `sftp`, `settings`) und nach `remote-scene.mjs`, `sync-scene.mjs`, `sync-beta-scene.mjs`, `team-scene.mjs` und `sync-keep-sessions-scene.mjs` muss `GET /console` frei von Meldungen mit `Content Security Policy` sein, zum Beispiel `curl -s -H "$T" http://127.0.0.1:9333/console | grep -c "Content Security Policy"` ergibt 0. Die Remote- und die Sync-Szene prüfen das für A und B selbst. Der Treiber sammelt ab dem Start; nach einem Neustart beginnt die Liste leer.
 
 Screenshots landen in `%TEMP%\shellherd-run\shots` (Override: `SCREENSHOT_DIR`). **Screenshot immer ansehen** (Read auf die PNG) – ein leeres Fenster ist ein Startfehler.
 
@@ -116,6 +116,8 @@ node .claude/skills/run-app/sync-scene.mjs
 
 - **Release-Build (K18):** Nach `npm run dist*` enthält `out/` den Fernzugriff-Lab nicht (`SHELLHERD_RELEASE=1`, Build-Konstante `__SHELLHERD_LABS__`), und `remote-scene.mjs` bricht mit Exit-Code 2 ab. Der Sync gehört nicht mehr zu den Labs: `sync-scene.mjs` und `sync-beta-scene.mjs` laufen gegen jeden Build und brauchen weder `SHELLHERD_SYNC_LAB` noch ein Dev-Build (das Env-Flag gibt es nicht mehr, das Release-Paket darf die Zeichenkette nicht enthalten).
 - **Schlüsselspeicher (K23):** Der Sync ist nur verfügbar, wenn das System einen sicheren Schlüsselspeicher hat (Windows: DPAPI). Linux-Treiber laufen mit `--password-store=basic`, dort meldet die App den Sync zu Recht als nicht verfügbar (Checkbox gesperrt, kein Chip). Beide Sync-Szenen ersetzen deshalb per `/main` `electron.safeStorage` durch einen synthetischen Ersatz (nur Hauptprozess der Szenen-Instanz, nur Run-Ordner, nur synthetische Daten). Die Geräteidentität ist dann dauerhaft statt temporär, den Hinweis „Temporäre Geräteidentität“ prüft die Szene nicht mehr.
+- **Dialog (0.41):** Das erste Feld heißt „Server-URL oder Einladungslink“ (`input[id$="-server-url"]`, kein `type=url` mehr). Der Umschalter `div.sync-lab-toggle[role=group]` hat „Neuen Zugang anlegen“ (nur auf einem Mehrbenutzer-Server), „Mit Benutzername und Passwort“ und „Mit Anmeldecode“. Der Server dieser Szene hat ein Konto (Kompatibilitätsmodus): Der Dialog bietet das Anlegen nicht an, und die Szene klickt „Mit Benutzername und Passwort“ ausdrücklich. Das Anlegen mit Einrichtungscode und Einladungslink prüft `team-scene.mjs`.
+- **Windows (nur zum Prüfen):** Die Szene braucht ein 0700-Datenverzeichnis und läuft deshalb unter Windows nicht von selbst. Mit einem Vorlader, der in dem Node-Prozess der Szene `fs/promises.lstat`, `FileHandle.stat` (Rechtebits ausblenden) und `FileHandle.sync` (EPERM bei Verzeichnissen ignorieren) ersetzt, läuft sie dort durch; `team-scene.mjs` baut diese Hülle selbst ein.
 - **Ablauf (H4, K17):**
   0. A und B: Beta über die Checkbox (`section.settings-beta-sync`) einschalten, der Main-Prozess muss `syncStatus()` mit `beta` und `available` melden.
   1. A: Einstellungen → Vault → „Mit Server synchronisieren …“ → Server-URL → Einschreiben mit **Serverpasswort** → „Jetzt synchronisieren“ → Wiederherstellungscode in `.sync-lab-code` (Form `xxxx-…`) → „Ich habe den Code notiert“ → Code nirgends mehr im DOM.
@@ -167,6 +169,31 @@ node .claude/skills/run-app/sync-beta-scene.mjs
 - **302-Beweis (K13 c):** `syncLabAction({ kind: 'connect', serverUrl: <302-Server> })` muss `connection` liefern, die Weiterleitung wird nie angefragt.
 - **Wiederholung:** Das Zertifikat ist je Lauf neu. Läuft die Szene auf derselben App-Instanz ein zweites Mal, kennt die App den alten Pin und zeigt `certificateChanged` (mit „Bisher bestätigt“) statt `certificate`. Für den Erstlauf-Look den Treiber neu starten.
 - **Umgebung:** `A_RUN_DIR`/`A_PORT` (Vorgabe `SHELLHERD_RUN_DIR`/`DRIVER_PORT`, sonst `<tmp>/shellherd-run`, 9333), `OPENSSL`. Exit-Code 0 ok, 1 Schritt fehlgeschlagen (mit Fehlerbild `sync-beta-failed.png`), 2 Treiber nicht erreichbar oder Sync nicht verdrahtet, 3 openssl nicht gefunden. Die Szene prüft am Ende `/console` auf `Content Security Policy`.
+
+## Team-Szene (`team-scene.mjs`, 0.41.0)
+
+Die sichtbare Seite von „Mehrere Benutzer (Firmennetz)“, **unter Windows und Linux lauffähig**. Zwei App-Instanzen (A: Demo-Vault, Admin; B: leeres Profil, zweite Person) gegen einen **echten** Mehrbenutzer-Server, den das Skript selbst startet (`createSyncServer` mit `users`, Registry im RAM, Temp-Verzeichnis, Port 0, nur synthetische Daten). Davor steht ein kleiner HTTPS-Vorsatz mit selbstsigniertem Zertifikat (`openssl` je Lauf, gesucht wie bei `sync-beta-scene.mjs`), damit Zertifikatsschritt und der Fingerabdruck im Einladungslink echt sind. Die konfigurierte Origin des Servers ist die HTTPS-Adresse des Vorsatzes. Unter Windows lässt das Skript die Rechtebit-Prüfungen des Servers (0700/0600) und das Verzeichnis-`fsync` **nur in seinem eigenen Prozess** aus (Temp-Verzeichnis, synthetische Daten); unter Linux entfällt das.
+
+```bash
+npx electron-vite build
+npm run drive:sshd &                       # nur für demo-setup.mjs
+npm run drive                              # Instanz A (Port 9333), danach: node .claude/skills/run-app/demo-setup.mjs
+rm -rf "${TMPDIR:-/tmp}/shellherd-run-b"   # Instanz B (Port 9336), eigenes, LEERES Profil
+SHELLHERD_RUN_DIR="${TMPDIR:-/tmp}/shellherd-run-b" DRIVER_PORT=9336 npm run drive
+node .claude/skills/run-app/team-scene.mjs
+```
+
+- **Ablauf:**
+  1. A und B: Beta über die Checkbox (wie bei den Sync-Szenen; `safeStorage` wird nur ersetzt, wenn das System keinen Schlüsselspeicher hat).
+  2. A: Einstellungen → Vault → „Mit Server synchronisieren …“ → Server-URL im ersten Feld → Zertifikatsschritt (Fingerabdruck gegen das erzeugte Zertifikat geprüft, Haken nötig) → Umschalter mit drei Knöpfen, „Neuen Zugang anlegen“ gewählt → Einrichtungscode, Benutzername, vorgeschlagenes Passwort (muss 24 Zeichen haben), Gerätename → „Zugang anlegen“ → Hinweis „Rolle: Admin“, Passwort- und Codefeld weg (Shot `team-create`).
+  3. A: erster Abgleich, Wiederherstellungscode notiert, Vault verknüpft (`syncStatus().vault.admin`), danach Einstellungen → Tab „Team“: genau eine Zeile (`ul.team-list li.team-row`) ohne Knöpfe in der eigenen Zeile (Shot `team-tab`), Einladungslink erzeugen (`#…-days` = 7), Link in `div.team-link-shown code.sync-lab-code` mit `shellherd://join?` und dem Fingerabdruck, „Kopieren“ → „Kopiert.“ (Shot `team-link`).
+  4. B: Dialog über „Vault vom Server laden …“, den Link unverändert ins erste Feld, „Verbinden“ → Zertifikatsschritt mit „Der Fingerabdruck stimmt mit dem Einladungslink überein.“ und vorgesetztem Haken (Shot `team-link-cert`), „Zertifikat vertrauen“ → „Einladungslink erkannt“, **kein** Einrichtungscode-Feld (Shot `team-join`) → Benutzername, Passwort, Gerätename → angemeldet, ohne „Rolle: Admin“.
+  5. A: Einstellungen neu öffnen (Team lädt neu, der Link ist weg), zwei Benutzer, „Sperren“ → Marke „gesperrt“ und „Entsperren“ (Shot `team-users`), „Entsperren“, „Entfernen“ → Rückfrage „Zugang „…“ entfernen?“ (Shot `team-remove`) → bestätigt, Zeile weg.
+  6. Am Ende: keine CSP-Meldung, kein Code, Link oder Passwort in den Konsolen von A und B.
+- **Screenshots:** `team-create.png`, `team-tab.png`, `team-link.png`, `team-users.png`, `team-remove.png` (Ordner `shots` von A) und `team-link-cert.png`, `team-join.png` (Ordner `shots` von B), alle mit `crop=status`. **Ansehen.**
+- **Erwartete Texte** liest die Szene aus `syncLab.json` und `app.json` (de-DE).
+- **Wiederholung:** Das Zertifikat ist je Lauf neu, und die App liest ihre bestätigten Pins (`profile/Shellherd/sync-trust.json`) einmal beim Start. Vor einem zweiten Lauf (und nach `sync-beta-scene.mjs`) bei A die Datei `sync-trust.json` löschen und beide Treiber neu starten (B mit leerem Run-Ordner); sonst endet der erste Verbindungsversuch mit „Das Zertifikat des Servers hat sich geändert“ und die Szene meldet das mit diesem Hinweis. A bleibt nach dem Lauf entknüpft (Verknüpfung und Sync-Zustand der Szene entfernt, Beta aus).
+- **Umgebung/Exit-Codes:** `A_RUN_DIR`/`A_PORT`, `B_RUN_DIR`/`B_PORT`, `OPENSSL`. 0 ok, 1 Schritt fehlgeschlagen (Fehlerbilder `team-failed-a.png`/`team-failed-b.png`), 2 Treiber nicht erreichbar oder Sync nicht verdrahtet, 3 openssl nicht gefunden, 4 B hat schon eine Vault-Datei. Die Szene läuft nicht in CI (`ci-sync-scene.mjs` startet sie nicht).
 
 ## Demo-Vault (`demo-setup.mjs`)
 

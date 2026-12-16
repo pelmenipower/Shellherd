@@ -43,7 +43,7 @@ const TEXT = {
   syncNow: de.syncNow, noted: de.recoveryCodeNoted, synced: de.synced, revoke: de.revokeDevice, revoked: de.deviceRevoked, openSession: de.openSession,
   authentication: de.errors.authentication, activeVault: de.activeVault.split(':')[0], close: 'Schließen',
   recoveryTitle: de.recoveryCodeTitle, inviteTitle: de.inviteCodeTitle, inviteDevice: de.inviteDevice, inviteDone: de.inviteCodeDone, withInvite: de.enrollWithInvite,
-  importWithInvite: de.importWithInviteHint, rotateKey: de.rotateKey, rotateYes: de.rotateKeyYes, rotated: de.errors.syncRotated, acknowledge: de.acknowledgeDevice, advised: de.rotationAdvised,
+  importWithInvite: de.importWithInviteHint, withPassword: de.enrollWithPassword, rotateKey: de.rotateKey, rotateYes: de.rotateKeyYes, rotated: de.errors.syncRotated, acknowledge: de.acknowledgeDevice, advised: de.rotationAdvised,
 };
 
 class Fail extends Error { constructor(message, code = 1) { super(message); this.code = code; } }
@@ -149,10 +149,10 @@ async function connect(side, url, mode = 'link') {
     await side.waitFor('Dialog verbunden (automatischer Abgleich)', `${has(`${DIALOG} .sync-server-ready`)} || ${has(`${DIALOG} input[type=password]`)} || ${has(`${DIALOG} .field-error[role=alert]`)}`, 30000);
     return;
   }
-  await side.fill(`${DIALOG} input[type=url]`, url);
+  await side.fill(`${DIALOG} input[id$="-server-url"]`, url);
   await side.click(`${DIALOG} form button[type=submit]`);
   // The URL form disappears once the server is probed; then either the enrollment form or "Sitzung öffnen" shows.
-  await side.waitFor('Server verbunden (Einschreibeformular oder „Sitzung öffnen“)', `!${has(`${DIALOG} input[type=url]`)} && (${has(`${DIALOG} input[type=password]`)} || ${has(`${DIALOG} section.sync-server-form button.primary-button`)})`);
+  await side.waitFor('Server verbunden (Einschreibeformular oder „Sitzung öffnen“)', `!${has(`${DIALOG} input[id$="-server-url"]`)} && (${has(`${DIALOG} input[type=password]`)} || ${has(`${DIALOG} section.sync-server-form button.primary-button`)})`);
 }
 
 // Opens the dialog and gets to the vault-aware state; in mode 'link' the remembered enrollment's "Sitzung öffnen" is clicked.
@@ -167,7 +167,13 @@ async function openSession(side, url) {
 }
 
 // Fills the enrollment form (password once, per device) and waits for the signed-in view.
+// The server is a single-account (compatibility) server: the toggle offers the password path, which starts selected; it is clicked explicitly
+// so the scene also proves the button "Mit Benutzername und Passwort" (the form is the same as before).
 async function enroll(side, name, { shot } = {}) {
+  await side.waitFor('Anmelde-Umschalter', has(`${DIALOG} div.sync-lab-toggle[role=group]`));
+  const labels = await side.evaluate(`[...document.querySelectorAll('${DIALOG} div.sync-lab-toggle[role=group] button')].map(b => b.textContent.trim())`);
+  if (labels.includes(de.enrollCreate)) throw new Fail(`${side.label}: der Server mit einem Konto bietet „${de.enrollCreate}“ an`);
+  await side.clickButton(TEXT.withPassword);
   await side.waitFor('Einschreibeformular', has(`${DIALOG} input[type=password]`));
   await side.fill(`${DIALOG} input[autocomplete=username]`, USER);
   await side.fill(`${DIALOG} input[type=password]`, PASSWORD);

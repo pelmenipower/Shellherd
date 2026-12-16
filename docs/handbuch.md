@@ -892,7 +892,7 @@ Melde das Ergebnis (Windows-Version, Pfad, Auffälligkeiten) als Befund.
 
 ### Von null bis zum synchronisierten Vault
 
-**1. Server auf einem Linux-Host installieren.** Voraussetzung: Docker Engine ab Version 28 und Docker Compose v2. Der Installer holt das signierte Image, richtet Server und Caddy (HTTPS) ein und erzeugt das Konto mit einem generierten Passwort. Er fragt nie nach einem Passwort, gibt keines aus und ändert keine Firewall.
+**1. Server auf einem Linux-Host installieren.** Voraussetzung: Docker Engine ab Version 28 und Docker Compose v2. Der Installer holt das signierte Image, richtet Server und Caddy (HTTPS) ein und gibt am Ende einen Einrichtungscode für den ersten Zugang aus. Er fragt nie nach einem Passwort, gibt keines aus und ändert keine Firewall.
 
 ```bash
 # DNS-Name: Let's Encrypt, automatisch erneuert
@@ -901,7 +901,7 @@ curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/in
 curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/install-server.sh | bash -s -- --https 192.168.1.20
 ```
 
-Ohne `--tls` wählt der Installer bei IPv4-Adressen, Namen ohne Punkt und den Endungen `.local`, `.lan`, `.internal` und `.home.arpa` das interne Zertifikat, sonst Let's Encrypt. Am Ende steht die Zeile `Vault-Sync: Beta · ohne unabhängigen Sicherheitsreview.`, beim internen Zertifikat zusätzlich `Zertifikat: intern, Fingerabdruck SHA-256: …`. Notiere den Fingerabdruck. Dazu nennt der Installer den Befehl, der das Serverpasswort liest (`docker compose -f <Ordner>/compose.yaml run --rm -T --entrypoint cat server /data/initial-password.txt`, im HTTPS-Modus `docker compose -f <Ordner>/compose.yaml exec -T server cat /data/initial-password.txt`; die Datei verschwindet nach der ersten Einschreibung). Erneut ausführen aktualisiert den Server und behält Konto, Geräte und Daten; der Fingerabdruck erscheint dann wieder.
+Ohne `--tls` wählt der Installer bei IPv4-Adressen, Namen ohne Punkt und den Endungen `.local`, `.lan`, `.internal` und `.home.arpa` das interne Zertifikat, sonst Let's Encrypt. Am Ende steht die Zeile `Vault-Sync: Beta · ohne unabhängigen Sicherheitsreview.`, beim internen Zertifikat zusätzlich `Zertifikat: intern, Fingerabdruck SHA-256: …`. Notiere den Fingerabdruck. Dazu druckt der Installer den Einrichtungscode (`Einrichtungscode (24 Stunden gültig, genau einmal): …`); notiere ihn für Schritt 4. Erneut ausführen aktualisiert den Server und behält Konten, Geräte und Daten; der Fingerabdruck erscheint dann wieder. Ein vorhandenes Einzelkonto wird dabei zum Admin (siehe „Mehrere Benutzer (Firmennetz)“).
 
 **2. Firewall freigeben.** Der Installer nennt den Befehl, ändert die Firewall aber nie. Eingehend TCP: bei Let's Encrypt **80 und 443** (80 nur für Ausstellung und Erneuerung des Zertifikats), beim internen Zertifikat nur **443**; kein UDP, nicht 8787.
 
@@ -918,9 +918,9 @@ In Cloud-Umgebungen (Hetzner, AWS, Azure, GCP) öffnest du dieselben Ports in de
 
 **4. Vault mit dem Server verknüpfen.** Vault entsperren, Einstellungen → Vault → Abschnitt „Synchronisierung“ („Dieser Vault ist nur lokal.“) → „Mit Server synchronisieren …“. Der Dialog heißt „Vault mit deinem Server synchronisieren“ und trägt die Marke „Beta · ohne unabhängigen Sicherheitsreview“.
 
-1. Server-URL eingeben, genau die Adresse des Installers (`https://sync.example.org/`), und „Verbinden“. Das prüft nur den Server.
+1. Server-URL eingeben, genau die Adresse des Installers (`https://sync.example.org/`), und „Verbinden“. Das prüft nur den Server. Das Feld nimmt auch einen Einladungslink (`shellherd://join?…`) an.
 2. Bei einem internen Zertifikat zeigt der Dialog „Das Zertifikat von … ist nicht öffentlich beglaubigt. Vergleiche den Fingerabdruck mit der Ausgabe des Installers:“ mit Fingerabdruck und Ablaufdatum. Vergleiche ihn **Zeichen für Zeichen** mit der Zeile des Installers, setze den Haken „Der Fingerabdruck stimmt überein“ und wähle „Zertifikat vertrauen“. Shellherd merkt sich den Fingerabdruck je Hostname und verbindet erneut. Ein öffentlich beglaubigtes Zertifikat (Let's Encrypt) braucht diesen Schritt nicht.
-3. Benutzername (der Installer nennt ihn), Serverpasswort und Gerätename, „Gerät anmelden“. Das Passwort geht einmal je Gerät an den Server und wird nicht gespeichert.
+3. Auf einem neuen Server „Neuen Zugang anlegen“: Einrichtungscode, Benutzername, vorgeschlagenes Passwort und Gerätename, „Zugang anlegen“; der erste Zugang ist Admin (siehe „Mehrere Benutzer (Firmennetz)“). Auf einem Server mit vorhandenem Konto „Mit Benutzername und Passwort“ und Gerätename, „Gerät anmelden“. Das Passwort geht einmal je Gerät an den Server und wird nicht gespeichert.
 4. Der erste Abgleich legt auf dem leeren Konto einen Wiederherstellungscode an und zeigt ihn genau einmal. **Notiere ihn.** Ohne ihn und ohne ein Gerät mit dem Sync-Schlüssel lässt sich das Konto nicht laden.
 
 Nach einem erfolgreichen manuellen Abgleich ist der Vault verknüpft: Einstellungen → Vault zeigt „Server: <Adresse>“ mit den Knöpfen „Jetzt synchronisieren“ und „Nur lokal verwenden“.
@@ -1024,6 +1024,21 @@ Jedes andere Gerät meldet beim nächsten Abgleich `Der Sync-Schlüssel wurde au
 - Die Quarantäne gilt für entfernte dauerhafte Geräte. Entfernte temporäre Geräte verschwinden aus der Geräteliste, ihre Versionen werden angenommen und als „unbekannter Autor“ gezählt. Nach dem Entfernen können sie nichts mehr hochladen, weil ihre Sitzung weg ist.
 - Die Quarantäne ist umgehbar: Ein Gerät mit Sync-Schlüssel kann einen unbekannten Autor eintragen, dann wird die Version angenommen. Sie hält nur ehrliche, veraltete oder später zurückgespielte Versionen entfernter Geräte auf. Der Stempel nutzt die Uhr des Autors; eine vorgehende Uhr kann eine Version kurz vor dem Entfernen zurückhalten, sperrt aber nie.
 - Das Zurückhalten noch nie gesehener Objekte (konsistenter Schnitt) bleibt unerkennbar.
+
+### Mehrere Benutzer (Firmennetz)
+
+Ab 0.41 hat ein Sync-Server mehrere Benutzer, zum Beispiel für ein Team im Firmennetz. Jeder Benutzer hat einen eigenen, getrennten Speicherbereich mit eigenem Vault, eigenen Geräten, eigenen Anmeldecodes und eigenem Wiederherstellungscode; der Server sieht weiter nur verschlüsselte Daten. Ein Gerät gehört immer zu genau einem Zugang. Wer nur einen Zugang braucht, merkt davon nichts.
+
+**Ersten Zugang anlegen (Admin).** Am Ende der Installation druckt der Installer einen Einrichtungscode (`Einrichtungscode (24 Stunden gültig, genau einmal): …`; er steht in keiner Datei und in keinem Prozessargument). In Shellherd öffnest du den Sync-Dialog (Einstellungen → Vault → „Mit Server synchronisieren …“), trägst die Server-URL ein und bestätigst bei einem internen Zertifikat den Fingerabdruck. Bei einem frischen Server steht der Umschalter oben auf „Neuen Zugang anlegen“. Dort gibst du den Einrichtungscode, einen Benutzernamen (1–64 Zeichen: Buchstaben, Ziffern, `_ . -`; am Anfang ein Buchstabe, eine Ziffer oder `_`) und den Gerätenamen ein. Das Passwort schlägt Shellherd vor (24 Zeichen, „Neu vorschlagen“ würfelt ein anderes) und zeigt es nur in diesem Formular. Es ist **nicht** dein Vault-Passwort; du brauchst es nur, um weitere eigene Geräte mit „Mit Benutzername und Passwort“ anzumelden. Notiere es. Mit „Zugang anlegen“ ist das Gerät angemeldet, der Dialog meldet „Rolle: Admin“, und der erste Abgleich erzeugt wie gewohnt den Wiederherstellungscode. Der Einrichtungscode gilt genau einmal und 24 Stunden. Ist er abgelaufen oder verbraucht, erzeugt `setup-code` auf dem Server einen neuen (siehe `server/README.md`).
+
+**Team verwalten (nur Admins).** Sobald der Vault eines Admins mit dem Server verknüpft ist, gibt es in den Einstellungen den Tab „Team“. Er verbindet sich mit dem gespeicherten Server und zeigt:
+
+- **Benutzer:** je Zeile Name, Marken „Admin“, „du“ und „gesperrt“, Geräte, Belegung (von 32 MiB) und Anlagedatum. „Sperren“ beendet sofort alle Sitzungen und Anmeldecodes dieses Zugangs; Geräte und Daten bleiben und kommen mit „Entsperren“ zurück. „Entfernen“ fragt nach („Zugang „…“ entfernen?“) und löscht alle Serverdaten und Geräte des Zugangs; lokale Vault-Dateien auf den Geräten bleiben erhalten. Die eigene Zeile hat keine Knöpfe, und der letzte aktive Admin lässt sich nicht sperren oder entfernen.
+- **Einladungslink:** Gültigkeit in Tagen (1–30, Standard 7) und optional eine Höchstzahl Beitritte (1–100), dann „Einladungslink erzeugen“. Der Link (`shellherd://join?…`) erscheint genau einmal; „Kopieren“ legt ihn in die Zwischenablage. Verloren? Widerrufen und neu erzeugen. Darunter stehen alle Links mit Ablauf, Zahl der Beitritte und den Namen der Beigetretenen; offene Links lassen sich „Widerrufen“.
+
+**Beitreten mit einem Link.** Die eingeladene Person fügt den Link unverändert in das erste Feld des Sync-Dialogs („Server-URL oder Einladungslink“) ein und wählt „Verbinden“. Enthält der Link den Fingerabdruck, zeigt der Dialog „Der Fingerabdruck stimmt mit dem Einladungslink überein.“; der Haken ist vorgesetzt, bestätigt wird weiter per Klick auf „Zertifikat vertrauen“. Danach folgt „Neuen Zugang anlegen“ ohne Einrichtungscode („Einladungslink erkannt: Zugang auf <Host> anlegen.“): Benutzername, vorgeschlagenes Passwort, Gerätename. Wer den Link besitzt, kann Zugänge anlegen, solange er gilt; teile ihn nur intern. Ein ungültiger, abgelaufener, widerrufener oder aufgebrauchter Link meldet „Bitte den Admin um einen neuen.“
+
+**Bestehender Server.** Ein Server mit einem Konto wird beim ersten Start des neuen Images automatisch migriert: Das alte Konto wird Admin und behält Benutzernamen, Passwort, Geräte und Daten. Alte Geräte arbeiten unverändert weiter; weitere Geräte meldest du wie bisher mit „Mit Benutzername und Passwort“ oder „Mit Anmeldecode“ an. „Neuen Zugang anlegen“ und den Tab „Team“ gibt es nur auf einem Server mit Mehrbenutzer-Unterstützung; auf einem älteren Server blendet Shellherd beides aus. Einzelheiten und der Rückweg stehen in `server/README.md`, Abschnitt „Mehrere Benutzer“.
 
 ## Prozessgrenzen und Lebenszyklus
 

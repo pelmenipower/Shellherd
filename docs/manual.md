@@ -841,7 +841,7 @@ Report the result (Windows version, path, anything unusual) as a finding.
 
 ### From zero to a synced vault
 
-**1. Install the server on a Linux host.** Requirements: Docker Engine 28 or newer and Docker Compose v2. The installer pulls the signed image, sets up the server and Caddy (HTTPS) and creates the account with a generated password. It never asks for a password, never prints one and never changes a firewall.
+**1. Install the server on a Linux host.** Requirements: Docker Engine 28 or newer and Docker Compose v2. The installer pulls the signed image, sets up the server and Caddy (HTTPS) and prints a setup code for the first account at the end. It never asks for a password, never prints one and never changes a firewall.
 
 ```bash
 # DNS name: Let's Encrypt, renewed automatically
@@ -850,7 +850,7 @@ curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/in
 curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/install-server.sh | bash -s -- --https 192.168.1.20
 ```
 
-Without `--tls` the installer picks the internal certificate for IPv4 addresses, names without a dot and the endings `.local`, `.lan`, `.internal` and `.home.arpa`, and Let's Encrypt otherwise. The output ends with the line `Vault-Sync: Beta · ohne unabhängigen Sicherheitsreview.` (the installer prints in German); with the internal certificate it also prints `Zertifikat: intern, Fingerabdruck SHA-256: …`. Write the fingerprint down. The installer also prints the command that reads the server password (`docker compose -f <folder>/compose.yaml run --rm -T --entrypoint cat server /data/initial-password.txt`, in HTTPS mode `docker compose -f <folder>/compose.yaml exec -T server cat /data/initial-password.txt`; the file disappears after the first enrollment). Running it again updates the server and keeps the account, devices and data; the fingerprint is printed again.
+Without `--tls` the installer picks the internal certificate for IPv4 addresses, names without a dot and the endings `.local`, `.lan`, `.internal` and `.home.arpa`, and Let's Encrypt otherwise. The output ends with the line `Vault-Sync: Beta · ohne unabhängigen Sicherheitsreview.` (the installer prints in German); with the internal certificate it also prints `Zertifikat: intern, Fingerabdruck SHA-256: …`. Write the fingerprint down. The installer also prints the setup code (`Einrichtungscode (24 Stunden gültig, genau einmal): …`); note it for step 4. Running it again updates the server and keeps the accounts, devices and data; the fingerprint is printed again. An existing single account becomes the admin (see “Multiple users (company network)”).
 
 **2. Open the firewall.** The installer prints the command but never changes the firewall. Inbound TCP: with Let's Encrypt **80 and 443** (80 only for issuing and renewing the certificate), with the internal certificate only **443**; no UDP, not 8787.
 
@@ -867,9 +867,9 @@ In the cloud (Hetzner, AWS, Azure, GCP) open the same ports in the security grou
 
 **4. Link the vault to the server.** Unlock the vault, Settings → Vault → “Synchronization” section (“This vault is local only.”) → “Sync with server…”. The dialog is titled “Sync your vault with your server” and carries the badge “Beta · no independent security review”.
 
-1. Enter the server URL, exactly the address from the installer (`https://sync.example.org/`), and “Connect”. This only checks the server.
+1. Enter the server URL, exactly the address from the installer (`https://sync.example.org/`), and “Connect”. This only checks the server. The field also accepts an invitation link (`shellherd://join?…`).
 2. With an internal certificate the dialog shows “The certificate of … is not publicly trusted. Compare the fingerprint with the installer output:” with the fingerprint and expiry date. Compare it **character by character** with the installer line, tick “The fingerprint matches” and choose “Trust certificate”. Shellherd remembers the fingerprint per hostname and connects again. A publicly trusted certificate (Let's Encrypt) skips this step.
-3. Username (the installer names it), server password and device name, “Enroll device”. The password goes to the server once per device and is not stored.
+3. On a new server “Create new account”: setup code, user name, suggested password and device name, “Create account”; the first account is the admin (see “Multiple users (company network)”). On a server with an existing account “With user name and password” and the device name, “Enroll device”. The password goes to the server once per device and is not stored.
 4. On an empty account the first sync creates a recovery code and shows it exactly once. **Write it down.** Without it and without a device holding the sync key the account cannot be loaded.
 
 After a successful manual sync the vault is linked: Settings → Vault shows “Server: <address>” with the buttons “Sync now” and “Use local only”.
@@ -973,6 +973,21 @@ Every other device reports at its next sync `The sync key was renewed on another
 - The quarantine applies to removed persistent devices. Removed temporary devices leave the device list; their versions are accepted and counted as “unknown author”. They cannot upload after removal because their session is gone.
 - The quarantine can be bypassed: a device with the sync key can enter an unknown author, and the version is then accepted. It only holds back honest, stale or later replayed versions of removed devices. The stamp uses the author's clock; a clock running ahead can hold back a version created shortly before the removal, but never locks anything.
 - Withholding objects never seen before (a consistent cut) stays undetectable.
+
+### Multiple users (company network)
+
+Since 0.41 a sync server has several users, for example for a team in a company network. Every user has their own separate storage area with their own vault, devices, enrollment codes and recovery code; the server still only sees encrypted data. A device always belongs to exactly one account. If you only need one account, none of this changes anything for you.
+
+**Create the first account (admin).** At the end of the installation the installer prints a setup code (`Einrichtungscode (24 Stunden gültig, genau einmal): …`, the installer prints in German; it is stored in no file and in no process argument). In Shellherd open the sync dialog (Settings → Vault → “Sync with server…”), enter the server URL and, with an internal certificate, confirm the fingerprint. On a fresh server the switch at the top is on “Create new account”. Enter the setup code, a user name (1–64 characters: letters, digits, `_ . -`; the first character a letter, a digit or `_`) and the device name. Shellherd suggests the password (24 characters, “Suggest another” rolls a new one) and shows it only in this form. It is **not** your vault password; you only need it to enroll further devices of your own with “With user name and password”. Write it down. “Create account” signs the device in, the dialog says “Role: admin”, and the first sync creates the recovery code as usual. The setup code works exactly once and for 24 hours. If it has expired or was used, `setup-code` on the server creates a new one (see `server/README.md`).
+
+**Manage the team (admins only).** As soon as an admin's vault is linked to the server, Settings has a “Team” tab. It connects to the stored server and shows:
+
+- **Users:** per row name, badges “Admin”, “you” and “disabled”, devices, usage (of 32 MiB) and creation date. “Disable” ends all sessions and enrollment codes of this account at once; devices and data stay and come back with “Enable”. “Remove” asks first (“Remove account “…”?”) and deletes all server data and devices of the account; local vault files on the devices are kept. Your own row has no buttons, and the last active admin cannot be disabled or removed.
+- **Invitation link:** validity in days (1–30, default 7) and optionally a maximum number of joins (1–100), then “Create invitation link”. The link (`shellherd://join?…`) is shown exactly once; “Copy” puts it on the clipboard. Lost it? Revoke it and create a new one. Below you see all links with expiry, number of joins and the names of those who joined; open links can be revoked.
+
+**Joining with a link.** The invited person pastes the link unchanged into the first field of the sync dialog (“Server URL or invitation link”) and chooses “Connect”. If the link carries the fingerprint, the dialog shows “The fingerprint matches the invitation link.”; the box is pre-ticked, and you still confirm by clicking “Trust certificate”. Then comes “Create new account” without a setup code (“Invitation link recognized: create an account on <host>.”): user name, suggested password, device name. Whoever holds the link can create accounts while it is valid; share it only internally. An invalid, expired, revoked or used-up link says to ask the admin for a new one.
+
+**Existing server.** A server with one account is migrated automatically when the new image starts for the first time: the old account becomes admin and keeps its user name, password, devices and data. Old devices keep working unchanged; you enroll further devices as before with “With user name and password” or “With enrollment code”. “Create new account” and the “Team” tab exist only on a server with multi-user support; on an older server Shellherd hides both. Details and the way back are in `server/README.md`, section “Mehrere Benutzer” (German).
 
 ## Process boundaries and lifecycle
 
