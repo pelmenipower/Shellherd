@@ -110,7 +110,7 @@ try {
   assert.equal(Buffer.concat([decipher.update(Buffer.from(downloaded.payload, 'base64')), decipher.final()]).toString(), 'SYNTHETIC_PRIVATE_VAULT_CONTENT'); key.fill(0);
   console.log('PASS: backup restored into a fresh volume, private file permissions preserved, no plaintext markers in server storage.');
   await stop();
-  const newPassword = randomBytes(32).toString('hex'); const newAccount = await createAccount('container-test', newPassword);
+  const newPassword = randomBytes(32).toString('hex'); const { username: _username, ...newAccount } = await createAccount('container-test', newPassword); // setPassword takes { algorithm, salt, hash } only
   const rotate = "import {readFileSync} from 'node:fs'; import {setPassword} from './server/main.mjs'; await setPassword('/data','container-test',JSON.parse(readFileSync(0,'utf8')));";
   await docker(['run', '--rm', '-i', '--network', 'none', '--read-only', ...volumeMount(restored), '--entrypoint', 'node', image, '--input-type=module', '-e', rotate], { input: JSON.stringify(newAccount) });
   info = await start(restored); await assert.rejects(() => enroll(info), error => error.status === 401);
