@@ -52,6 +52,15 @@
     "clusterDirect": "Cluster · direkt"
   },
   "disabled": "deaktiviert",
+  "treeActions": {
+    "connectSsh": "SSH verbinden",
+    "edit": "Bearbeiten…",
+    "docker": "Docker öffnen",
+    "podman": "Podman öffnen",
+    "cluster": "Cluster öffnen",
+    "toggle": "Auf-/Zuklappen",
+    "none": "Keine Aktion"
+  },
   "tree": {
     "aria": "Verbindungen und Ordner",
     "searchAria": "Verbindungen suchen",
@@ -63,7 +72,6 @@
     "renameFailed": "Nicht umbenannt.",
     "newConnection": "Neue Verbindung",
     "newConnectionIn": "Neue Verbindung in „{{name}}“",
-    "newConnectionBeside": "Neue Verbindung daneben",
     "newFolder": "Neuer Ordner",
     "findRuntimes": "Lokale Laufzeiten suchen",
     "openLocalView": "Lokale Container-Ansicht öffnen",
@@ -89,11 +97,20 @@
     "renameFolder": "Ordner umbenennen",
     "renameConnection": "Verbindung umbenennen",
     "ok": "OK",
-    "connectNamed": "{{name}} verbinden",
-    "connectTitle": "Verbinden (Enter)",
-    "editNamed": "{{name}} bearbeiten",
-    "renameNamed": "{{name}} umbenennen",
-    "renameTitle": "Umbenennen (F2)"
+    "typeFolder": "Ordner",
+    "groupServices": "Erkannte Dienste",
+    "openCluster": "Cluster „{{name}}“ öffnen",
+    "connectHint": "Doppelklick · Enter",
+    "doubleClickHint": "Doppelklick",
+    "treeSettings": "Einstellungen…",
+    "deleteItem": "Löschen…",
+    "newIn": "Neu in „{{name}}“…",
+    "blocked": {
+      "noDocker": "Docker wurde auf diesem Host nicht erkannt.",
+      "noPodman": "Podman wurde auf diesem Host nicht erkannt.",
+      "discoveryFailed": "Die Laufzeiten dieses Hosts konnten nicht geprüft werden.",
+      "noCluster": "Kein Cluster nutzt diesen Host als Zugang."
+    }
   },
   "folderEditor": {
     "title": "Ordner bearbeiten",
@@ -102,9 +119,7 @@
     "nameRequired": "Gib einen Ordnernamen ein.",
     "discard": "Verwerfen",
     "saveChanges": "Änderungen speichern",
-    "manage": "Ordner verwalten",
-    "manageHint": "Beim Löschen werden auch alle Unterordner und Verbindungen entfernt.",
-    "deleteFolder": "Ordner löschen",
+    "deleteFolder": "Löschen…",
     "confirmTitle": "Ordner „{{name}}“ löschen?",
     "confirmDescription": "Der gesamte Inhalt dieses Ordners wird unwiderruflich entfernt. Verbindungen werden auch aus gespeicherten Workspaces entfernt. Aktive SSH-Sessions in diesem Ordner werden beendet."
   },

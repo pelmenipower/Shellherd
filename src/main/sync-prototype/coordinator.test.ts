@@ -569,3 +569,48 @@ describe('SyncCoordinator poll (R-V-9, K2, R-V-8)', () => {
     expect(kinds.every(k => k === undefined || ['connect', 'openSession', 'synchronize', 'close'].includes(k))).toBe(true);
   });
 });
+
+describe('SyncCoordinator admin status (K12)', () => {
+  const adminSession = { account: { signedIn: true as const, username: 'u', role: 'admin' as const, device: { fingerprint: 'f', name: 'd', persistent: true } } };
+  const admin = (t: ReturnType<typeof setup>) => (t.coordinator.status().vault as { admin?: true } | undefined)?.admin;
+
+  it('takes admin from the automatic openSession and clears it for a member', async () => {
+    const t = setup(); t.replies.openSession = ok({ enrolled, ...adminSession });
+    t.coordinator.unlocked(); await flush();
+    expect(admin(t)).toBe(true);
+    expect(last(t.sent).vault).toMatchObject({ mode: 'server', admin: true });
+    t.replies.openSession = ok({ enrolled, account: { ...adminSession.account, role: 'member' } });
+    t.coordinator.saved(); t.timers.at(-1)!.fn(); await flush();
+    expect(admin(t)).toBeUndefined();
+  });
+  it('clears admin when the session ends with accountDisabled or authentication (M-4)', async () => {
+    for (const code of ['accountDisabled', 'authentication'] as const) {
+      const t = setup(); t.replies.openSession = ok({ enrolled, ...adminSession });
+      t.coordinator.unlocked(); await flush();
+      expect(admin(t)).toBe(true);
+      t.replies.openSession = { ok: false, code } as SyncLabReply;
+      t.coordinator.saved(); t.timers.at(-1)!.fn(); await flush();
+      expect(admin(t)).toBeUndefined();
+    }
+  });
+  it('takes admin from manualSynced and ignores a missing or member role', () => {
+    const t = setup();
+    t.coordinator.manualSynced(URL_, 'admin');
+    expect(admin(t)).toBe(true);
+    t.coordinator.manualSynced(URL_, 'member'); expect(admin(t)).toBeUndefined();
+    t.coordinator.manualSynced(URL_, 'admin'); t.coordinator.manualSynced(URL_); expect(admin(t)).toBeUndefined();
+  });
+  it('clears admin on lock, vault switch, unlink and beta off, but keeps it across preempt', async () => {
+    const t = setup();
+    for (const clear of [() => t.coordinator.locked(), () => t.coordinator.vaultSwitched(), () => t.coordinator.unlink(), () => t.coordinator.setBeta(false)]) {
+      t.coordinator.manualSynced(URL_, 'admin'); expect(admin(t)).toBe(true);
+      clear();
+      t.coordinator.setBeta(true); t.state.vault = { filePath: FILE, vaultId: 'v1' };
+      t.store.vaultSync = [LINK];
+      expect(admin(t)).toBeUndefined();
+    }
+    t.coordinator.manualSynced(URL_, 'admin');
+    await t.coordinator.preempt();
+    expect(admin(t)).toBe(true);
+  });
+});

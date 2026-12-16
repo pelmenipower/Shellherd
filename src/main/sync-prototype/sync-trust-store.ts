@@ -1,4 +1,5 @@
-import { closeSync, fsyncSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, fsyncSync, openSync, readFileSync, unlinkSync, writeSync } from 'node:fs';
+import { renameWithRetrySync } from '../platform/rename-retry';
 import { randomBytes } from 'node:crypto';
 import { dirname } from 'node:path';
 import { z } from 'zod';
@@ -22,7 +23,7 @@ function writeAtomic(file: string, data: string): void {
   const fd = openSync(tmp, 'wx', 0o600);
   try {
     try { writeSync(fd, data); fsyncSync(fd); } finally { closeSync(fd); }
-    renameSync(tmp, file);
+    renameWithRetrySync(tmp, file);
   } catch (error) {
     try { unlinkSync(tmp); } catch { /* tmp already gone */ }
     throw error;

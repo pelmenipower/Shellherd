@@ -149,7 +149,7 @@ it('refuses to start on an unsafe, foreign or non-canonical devices.json', async
 it('refuses a version 1 devices.json with the upgrade hint', async () => {
   const { roster, directory } = await setup(); await enroll(roster, createDeviceIdentity(), 'One'); const file = join(directory, 'devices.json');
   const text = await readFile(file, 'utf8'); await writeFile(file, text.replace('"version":3', '"version":1'), { mode: 0o600 });
-  await expect(createDeviceRoster({ directory, serverId, namespace })).rejects.toMatchObject({ status: 500, hint: expect.stringContaining('re-enroll all devices') });
+  await expect(createDeviceRoster({ directory, serverId, namespace })).rejects.toMatchObject({ status: 500, hint: expect.stringContaining('user directory') });
 });
 it('rejects device names that break the name rule on load', async () => {
   const { roster, directory } = await setup(); await enroll(roster, createDeviceIdentity(), 'One'); const file = join(directory, 'devices.json');

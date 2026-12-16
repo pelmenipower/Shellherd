@@ -2,6 +2,8 @@ import type { SyncDevice } from './vault-sync-crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { generateKeyPairSync, verify } from 'node:crypto';
 import { SyncLabHost, weakEd25519 } from './lab-host';
+import { inviteEnrollSecret } from './vault-sync-crypto';
+import { formatJoinLink } from '../../shared/join-link';
 import type { AccountDriver, DeviceEntry } from './lab-host';
 import { generateRemoteIdentity } from '../remote/identity';
 import type { RemoteIdentity, RemoteIdentityStore } from '../remote/identity';
@@ -672,7 +674,8 @@ describe('H4 key epochs: enrollment code, roster pins, rotation', () => {
     const h = harness({ syncVault: async () => issued }); await h.signedIn();
     const reply = await h.host.performSync(1, { kind: 'invite', clientId }) as { state: unknown; inviteCode?: string };
     expect(reply.inviteCode).toBe(INVITE); expect(JSON.stringify(reply.state)).not.toContain(INVITE);
-    expect(h.account.invite).toHaveBeenCalledWith(expect.anything(), { secret: 'e'.repeat(64), object: 'b'.repeat(64) });
+    // B1: the secret is recomputed from the code and the server namespace; the issued one is ignored.
+    expect(h.account.invite).toHaveBeenCalledWith(expect.anything(), { secret: inviteEnrollSecret(INVITE, { serverId, namespace: 'space' }, 'https://sync.example.net'), object: 'b'.repeat(64) });
     expect(JSON.stringify(h.host.request(1, { kind: 'status', clientId }))).not.toContain(INVITE);
   });
   it('takes the keybox back best effort when the server refuses the invite', async () => {
@@ -954,5 +957,291 @@ describe('certificate trust and automatic runs', () => {
     expect(reply).toMatchObject({ ok: true, vaultChanged: snapshot, state: { sync: { status: 'synced' } } });
     expect((reply as { state: { sync: object } }).state.sync).not.toHaveProperty('incoming');
     expect((reply as { state: { sync: object } }).state.sync).not.toHaveProperty('snapshot');
+  });
+});
+
+describe('multi-user server: storage namespace, accounts, admin', () => {
+  const usersInfo = async (u: string) => ({ ...(await infoOf(u)), users: true, setupOpen: true });
+  const SETUP = 'fedcba9876543210fedcba9876543210';
+  const TEAM = '0123456789abcdef0123456789abcdef';
+  const PASSWORD = 'A-Generated-Password-24x';
+  const sessionOf = (identity: RemoteIdentity, extra: Record<string, unknown> = {}) => ({ signedIn: true as const, expiresAt: Date.now() + 600000, device: identity.id, ...extra });
+  const createCommand = { kind: 'createAccount', clientId, username: 'bob', password: PASSWORD, deviceName: 'Laptop', setupCode: SETUP };
+  const created = (extra: Record<string, unknown> = {}) => ({ createAccount: vi.fn(async () => ({ username: 'bob', namespace: 'bobspace', role: 'member' })), ...extra });
+  /** Harness with a multi-user server whose sessions report the storage namespace `bobspace`. */
+  const multi = (opts: Parameters<typeof harness>[0] = {}) => {
+    const h = harness({ info: usersInfo, ...opts });
+    h.account.openSession.mockImplementation(async () => sessionOf(h.identity, { username: 'bob', namespace: 'bobspace', role: 'member' }));
+    return h;
+  };
+
+  it('passes the storage namespace to syncVault and binds the invite secret to the server namespace (B1)', async () => {
+    const syncVault = vi.fn(async (..._a: any[]) => ({ code: TEAM, enrollSecret: 'e'.repeat(64), keyboxId: 'b'.repeat(64) }));
+    const h = multi({ enrollment: enrolledOf({ username: 'bob' }), syncVault });
+    await h.host.connect(1, connectCommand); await h.host.openSession(1, { kind: 'openSession', clientId });
+    const reply = await h.host.performSync(1, { kind: 'invite', clientId }) as { inviteCode?: string };
+    expect(syncVault.mock.calls[0][1]).toMatchObject({ serverId, namespace: 'bobspace' });
+    expect(h.account.invite).toHaveBeenCalledWith(expect.anything(), { secret: inviteEnrollSecret(TEAM, { serverId, namespace: 'space' }, 'https://sync.example.net'), object: 'b'.repeat(64) });
+    expect(h.account.invite).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ secret: inviteEnrollSecret(TEAM, { serverId, namespace: 'bobspace' }, 'https://sync.example.net') }));
+    expect(reply.inviteCode).toBe(TEAM);
+  });
+  it('falls back to the server namespace without a session namespace', async () => {
+    const syncVault = vi.fn(async (..._a: any[]) => sync);
+    const h = harness({ enrollment: enrolledOf(), syncVault });
+    await h.host.connect(1, connectCommand); await h.host.openSession(1, { kind: 'openSession', clientId });
+    await h.host.performSync(1, { kind: 'synchronize', clientId });
+    expect(syncVault.mock.calls[0][1]).toMatchObject({ namespace: 'space' });
+    h.host.reset();
+  });
+  it('treats a changed storage namespace between sessions as a connection problem', async () => {
+    const h = harness({ enrollment: enrolledOf() });
+    h.account.openSession.mockResolvedValueOnce(sessionOf(h.identity, { namespace: 'one', expiresAt: Date.now() + 10 }));
+    await h.host.connect(1, connectCommand);
+    expect(await h.host.openSession(1, { kind: 'openSession', clientId })).toMatchObject({ ok: true }); // Expires within the renew margin.
+    h.account.openSession.mockResolvedValue(sessionOf(h.identity, { namespace: 'two' }));
+    expect(await h.host.devices(1, { kind: 'listDevices', clientId })).toEqual({ ok: false, code: 'connection' });
+    h.host.reset();
+  });
+  it('answers a 403 session with accountDisabled and keeps the enrollment', async () => {
+    const h = harness({ enrollment: enrolledOf() });
+    h.account.openSession.mockRejectedValue({ status: 403 });
+    await h.host.connect(1, connectCommand);
+    expect(await h.host.openSession(1, { kind: 'openSession', clientId })).toEqual({ ok: false, code: 'accountDisabled' });
+    expect(h.store.forgetEnrollment).not.toHaveBeenCalled();
+    expect(h.account.openSession).toHaveBeenCalledOnce();
+  });
+  it('maps content-encoding errors to encoded in connect and in server actions', async () => {
+    const h0 = harness({ info: async () => { throw Object.assign(Error('x'), { code: 'encoded' }); } });
+    expect(await h0.host.connect(1, connectCommand)).toEqual({ ok: false, code: 'encoded' });
+    const h = harness({ enrollment: enrolledOf(), syncVault: async () => { throw Object.assign(Error('x'), { code: 'encoded' }); } });
+    await h.host.connect(1, connectCommand); await h.host.openSession(1, { kind: 'openSession', clientId });
+    expect(await h.host.performSync(1, { kind: 'synchronize', clientId })).toEqual({ ok: false, code: 'encoded' });
+  });
+
+  describe('join link', () => {
+    const FP = Array.from({ length: 32 }, () => 'AB').join(':');
+    const OTHER = Array.from({ length: 32 }, () => 'CD').join(':');
+    const linkOf = (extra: { fingerprint?: string } = {}) => formatJoinLink({ server: 'https://sync.example.net', code: TEAM, ...extra });
+    const joinConnect = (joinLink: string) => ({ ...connectCommand, joinLink });
+    const tlsFailure = async () => { throw new Error('tls'); };
+    const trustOf = (over: Partial<HostTrust> = {}) => ({ beginAttempt: vi.fn(async () => 100),
+      rejectionSince: vi.fn(() => ({ hostname: 'sync.example.net', fingerprint: FP, validTo: 5000, at: Date.now() })), pinned: vi.fn((): string | undefined => undefined), pin: vi.fn(async () => {}), ...over }) as HostTrust & { pin: ReturnType<typeof vi.fn> };
+
+    it('requires the server URL named by the link and a valid link', async () => {
+      const h = multi();
+      expect(await h.host.connect(1, { ...connectCommand, serverUrl: 'https://other.example.net', joinLink: linkOf() })).toEqual({ ok: false, code: 'invalid' });
+      expect(await h.host.connect(1, joinConnect('shellherd://join?server=x'))).toEqual({ ok: false, code: 'invalid' });
+      expect(h.host.active).toBe(false);
+      const ok = await h.host.connect(1, joinConnect(linkOf({ fingerprint: FP })));
+      expect(ok).toMatchObject({ ok: true, state: { joinLink: { host: 'sync.example.net', certificate: true } } });
+      expect(JSON.stringify(ok)).not.toContain(TEAM);
+      h.host.reset();
+    });
+    it('zeroes the token on close and reset', async () => {
+      const from = Buffer.from.bind(Buffer); const held: Buffer[] = [];
+      const spy = vi.spyOn(Buffer, 'from').mockImplementation(((...args: unknown[]) => { const result = (from as (...a: unknown[]) => Buffer)(...args); if (args[0] === TEAM && args[1] === 'hex') held.push(result); return result; }) as never);
+      const h = multi(); await h.host.connect(1, joinConnect(linkOf()));
+      expect(held[0]?.toString('hex')).toBe(TEAM);
+      h.host.request(1, { kind: 'close', clientId }); expect(held[0]!.every(byte => byte === 0)).toBe(true);
+      await h.host.connect(1, joinConnect(linkOf())); spy.mockRestore();
+      h.host.reset(); expect(held[1]!.every(byte => byte === 0)).toBe(true);
+    });
+    it('marks a matching fingerprint as fromLink and keeps the confirmation', async () => {
+      const trust = trustOf(); const h = harness({ trust, info: tlsFailure });
+      const reply = await h.host.connect(1, joinConnect(linkOf({ fingerprint: FP })));
+      expect(reply).toEqual({ ok: false, code: 'certificate', certificate: { hostname: 'sync.example.net', fingerprint: FP, validTo: 5000, fromLink: true } });
+      expect(await h.host.trustCertificate(1, { kind: 'trustCertificate', clientId, fingerprint: FP, confirmed: true })).toMatchObject({ ok: true });
+      expect(trust.pin).toHaveBeenCalledWith('sync.example.net', FP);
+    });
+    it('refuses a different fingerprint without a pending certificate', async () => {
+      const trust = trustOf(); const h = harness({ trust, info: tlsFailure });
+      expect(await h.host.connect(1, joinConnect(linkOf({ fingerprint: OTHER })))).toEqual({ ok: false, code: 'certificateMismatch' });
+      expect(await h.host.trustCertificate(1, { kind: 'trustCertificate', clientId, fingerprint: FP, confirmed: true })).toEqual({ ok: false, code: 'invalid' });
+      expect(trust.pin).not.toHaveBeenCalled();
+    });
+    it('lets an existing pin win over the link fingerprint', async () => {
+      const trust = trustOf({ pinned: vi.fn(() => OTHER) }); const h = harness({ trust, info: tlsFailure });
+      expect(await h.host.connect(1, joinConnect(linkOf({ fingerprint: FP })))).toMatchObject({ ok: false, code: 'certificateChanged', certificate: { previous: OTHER } });
+    });
+  });
+
+  describe('createAccount', () => {
+    const connectUsers = async (h: ReturnType<typeof multi>, joinLink?: string) => h.host.connect(1, joinLink ? { ...connectCommand, joinLink } : connectCommand);
+    const teamLink = () => formatJoinLink({ server: 'https://sync.example.net', code: TEAM });
+    it('creates the account with a setup code, remembers the server namespace and signs in with the role', async () => {
+      const h = multi({ account: created({ createAccount: vi.fn(async () => ({ username: 'bob', namespace: 'bobspace', role: 'admin' })) }) });
+      h.account.openSession.mockImplementation(async () => sessionOf(h.identity, { username: 'bob', namespace: 'bobspace', role: 'admin' }));
+      await connectUsers(h);
+      const reply = await h.host.createAccount(1, createCommand);
+      expect(reply).toMatchObject({ ok: true, state: { account: { signedIn: true, username: 'bob', role: 'admin' }, enrolled: { username: 'bob', name: 'Laptop' } } });
+      expect(h.account.createAccount).toHaveBeenCalledWith(h.identity, { kind: 'setup', secret: SETUP, username: 'bob', password: PASSWORD, name: 'Laptop', ephemeral: false });
+      expect(h.store.rememberEnrollment).toHaveBeenCalledWith(expect.objectContaining({ namespace: 'space', username: 'bob' }));
+      expect(JSON.stringify(reply)).not.toContain(PASSWORD);
+      h.host.reset();
+    });
+    it('uses the held team token and sends no setup code', async () => {
+      const h = multi({ account: created() }); await connectUsers(h, teamLink());
+      expect(await h.host.createAccount(1, createCommand)).toEqual({ ok: false, code: 'invalid' }); // Link and setup code together.
+      const { setupCode: _drop, ...noCode } = createCommand;
+      expect(await h.host.createAccount(1, noCode)).toMatchObject({ ok: true });
+      expect(h.account.createAccount).toHaveBeenCalledWith(h.identity, expect.objectContaining({ kind: 'team', secret: TEAM }));
+      expect(h.account.createAccount).toHaveBeenCalledOnce();
+      h.host.reset();
+    });
+    it('keeps the team token across a failed attempt so the user can retry', async () => {
+      const createAccount = vi.fn().mockRejectedValueOnce({ status: 409 }).mockResolvedValue({ username: 'bob', namespace: 'bobspace', role: 'member' });
+      const h = multi({ account: { createAccount } }); await connectUsers(h, teamLink());
+      const { setupCode: _drop, ...noCode } = createCommand;
+      expect(await h.host.createAccount(1, noCode)).toEqual({ ok: false, code: 'usernameTaken' });
+      expect(await h.host.createAccount(1, noCode)).toMatchObject({ ok: true });
+      expect(createAccount).toHaveBeenLastCalledWith(h.identity, expect.objectContaining({ kind: 'team', secret: TEAM }));
+      h.host.reset();
+    });
+    it('zeroes the team token once the account exists', async () => {
+      const from = Buffer.from.bind(Buffer); let held: Buffer | undefined;
+      const spy = vi.spyOn(Buffer, 'from').mockImplementation(((...args: unknown[]) => { const result = (from as (...a: unknown[]) => Buffer)(...args); if (args[0] === TEAM && args[1] === 'hex') held = result; return result; }) as never);
+      const h = multi({ account: created() }); await connectUsers(h, teamLink()); spy.mockRestore();
+      const { setupCode: _drop, ...noCode } = createCommand;
+      await h.host.createAccount(1, noCode);
+      expect(held!.every(byte => byte === 0)).toBe(true);
+      h.host.reset();
+    });
+    it('keeps the team token when the session fails after the account exists and spends it on the retry (I-1)', async () => {
+      const from = Buffer.from.bind(Buffer); let held: Buffer | undefined;
+      const spy = vi.spyOn(Buffer, 'from').mockImplementation(((...args: unknown[]) => { const result = (from as (...a: unknown[]) => Buffer)(...args); if (args[0] === TEAM && args[1] === 'hex') held = result; return result; }) as never);
+      const h = multi({ account: created() }); await connectUsers(h, teamLink()); spy.mockRestore();
+      const opened = h.account.openSession.getMockImplementation()!;
+      h.account.openSession.mockRejectedValueOnce({ status: 503 });
+      const { setupCode: _drop, ...noCode } = createCommand;
+      expect(await h.host.createAccount(1, noCode)).toEqual({ ok: false, code: 'connection' });
+      expect(held!.every(byte => byte === 0)).toBe(false);
+      h.account.openSession.mockImplementation(opened);
+      expect(await h.host.createAccount(1, noCode)).toMatchObject({ ok: true });
+      expect(h.account.createAccount).toHaveBeenCalledTimes(2);
+      for (const call of h.account.createAccount.mock.calls) expect(call[1]).toMatchObject({ kind: 'team', secret: TEAM });
+      expect(held!.every(byte => byte === 0)).toBe(true);
+      h.host.reset();
+    });
+    it('drops the token when the server has no accounts and after a password sign-in (M-5)', async () => {
+      const from = Buffer.from.bind(Buffer); const held: Buffer[] = [];
+      const spy = vi.spyOn(Buffer, 'from').mockImplementation(((...args: unknown[]) => { const result = (from as (...a: unknown[]) => Buffer)(...args); if (args[0] === TEAM && args[1] === 'hex') held.push(result); return result; }) as never);
+      const old = harness(); await old.host.connect(1, { ...connectCommand, joinLink: teamLink() });
+      expect(held[0]!.every(byte => byte === 0)).toBe(true);
+      old.host.reset();
+      const h = multi(); await connectUsers(h, teamLink()); spy.mockRestore();
+      expect(held[1]!.every(byte => byte === 0)).toBe(false);
+      expect(await h.host.signIn(1, { kind: 'signIn', clientId, username: 'bob', password: 'OTHER-PASSWORD', deviceName: 'Laptop' })).toMatchObject({ ok: true });
+      expect(held[1]!.every(byte => byte === 0)).toBe(true);
+      h.host.reset();
+    });
+    it('rejects missing or malformed codes, short passwords, old servers and enrolled devices', async () => {
+      const h = multi({ account: created() }); await connectUsers(h);
+      const { setupCode: _drop, ...noCode } = createCommand;
+      expect(await h.host.createAccount(1, noCode)).toEqual({ ok: false, code: 'invalid' });
+      expect(await h.host.createAccount(1, { ...createCommand, setupCode: 'nope' })).toEqual({ ok: false, code: 'invalid' });
+      expect(await h.host.createAccount(1, { ...createCommand, password: 'short' })).toEqual({ ok: false, code: 'invalid' });
+      expect(await h.host.createAccount(1, { ...createCommand, username: '.hidden' })).toEqual({ ok: false, code: 'invalid' });
+      expect(h.account.createAccount).not.toHaveBeenCalled();
+      h.host.reset();
+      const old = harness({ account: created() }); await old.host.connect(1, connectCommand);
+      expect(await old.host.createAccount(1, createCommand)).toEqual({ ok: false, code: 'invalid' });
+      const enrolled = multi({ enrollment: enrolledOf(), account: created() }); await connectUsers(enrolled);
+      expect(await enrolled.host.createAccount(1, createCommand)).toEqual({ ok: false, code: 'invalid' });
+      expect(enrolled.account.createAccount).not.toHaveBeenCalled();
+    });
+    it('is stale for another owner and refuses a vault password reuse', async () => {
+      const h = multi({ account: created(), matches: async p => p === PASSWORD }); await connectUsers(h);
+      expect(await h.host.createAccount(2, createCommand)).toEqual({ ok: false, code: 'stale' });
+      expect(await h.host.createAccount(1, createCommand)).toEqual({ ok: false, code: 'samePassword' });
+      expect(h.account.createAccount).not.toHaveBeenCalled();
+    });
+    it('requires confirmation for an enrollment at another address', async () => {
+      const h = multi({ enrollment: enrolledOf({ serverUrl: 'https://old.example.net/' }), account: created() }); await connectUsers(h);
+      expect(await h.host.createAccount(1, createCommand)).toEqual({ ok: false, code: 'enrolledElsewhere' });
+      expect(await h.host.createAccount(1, { ...createCommand, confirmElsewhere: true })).toMatchObject({ ok: true });
+    });
+    it.each([
+      [401, 'setupCode'], [409, 'usernameTaken'], [412, 'deviceTaken'], [429, 'limit'], [400, 'invalid'], [500, 'connection'],
+    ])('maps status %i to %s', async (status, code) => {
+      const h = multi({ account: { createAccount: vi.fn().mockRejectedValue({ status }) } }); await connectUsers(h);
+      expect(await h.host.createAccount(1, createCommand)).toEqual({ ok: false, code });
+      expect(h.store.rememberEnrollment).not.toHaveBeenCalled();
+    });
+    it('maps a 401 with a team token to teamLink and encoded responses to encoded', async () => {
+      const { setupCode: _drop, ...noCode } = createCommand;
+      const h = multi({ account: { createAccount: vi.fn().mockRejectedValue({ status: 401 }) } }); await connectUsers(h, teamLink());
+      expect(await h.host.createAccount(1, noCode)).toEqual({ ok: false, code: 'teamLink' });
+      const e = multi({ account: { createAccount: vi.fn().mockRejectedValue(Object.assign(Error('x'), { code: 'encoded' })) } }); await connectUsers(e);
+      expect(await e.host.createAccount(1, createCommand)).toEqual({ ok: false, code: 'encoded' });
+    });
+  });
+
+  describe('admin', () => {
+    const adminUsers = [{ username: 'alice', role: 'admin', createdAt: 1, createdVia: 'migrated', disabledAt: null, devices: 1, objects: 2, bytes: 3 }, { username: 'bob', role: 'member', createdAt: 2, createdVia: 'team:0123456789abcdef', disabledAt: null, devices: 1, objects: 0, bytes: 0 }];
+    const links = [{ id: '0123456789abcdef', createdBy: 'alice', createdAt: 1, expiresAt: 9, maxUses: null, joined: [], revokedAt: null }];
+    const admin = (role: 'admin' | 'member' | undefined, over: Record<string, unknown> = {}, trust?: HostTrust) => {
+      const h = harness({ enrollment: enrolledOf(), info: usersInfo, trust, account: { adminUsers: vi.fn(async () => adminUsers), adminTeamLinks: vi.fn(async () => links), adminUser: vi.fn(async () => ({ ok: true })),
+        adminCreateTeamLink: vi.fn(async () => ({ id: '0123456789abcdef', secret: TEAM, expiresAt: 9 })), adminRevokeTeamLink: vi.fn(async () => ({ revoked: true })), ...over } });
+      h.account.openSession.mockImplementation(async () => sessionOf(h.identity, { namespace: 'space', ...(role ? { role } : {}) }));
+      return h;
+    };
+    const open = async (h: ReturnType<typeof admin>) => { await h.host.connect(1, connectCommand); return h.host.openSession(1, { kind: 'openSession', clientId }); };
+
+    it('exposes the role and answers admin without network for non-admins', async () => {
+      for (const role of ['member', undefined] as const) {
+        const h = admin(role); await open(h);
+        expect(await h.host.admin(1, { kind: 'adminUsers', clientId })).toEqual({ ok: false, code: 'admin' });
+        expect(h.account.adminUsers).not.toHaveBeenCalled();
+      }
+      const a = admin('admin');
+      expect(await open(a)).toMatchObject({ ok: true, state: { account: { role: 'admin' } } });
+    });
+    it('is stale before sign-in and validates its requests', async () => {
+      const h = admin('admin'); await h.host.connect(1, connectCommand);
+      expect(await h.host.admin(1, { kind: 'adminUsers', clientId })).toEqual({ ok: false, code: 'stale' });
+      await h.host.openSession(1, { kind: 'openSession', clientId });
+      for (const bad of [{ kind: 'adminUser', clientId, username: 'bob', action: 'ban' }, { kind: 'adminCreateTeamLink', clientId, expiresInDays: 31 }, { kind: 'adminCreateTeamLink', clientId, expiresInDays: 7, maxUses: 101 },
+        { kind: 'adminRevokeTeamLink', clientId, id: 'zz' }, { kind: 'adminUsers', clientId, extra: 1 }]) expect(await h.host.admin(1, bad)).toEqual({ ok: false, code: 'invalid' });
+      expect(await h.host.admin(2, { kind: 'adminUsers', clientId })).toEqual({ ok: false, code: 'stale' });
+    });
+    it('loads users and links into the state and maps createdVia', async () => {
+      const h = admin('admin'); await open(h);
+      const users = await h.host.admin(1, { kind: 'adminUsers', clientId }) as any;
+      expect(users.state.admin.users.map((u: any) => u.createdVia)).toEqual(['migrated', 'team']);
+      const both = await h.host.admin(1, { kind: 'adminTeamLinks', clientId }) as any;
+      expect(both.state.admin).toEqual({ users: expect.any(Array), teamLinks: links });
+      expect(h.host.request(1, { kind: 'status', clientId })).toMatchObject({ state: { admin: { teamLinks: links } } });
+    });
+    it('reloads after an action and maps errors', async () => {
+      const h = admin('admin'); await open(h);
+      await h.host.admin(1, { kind: 'adminUser', clientId, username: 'bob', action: 'disable' });
+      expect(h.account.adminUser).toHaveBeenCalledWith(h.identity, { username: 'bob', action: 'disable' });
+      expect(h.account.adminUsers).toHaveBeenCalledOnce(); expect(h.account.adminTeamLinks).toHaveBeenCalledOnce();
+      await h.host.admin(1, { kind: 'adminRevokeTeamLink', clientId, id: '0123456789abcdef' });
+      expect(h.account.adminRevokeTeamLink).toHaveBeenCalledWith(h.identity, '0123456789abcdef');
+      for (const [status, code] of [[403, 'admin'], [409, 'lastAdmin'], [404, 'invalid'], [429, 'limit'], [500, 'connection']] as const) {
+        h.account.adminUser.mockRejectedValueOnce({ status });
+        expect(await h.host.admin(1, { kind: 'adminUser', clientId, username: 'bob', action: 'remove' })).toEqual({ ok: false, code });
+      }
+      h.account.adminUser.mockRejectedValueOnce({ status: 401 });
+      expect(await h.host.admin(1, { kind: 'adminUser', clientId, username: 'bob', action: 'remove' })).toMatchObject({ ok: false, code: 'authentication' });
+    });
+    it('returns the team link only in the reply, with the pinned fingerprint when there is one', async () => {
+      const FP = Array.from({ length: 32 }, () => 'AB').join(':');
+      const pinned = admin('admin', {}, { beginAttempt: vi.fn(async () => 1), rejectionSince: vi.fn(), pinned: vi.fn(() => FP), pin: vi.fn() } as unknown as HostTrust); await open(pinned);
+      const reply = await pinned.host.admin(1, { kind: 'adminCreateTeamLink', clientId, expiresInDays: 7, maxUses: 5 }) as { teamLink?: string; state: unknown };
+      expect(pinned.account.adminCreateTeamLink).toHaveBeenCalledWith(pinned.identity, { expiresInDays: 7, maxUses: 5 });
+      expect(reply.teamLink).toBe(formatJoinLink({ server: 'https://sync.example.net', code: TEAM, fingerprint: FP }));
+      expect(JSON.stringify(reply.state)).not.toContain(TEAM);
+      expect(JSON.stringify(pinned.host.request(1, { kind: 'status', clientId }))).not.toContain(TEAM);
+      const plain = admin('admin'); await open(plain);
+      const second = await plain.host.admin(1, { kind: 'adminCreateTeamLink', clientId, expiresInDays: 1 }) as { teamLink?: string };
+      expect(plain.account.adminCreateTeamLink).toHaveBeenCalledWith(plain.identity, { expiresInDays: 1, maxUses: null });
+      expect(second.teamLink).toBe(formatJoinLink({ server: 'https://sync.example.net', code: TEAM }));
+    });
+    it('maps content-encoding errors of an admin call to encoded', async () => {
+      const h = admin('admin', { adminUsers: vi.fn().mockRejectedValue(Object.assign(Error('x'), { code: 'encoded' })) }); await open(h);
+      expect(await h.host.admin(1, { kind: 'adminUsers', clientId })).toEqual({ ok: false, code: 'encoded' });
+    });
   });
 });

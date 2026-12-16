@@ -26,7 +26,7 @@
     "invalid": "The input is invalid. Use your sync server's base URL without credentials, query parameters or a path.",
     "stale": "This setup is no longer current. Close and reopen the dialog.",
     "connection": "The server could not be confirmed. Check the URL, HTTPS certificate and availability of the Shellherd sync service. Redirects are rejected.",
-    "authentication": "Username or server password is wrong, or this device was removed at the server.",
+    "authentication": "User name or password is wrong, or this device was removed at the server.",
     "syncLocked": "Open and unlock your vault to synchronize. Close any open vault before downloading for the first time.",
     "syncChanged": "The vault changed locally or externally during synchronization. Retry; those changes were not overwritten.",
     "syncHistory": "Encrypted history is incomplete or invalid. The local vault will not be overwritten.",
@@ -52,7 +52,16 @@
     "syncRotateBlocked": "Before renewing, the sync must be complete without conflicts and without pending local changes. Sync first.",
     "syncRotateRaced": "Another device renewed the sync key at the same time. Nothing was changed. Sync and try again.",
     "syncRoster": "The server’s device list contradicts the one stored last: a known device has another key. Nothing was synced. Check the server.",
-    "syncInviteKey": "The sync key from the enrollment code is no longer on the server, for example because ten minutes have passed or the key was renewed. Enter the recovery code."
+    "syncInviteKey": "The sync key from the enrollment code is no longer on the server, for example because ten minutes have passed or the key was renewed. Enter the recovery code.",
+    "setupCode": "The setup code is wrong, expired or already used. Create a new one on the server with setup-code.",
+    "teamLink": "The invitation link is invalid, expired, revoked or used up. Ask the admin for a new one.",
+    "usernameTaken": "This user name is already taken on the server.",
+    "deviceTaken": "This device already belongs to another account on the server. Remove it there or ask the admin to remove the old account.",
+    "accountDisabled": "Your account on this server is disabled. Contact the admin.",
+    "admin": "Only admins can do this.",
+    "lastAdmin": "The last admin and your own account cannot be disabled or removed.",
+    "encoded": "The server or a proxy in front of it sends compressed responses (Content-Encoding). Turn compression off for /v1/, in nginx with “gzip off;” in the server block.",
+    "certificateMismatch": "The server certificate does not match the invitation link. Nothing was sent. Ask the person who created the link."
   },
   "username": "Username",
   "serverPassword": "Server password",
@@ -112,7 +121,7 @@
   "removeForeignVersions": "Also remove encrypted versions created with another sync key",
   "removeForeignVersionsHint": "Such versions come from a device with its own sync key or from an aborted setup. A device that still syncs with that other key loses its server history. Its local vault is kept.",
   "deviceNameHint": "1–64 characters: letters, digits, spaces and - _ . , ( ) '. No run of 8 or more characters from 0–9 and a–f, not even separated by spaces, because it looks like a verification code.",
-  "enrollWithPassword": "With server password",
+  "enrollWithPassword": "With user name and password",
   "enrollWithInvite": "With enrollment code",
   "inviteCodeLabel": "Enrollment code (32 characters)",
   "inviteCodeHint": "Created on an already enrolled device via “Invite device”. Valid for ten minutes and exactly once. It gives this device the enrollment and the sync key; no server password is needed.",
@@ -141,7 +150,8 @@
     "previous": "Previously confirmed:",
     "validTo": "Valid until {{date}}",
     "confirm": "The fingerprint matches",
-    "trust": "Trust certificate"
+    "trust": "Trust certificate",
+    "fromLink": "The fingerprint matches the invitation link."
   },
   "chip": {
     "idle": "Sync: pending",
@@ -153,5 +163,20 @@
     "attention": "Sync: action needed",
     "reasonNotEnrolled": "This device is not enrolled on the server.",
     "reasonReview": "Review new devices or notices in the sync dialog."
-  }
+  },
+  "serverUrlOrLink": "Server URL or invitation link",
+  "joinLinkHint": "Paste an invitation link (shellherd://join?…) here unchanged.",
+  "joinLinkDetected": "Invitation link recognized: create an account on {{host}}.",
+  "joinLinkInvalid": "The invitation link is incomplete or damaged. Copy it again in full.",
+  "enrollCreate": "Create new account",
+  "setupCodeLabel": "Setup code (32 characters)",
+  "setupCodeHint": "Printed by the installer. Valid for 24 hours and exactly once. The first account is the admin.",
+  "usernameHint": "1–64 characters: letters, digits, _ . -; starting with a letter, a digit or _.",
+  "newServerPassword": "Password",
+  "suggestedPasswordHint": "Suggested and visible only here. You only need it to sign in more of your own devices; write it down. Not your vault password.",
+  "serverPasswordTooShort": "At least 20 characters.",
+  "suggestAgain": "Suggest another",
+  "createAccount": "Create account",
+  "creatingAccount": "Creating account…",
+  "signedInAdmin": "Role: admin. Manage users and invitation links in Settings → Team."
 }

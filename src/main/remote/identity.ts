@@ -8,7 +8,8 @@ import {
   timingSafeEqual,
   type KeyObject
 } from 'node:crypto'
-import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs'
+import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, statSync, unlinkSync, writeSync } from 'node:fs'
+import { renameWithRetrySync } from '../platform/rename-retry'
 import { dirname } from 'node:path'
 import { safeStorage } from 'electron'
 import { z } from 'zod'
@@ -176,7 +177,7 @@ function writeAtomic(file: string, data: string): void {
     } finally {
       closeSync(fd)
     }
-    renameSync(tmp, file)
+    renameWithRetrySync(tmp, file)
   } catch (error) {
     try {
       unlinkSync(tmp)

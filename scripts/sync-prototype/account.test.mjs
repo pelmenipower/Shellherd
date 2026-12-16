@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash, randomBytes, sign } from 'node:crypto';
 import { afterEach, beforeAll, expect, it as linuxIt, vi } from 'vitest';
-import { createAccount, accountAuth, generatePassword } from './account-auth.mjs';
+import { createAccount, accountAuth, createSessions } from './account-auth.mjs';
+import { DEFAULT_LIMITS } from './rate-limit.mjs';
 import { createSyncServer } from './server.mjs';
 import { AccountStore } from './account-transport.mjs';
 import { probeSyncServer, boundedJson } from './http-common.mjs';
@@ -345,9 +346,11 @@ it('counts malformed bodies as failures and caps the backoff at 60 seconds', asy
   for (let i = 0; i < 12; i++) { now += 61_000; await rejects(auth.verifyPassword({}, 'a'), 400); }
   await rejects(auth.verifyPassword(body(), 'a'), 429, 60);
 });
-it('refuses every source before scrypt after 20 wrong passwords per 10 minutes and lifts the cap with the window', async () => {
-  let now = 1000; const auth = accountAuth(account, () => now);
-  for (let i = 0; i < 20; i++) await rejects(auth.verifyPassword(body('x'), 'spray' + i), 401);
+it('refuses every source before scrypt once the global failure budget is spent and lifts the cap with the window', async () => {
+  expect(DEFAULT_LIMITS.passwordFailuresGlobal).toBe(60);
+  let now = 1000; const auth = accountAuth(account, () => now, { ...DEFAULT_LIMITS, passwordFailuresGlobal: 20 });
+  // Different names: a single name would hit its own window of 10 first.
+  for (let i = 0; i < 20; i++) await rejects(auth.verifyPassword(body('x', 'spray' + i), 'spray' + i), 401);
   const before = Date.now(); await rejects(auth.verifyPassword(body(), 'fresh'), 429, 600); expect(Date.now() - before).toBeLessThan(100); // refused before scrypt
   now += 599_000; await rejects(auth.verifyPassword(body(), 'fresh'), 429, 1);
   now += 1000; expect(await auth.verifyPassword(body(), 'fresh')).toBe(true);
@@ -361,10 +364,12 @@ it('rejects a wrong user name with the correct password', async () => {
   const auth = accountAuth(account); await rejects(auth.verifyPassword(body(serverPassword, 'testusex'), 'a'), 401);
   await rejects(auth.verifyPassword(body(serverPassword, 'x'.repeat(64)), 'a'), 401);
 });
-it('generates 24 character passwords from the unambiguous alphabet', () => {
-  const seen = new Set(); for (let i = 0; i < 100; i++) { const p = generatePassword(); expect(p).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789]{24}$/); seen.add(p); }
-  expect(seen.size).toBe(100);
-});
+it('refuses a name after 10 wrong passwords for it, known or not, with the same 429', async () => {
+  const auth = accountAuth(account, () => 1000);
+  for (let i = 0; i < 10; i++) { await rejects(auth.verifyPassword(body('x', 'testuser'), 'known' + i), 401); await rejects(auth.verifyPassword(body('x', 'nobody'), 'unknown' + i), 401); }
+  await rejects(auth.verifyPassword(body(serverPassword, 'testuser'), 'fresh1'), 429, 600);
+  await rejects(auth.verifyPassword(body(serverPassword, 'nobody'), 'fresh2'), 429, 600);
+}, 60000);
 it('keeps at most 4 sessions per device and ties sessions to the roster', () => {
   let now = 1000; const d = 'd'.repeat(64); const e = 'e'.repeat(64); let active = [d, e]; const auth = accountAuth(account, () => now, undefined, { isActive: id => active.includes(id) });
   const tokens = []; for (let i = 0; i < 5; i++) { now += 1; tokens.push(auth.openSession(d)); }
@@ -374,12 +379,24 @@ it('keeps at most 4 sessions per device and ties sessions to the roster', () => 
   expect(() => auth.authorize(`Bearer ${tokens[4].token}`)).toThrow(); // the session of a revoked device is dropped on use
   active = [d, e]; auth.dropDevice(d); expect(auth.hasSession(d)).toBe(false);
 });
-it('answers 429 once 64 sessions are open and 500 without a roster', () => {
+it('answers 429 at 16 sessions per user and 500 without a roster', () => {
   const auth = accountAuth(account, () => 1000, undefined, { isActive: () => true });
-  for (let device = 0; device < 16; device++) for (let i = 0; i < 4; i++) auth.openSession(device.toString(16).repeat(64));
+  for (let device = 0; device < 4; device++) for (let i = 0; i < 4; i++) auth.openSession(device.toString(16).repeat(64));
   expect(() => auth.openSession('f'.repeat(63) + '0')).toThrow(expect.objectContaining({ status: 429 }));
   const bare = accountAuth(account); expect(() => bare.openSession('d'.repeat(64))).toThrow(expect.objectContaining({ status: 500 }));
   expect(() => bare.authorize('Bearer ' + '0'.repeat(64))).toThrow(expect.objectContaining({ status: 500 }));
+});
+it('keeps sessions per user: 512 in total, userOf, dropUser, and isActive is asked with the user on every authorization', () => {
+  const asked = []; let enabled = true;
+  const sessions = createSessions({ clock: () => 1000, isActive: (username, id) => { asked.push([username, id]); return enabled; } });
+  const d = 'x'.repeat(64); const tokens = [];
+  for (let user = 0; user < 32; user++) for (let i = 0; i < 16; i++) tokens.push(sessions.openSession('user' + user, i.toString(16).repeat(64).slice(0, 64)));
+  expect(() => sessions.openSession('user32', d)).toThrow(expect.objectContaining({ status: 429 })); // 512 reached
+  const key = sessions.authorize(`Bearer ${tokens[0].token}`); expect(sessions.userOf(key)).toBe('user0'); expect(asked.at(-1)).toEqual(['user0', '0'.repeat(64)]);
+  expect(sessions.hasSession('user0', '0'.repeat(64))).toBe(true); expect(sessions.hasSession('user1', '0'.repeat(64))).toBe(true); expect(sessions.hasSession('user0', d)).toBe(false);
+  sessions.dropUser('user0'); expect(() => sessions.authorize(`Bearer ${tokens[0].token}`)).toThrow(expect.objectContaining({ status: 401 }));
+  expect(() => sessions.openSession('user32', d)).not.toThrow(); // the dropped user freed room
+  enabled = false; expect(() => sessions.authorize(`Bearer ${tokens[20].token}`)).toThrow(expect.objectContaining({ status: 401 })); // a disabled user loses the session at once
 });
 
 // Review fixes: cheap rejections before scrypt, separate session failure budget, nonce first, DELETE budget.

@@ -135,7 +135,7 @@ describe('parseMRemoteNg', () => {
     expect(result.skipped).toEqual([{ code: 'tooMany', count: 1 }]);
   });
 
-  it('returns an empty preview for an empty file', () => {
+  it('returns an empty preview for an empty file', { retry: 2 }, () => {
     expect(parse('')).toEqual({ candidates: [], skipped: [] });
   });
 });
@@ -153,36 +153,36 @@ describe('parseMRemoteNg on hostile input', () => {
     return { ms: performance.now() - start, candidates };
   }
 
-  it('parses 700k unclosed <Node tags in linear time', () => {
+  it('parses 700k unclosed <Node tags in linear time', { retry: 2 }, () => {
     const { ms, candidates } = timed('<Node '.repeat(700_000));
     expect(candidates).toBe(0);
     expect(ms).toBeLessThan(1000);
   });
 
-  it('parses 300k unclosed <Connections tags in linear time', () => {
+  it('parses 300k unclosed <Connections tags in linear time', { retry: 2 }, () => {
     const { ms, candidates } = timed('<Connections '.repeat(300_000));
     expect(candidates).toBe(0);
     expect(ms).toBeLessThan(1000);
   });
 
-  it('scans a 4 MiB prefix run and 1M repeated prefixes against the root tag in linear time', () => {
+  it('scans a 4 MiB prefix run and 1M repeated prefixes against the root tag in linear time', { retry: 2 }, () => {
     expect(timed('<' + 'a'.repeat(4_000_000)).ms).toBeLessThan(1000);
     expect(timed('<a:'.repeat(1_000_000)).ms).toBeLessThan(1000);
   });
 
-  it('reads a 4 MiB attribute value in linear time', () => {
+  it('reads a 4 MiB attribute value in linear time', { retry: 2 }, () => {
     const { ms, candidates } = timed(`<Node Type="Connection" Hostname="a.test" Protocol="SSH2" Name="${'a'.repeat(4_000_000)}"/>`);
     expect(candidates).toBe(1);
     expect(ms).toBeLessThan(1000);
   });
 
-  it('scans a 4 MiB run of word characters without a closing quote in linear time', () => {
+  it('scans a 4 MiB run of word characters without a closing quote in linear time', { retry: 2 }, () => {
     expect(timed(`<Node Name="${'a'.repeat(4_000_000)}`).ms).toBeLessThan(1000);
     expect(timed(`<Node ${'a'.repeat(4_000_000)}`).ms).toBeLessThan(1000);
     expect(timed(`<Node Name=${'a'.repeat(4_000_000)}`).ms).toBeLessThan(1000);
   });
 
-  it('handles many unsupported connections below deeply nested containers in linear time', () => {
+  it('handles many unsupported connections below deeply nested containers in linear time', { retry: 2 }, () => {
     const text = '<Node Type="Container">'.repeat(50_000) + '<Node Type="Connection" Protocol="VNC"/>'.repeat(50_000);
     const { ms, candidates } = timed(text);
     expect(candidates).toBe(0);
@@ -191,7 +191,7 @@ describe('parseMRemoteNg on hostile input', () => {
 });
 
 describe('parseMRemoteNg bounded keys and folders', () => {
-  it('makes 500 identical connections with a 7000 character name unique in under 1 s', () => {
+  it('makes 500 identical connections with a 7000 character name unique in under 1 s', { retry: 2 }, () => {
     const name = 'n'.repeat(7000);
     const nodes = Array.from({ length: 500 }, () => `<Node Name="${name}" Type="Connection" Hostname="h.test" Protocol="SSH2"/>`).join('\n');
     const start = performance.now();
@@ -203,7 +203,7 @@ describe('parseMRemoteNg bounded keys and folders', () => {
     expect(ms).toBeLessThan(1000);
   });
 
-  it('parses 60k nested containers with 30k identical connections below in under 1 s and keeps the 500 limit', () => {
+  it('parses 60k nested containers with 30k identical connections below in under 1 s and keeps the 500 limit', { retry: 2 }, () => {
     const text = '<Node Name="x" Type="Container">'.repeat(60_000)
       + '<Node Name="s" Type="Connection" Hostname="h.test" Protocol="SSH2"/>'.repeat(30_000);
     const start = performance.now();

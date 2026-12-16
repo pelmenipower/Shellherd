@@ -261,7 +261,7 @@ Aliase: entfernt in Stufe 2; die Namen `--ui-*`, `--surface*`, `--border`, `--te
 | Hover Menüeintrag `[role=menuitem]` | `--color-bg-active` |
 | Hover Zeile | Baum und Kube-Tabelle `--color-bg-raised`, Dateizeile `--color-overlay` |
 | Aktiv/an | View-Tab `--color-bg-active`. Kube-Art, Chip und Dock-Tab `--color-bg-hover` + `--color-border-strong` + Akzenttext. Terminal-Tab `--color-bg-stage` + `--color-border-strong` + Akzent-Unterkante |
-| Einstellungs-Tab | `--color-bg-hover` + `--color-border-strong` + Akzenttext (wie Dock-Tab) |
+| Einstellungs-Tab und Editor-Tab | `--color-bg-hover` + `--color-border-strong` + Akzenttext (wie Dock-Tab) |
 | Ausgewählt (dauerhaft) | `--color-bg-selected`, Cursor `box-shadow: var(--focus-inset)` |
 | Gedrückt (`aria-pressed`) | Icon-Wahl: Rand `--color-accent` + `--color-bg-selected`. `.assistant-toggle` bekommt zusätzlich `background: var(--color-bg-selected)`. `.root-row` hat nur `--color-bg-selected`. Der Dock-Format-Umschalter behält `--color-accent` + `--color-on-accent`. Quellen-Chip (`.kube-logs-chip`): an = Quellenfarbe, aus = `--color-text-muted` und durchgestrichen. Suchoptionen `.terminal-search-option`: Rand `--color-accent` + `--color-bg-selected`. Farbfeld `.view-swatch`: Rand `--color-accent` plus `inset 0 0 0 1px var(--color-accent)`. |
 | Suchtreffer | Gelb ist hier Zustand („gefunden“, „aktuell“), nie Akzent; Kupfer bleibt bei Fokus, gedrückten Optionen und Auswahl. Alle Treffer: `--color-match-bg`. Aktueller Treffer: `--color-match-current-bg` plus Rand `--color-match-current-border`; Text bleibt `--color-text-code`. Im Terminal liegt beim aktuellen Treffer die xterm-Auswahl (`--color-selection-bg`) über der Fläche, weil das Addon den Treffer per `select()` auswählt; erkennbar ist er dort am Rand (Kontrast Rand gegen Auswahl dunkel ≈ 8,4, hell ≈ 6,2). `--color-match-current-bg` sieht man nur in der Liste „Logs aller Pods“. Kontrast dunkel / hell: Text auf alle Treffer 8,09 / 11,48, Text auf aktuellen Treffer 4,84 / 7,71, Rand gegen aktuellen Treffer 4,08 / 4,24, Rand gegen Bühne 12,45 / 9,11, alle Treffer gegen Bühne 1,83 / 1,44, aktueller gegen übrigen Treffer 1,67 / 1,49. Den aktuellen Treffer unterscheidet der Rand (≥ 3:1), die Fläche ist zusätzlich. Neue Farben greifen bei der nächsten Suchaktion, es gibt kein Live-Umfärben. |
@@ -302,13 +302,16 @@ Neue Bewegung braucht einen Eintrag in dieser Tabelle. Maßstab sind Häufigkeit
 | Statustext unten | häufig | nicht | Textwechsel, keine Bewegung | – | – |
 | Sperrbildschirm (`.lock-screen`) | Timer oder Klick, Entsperren per Enter | nicht | Sicherheitsfläche erscheint sofort, Tastatur schließt sie | – | – |
 | Willkommens-Tab (`.welcome-panel`) | Tab | nicht | wie Tabs | – | – |
-| Einstellungs-Tabs: Wechsel | gelegentlich, Tastatur | nicht | Tastatur bewegt nicht | – | – |
+| Einstellungs-Tabs, Tabs im Dialog „Bedienung des Verbindungsbaums“ und Tabs im Verbindungseditor: Wechsel | gelegentlich, Tastatur | nicht | Tastatur bewegt nicht | – | – |
 | Ansichtskanten (Baum, Tab) | ständig | nicht | Kategorie, kein Ereignis | – | – |
 | Tabs: Wechsel, Hinzufügen, Schließen | 100+/Tag, Tastatur | nicht | Tastatur, Layout-Eigenschaften | – | – |
 | Tab-Drag: `.dock-preview`, `.tab-drop-marker`, `.is-dragging-tab` | Geste | nicht | folgt dem Zeiger | – | – |
 | Dock auf/zu (`.kube-dock`) | Strg+J | nicht | Tastatur, Höhe ist Layout, xterm fittet neu | – | – |
 | Seitenleiste auf/zu | mehrmals/Tag | nicht | Breite ist Layout, jedes Zwischenbild löst xterm-Resize aus | – | – |
-| Baum auf/zu, Zeilenaktionen bei Hover | zig/Tag, Tastatur | nicht | Listennavigation | – | – |
+| Baum auf/zu | zig/Tag, Tastatur | nicht | Listennavigation | – | – |
+| Leiste im Kontextmenü (`.context-menu-bar`) | zig/Tag, Tastatur | nicht | wie Kontextmenü | – | – |
+| Bedienung des Verbindungsbaums (`.tree-actions-dialog`) | gelegentlich, auch aus dem per Tastatur bedienbaren Kontextmenü | nicht, erscheint sofort (`data-instant`) | Tastatur bewegt nicht, ein Element hat ein Verhalten | greift über die Ausnahme `:not([data-instant])` in `styles.css` | – |
+| Drag-Markierungen im Dialog (`.is-dragging`, `.is-drop-before`, `.is-drop-after`) | Geste | nicht | folgt dem Zeiger | – | – |
 | Zeilenauswahl, Cursor (Baum, Datei, Kube) | 100+/Tag | nicht | Tastatur | – | – |
 | Chips, Filter, Gruppieren | zig/Tag, Tasten `w`, `F` | nicht | Tastatur | – | – |
 | Hover-Farbwechsel (alle) | zig/Tag | nicht | sofortiger Wechsel passt zu einem Terminal-Werkzeug | keine `transition` auf `background` oder `color` | – |

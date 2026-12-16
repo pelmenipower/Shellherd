@@ -304,7 +304,7 @@ app.whenReady().then(async () => {
     isEnabled: () => readAppSettings(settingsFile).beta?.serverSync === true,
     onCommitted: (snapshot, info) => vaultPush?.onCommitted(snapshot, info), // Pushes the applied state; closes nothing (B4).
     onImported: snapshot => importedVaultChanged(snapshot), // Only an imported vault switches vaults (K8).
-    onManualSynced: url => coordinator?.manualSynced(url),
+    onManualSynced: (url, role) => coordinator?.manualSynced(url, role),
     beforeConnect: () => coordinator?.preempt() ?? Promise.resolve(),
   });
   syncLabHost = host;

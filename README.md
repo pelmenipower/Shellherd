@@ -30,6 +30,8 @@ All windows now run under a Content Security Policy with deny-by-default permiss
 ## Features
 
 - **SSH terminals** – up to 16 sessions as tabs, password, private key (with passphrase) or SSH agent, verified host keys. Two-factor sign-in prompts and one jump host per connection are supported.
+- **Connection tree** – a grouped right-click menu with a configurable bar and double-click per connection type, settings in tabs.
+- **Tabbed connection editor** – name on top, then tabs for connection, session, forwards, cluster and general, each type showing only what it needs; errors jump to the field in its tab, and Delete sits in the bar.
 - **Port forwards** – local, remote and SOCKS forwards per SSH connection, started and stopped from the terminal tab.
 - **Root shell and start commands** – per SSH connection, become root with `sudo -i` after login and type start commands, one line each.
 - **Split views and workspaces** – drag tabs into up to four panes, rename tabs and views, and save the layout as a named workspace.
@@ -45,7 +47,7 @@ All windows now run under a Content Security Policy with deny-by-default permiss
 - **SSH terminal toolbar** – customizable command buttons and JSON-driven dynamic displays, scoped to one connection or all SSH connections. Choose insert/execute mode, optional confirmation, icons, colors and exact value mappings. [CPU/RAM examples](#cpu-and-ram-toolbar-examples).
 - **Terminal comfort** – search in the terminal with `Ctrl+Shift+F`, links opened with Ctrl+click (http and https only), tab shortcuts, a mark on background tabs with new output, input to all panes, and font, scrollback and cursor settings.
 - **Log viewer** – search container and pod logs with match count, case, whole-word and regex options, and turn auto-scroll off per log with a checkbox.
-- **Vault sync with your own server (beta)** – switch it on in the settings, then keep each vault local or sync it with a server you run with one installer command (HTTPS through Caddy). A server vault keeps a local copy and works offline; no independent security review. See the [manual](docs/manual.md).
+- **Vault sync with your own server (beta)** – switch it on in the settings, then keep each vault local or sync it with a server you run with one installer command (HTTPS through Caddy). A server can have several users (company network): the first account is created with a setup code, admins invite colleagues with a link under Settings → Team, and every user's data stays separate. A server vault keeps a local copy and works offline; no independent security review. See the [manual](docs/manual.md).
 - **Local shells** – PowerShell and CMD on Windows; automatically detected Bash, Zsh and Fish on Linux.
 - **Import** – connections from OpenSSH (`~/.ssh/config`), PuTTY, WinSCP and mRemoteNG, shown as a preview with checkboxes before anything is saved. mRemoteNG files can be encrypted (master password prompt, folder inheritance), and passwords are imported only on an explicit opt-in, stored encrypted in the vault; for the other sources they are never imported. Key files stay where they are and only their path is stored.
 - **AI assistant** (optional) – reads the terminal, explains output and suggests the next command. Nothing reaches the terminal until you click **Type in**, and nothing runs until you press Enter. Works with OpenAI-compatible endpoints (including Ollama and LM Studio), Azure AI Foundry, Anthropic and Google Gemini.

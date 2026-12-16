@@ -241,7 +241,7 @@ describe('disabled connections in the editor', () => {
     expect(message({ method: 'privateKey', keyPath: '' })).toBe('Gib den Pfad zum privaten Schlüssel ein.');
     expect(message({ tool: 'custom', command: '' }, 'aicli')).toBe('Gib den Befehl an, z. B. aider --model sonnet.');
     expect(message({ accessHosts: ['a'], namespace: 'Bad Name' }, 'kubernetes')).toBe('Gib einen gültigen Namespace ein, z. B. default.');
-    expect(message({ color: 'red' })).toBe('Gib die Farbe als #RRGGBB an.');
+    expect(message({ color: 'red' })).toBe('Die gespeicherte Farbe ist ungültig. Wähle eine Farbe oder „Standardfarbe“.');
     expect(message({ icon: 'nope' as ConnectionFields['icon'] })).toBe('Wähle ein verfügbares Symbol.');
   });
 });

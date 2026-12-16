@@ -324,4 +324,13 @@ describe('local parts survive a sync (R-KS-4, regression: toolbar and start comm
     const result = materializeVault(portable(v), splitVaultForSync(v).local);
     expect(ssh(result.vault!).disabled).toBe(true); expect(result.needsApproval).toEqual([]);
   });
+  it('carries settings.treeActions through split and materialize and merges a one-sided change', () => {
+    const b = fixture(); const l = structuredClone(b); const r = structuredClone(b);
+    l.settings.treeActions = { ssh: { doubleClick: 'files', quick: ['connect', 'files'] } };
+    const view = materializeVault(portable(l), splitVaultForSync(l).local).vault!;
+    expect(view.settings.treeActions).toEqual(l.settings.treeActions);
+    const merged = merge(b, l, r);
+    expect(merged.conflicts).toEqual([]);
+    expect(materializeVault(merged.portable!).vault!.settings.treeActions).toEqual(l.settings.treeActions);
+  });
 });

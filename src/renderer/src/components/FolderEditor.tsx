@@ -51,6 +51,7 @@ export function FolderEditor({ folder, busy, onSave, onDelete, onDirtyChange, on
           <textarea value={comment} onChange={event => setComment(event.target.value)} disabled={busy} rows={3} />
         </label>
         <div className="form-actions editor-action-bar">
+          <button className="danger-button" type="button" disabled={busy} onClick={() => setConfirmDelete(true)}>{t('vault:folderEditor.deleteFolder')}</button>
           {onCancel && <button className="secondary-button" type="button" disabled={busy} onClick={onCancel}>{t('common:actions.cancel')}</button>}
           <button className="secondary-button" type="button" disabled={busy || !dirty} onClick={() => {
             setName(saved.name); setComment(saved.comment); setError(null);
@@ -58,11 +59,6 @@ export function FolderEditor({ folder, busy, onSave, onDelete, onDirtyChange, on
           <BusyButton className="primary-button" type="submit" busy={busy} disabled={!dirty} idleLabel={t('vault:folderEditor.saveChanges')} busyLabel={t('common:status.saving')} doneKey={savedCount} />
         </div>
       </form>
-      <details className="editor-details editor-management">
-        <summary>{t('vault:folderEditor.manage')}</summary>
-        <p>{t('vault:folderEditor.manageHint')}</p>
-        <button className="danger-button" type="button" disabled={busy} onClick={() => setConfirmDelete(true)}>{t('vault:folderEditor.deleteFolder')}</button>
-      </details>
       {confirmDelete && <DeleteNodeDialog node={folder} nodes={[folder]} busy={busy} onCancel={() => setConfirmDelete(false)} onConfirm={() => {
           void onDelete().then(success => { if (success) setConfirmDelete(false); });
         }} />}

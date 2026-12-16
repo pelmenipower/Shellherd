@@ -4,6 +4,30 @@ Alle nennenswerten Änderungen an Shellherd (bis 0.9.0 unter dem Namen Terminus)
 MAJOR für inkompatible Änderungen (z. B. am Vault-Format), MINOR für neue Funktionen, PATCH für Fehlerbehebungen.
 Jede Version braucht hier einen Abschnitt `## [x.y.z] – JJJJ-MM-TT`; der Build bricht sonst ab.
 
+## [0.41.0] – 2026-12-16
+
+- Neu: Ein Sync-Server hat mehrere Benutzer (Firmennetz). Jeder Benutzer hat einen eigenen, getrennten Speicherbereich mit eigenem Vault, eigenen Geräten und eigenem Wiederherstellungscode; der Server sieht weiter nur verschlüsselte Daten.
+- Neu: Der Installer gibt am Ende einen Einrichtungscode aus (24 Stunden gültig, genau einmal) statt eines Passworts. Im Sync-Dialog legst du damit unter „Neuen Zugang anlegen“ den ersten Zugang an; er ist Admin. Das Passwort schlägt Shellherd vor und zeigt es nur dort.
+- Neu: Admins verwalten unter Einstellungen → Team Benutzer (sperren, entsperren, entfernen) und erzeugen Einladungslinks (1 bis 30 Tage, optional mit Höchstzahl). Wer einen Link in das Adressfeld des Sync-Dialogs einfügt, legt seinen eigenen Zugang an; der Fingerabdruck im Link ersetzt den Vergleich beim ersten Verbinden.
+- Neu: Ein bestehender Server mit einem Konto wird beim ersten Start des neuen Images automatisch zum Mehrbenutzer-Server migriert; das alte Konto wird Admin, und die Anmeldung mit Benutzername und Passwort bleibt für alle Geräte unverändert.
+
+## [0.40.1] – 2026-12-16
+
+- Behoben: Schaltest du eine Verbindung im Baum aus und wieder ein, deren Tab nie zurückgehalten war, zeigt der Tab keinen falschen Hinweis „Verbindung wurde geändert – neu verbinden“ mehr. Nach einem Sync zurückgehaltene Verbindungen zeigen ihn beim Freigeben weiterhin.
+- Behoben: Einstellungen, Hostschlüssel, Windows-Hello-Daten, Sync-Vertrauen und Remote-Identität schreiben unter Windows auch dann, wenn ein Virenscanner die Datei kurz sperrt.
+
+## [0.40.0] – 2026-12-15
+
+- Neu: Der Editor für Verbindungen und Cluster ist in Tabs gegliedert: Verbindung, Sitzung, Weiterleitungen, Cluster und Allgemein, je Typ nur die passenden. Der Name steht über den Tabs, Pfeiltasten, Pos1 und Ende wechseln den Tab, und ein Fehler beim Speichern oder Testen springt zum Feld im passenden Tab.
+- Neu: „Löschen…“ steht im Verbindungs- und im Ordner-Editor direkt links in der Leiste. Die Aufklapper „Weitere Angaben“, „Verbindung verwalten“ und „Ordner verwalten“ sind entfallen.
+
+## [0.39.0] – 2026-12-15
+
+- Neu: Baumzeilen haben keine Knöpfe mehr. Alles läuft über das Kontextmenü (Rechtsklick, Menütaste oder Umschalt+F10) und gilt immer für die angeklickte Zeile.
+- Neu: Das Rechtsklickmenü ist in Gruppen gegliedert (Kopf, Leiste, Öffnen, erkannte Dienste, Hostfunktionen, Verwaltung, Einstellungen, Löschen). Die Einträge zum Anlegen sind entfallen; Verbindungen und Ordner legst du über „Neu“ an, im Ordner der Auswahl.
+- Neu: Einstellungen → Verbindungen → „Doppelklick und Kontextmenü…“ bzw. Rechtsklick → „Einstellungen…“ legt in Tabs je Verbindungstyp fest, was der Doppelklick tut und welche Aktionen die Leiste im Kontextmenü hat, mit Vorschau, Ziehen oder Alt+Pfeil zum Sortieren und „Standard wiederherstellen“. Die Wahl gilt für den ganzen Vault und wandert mit dem Sync. Enter, F2 und Entf bleiben unverändert.
+- Neu: Im Verbindungseditor wählst du die Farbe nur noch mit dem Farbwähler; der Wert steht lesbar daneben.
+
 ## [0.38.1] – 2026-12-11
 
 - Neu: Verbindungen und Ordner lassen sich direkt im Baum löschen, per Rechtsklick → „Löschen“ oder mit Entf. Ein Dialog fragt vorher nach, bei Sprunghosts mit Hinweis auf die betroffenen Verbindungen. Das geht auch, ohne den Editor zu öffnen.

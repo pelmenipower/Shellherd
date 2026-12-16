@@ -57,7 +57,8 @@ export function buildSyncLabHost(transport: TransportModule, account: AccountMod
 }
 
 /** Dispatcher guard (K16): only known kinds pass; the handlers validate each request strictly. */
-const kindSchema = z.object({ kind: z.enum(['status', 'close', 'connect', 'signIn', 'signInWithInvite', 'openSession', 'listDevices', 'revokeDevice', 'acknowledgeDevice', 'synchronize', 'keepLocal', 'importVault', 'removeForeign', 'invite', 'rotateKey', 'trustCertificate']) }).passthrough();
+const kindSchema = z.object({ kind: z.enum(['status', 'close', 'connect', 'signIn', 'signInWithInvite', 'openSession', 'listDevices', 'revokeDevice', 'acknowledgeDevice', 'synchronize', 'keepLocal', 'importVault', 'removeForeign', 'invite', 'rotateKey', 'trustCertificate',
+  'createAccount', 'adminUsers', 'adminUser', 'adminTeamLinks', 'adminCreateTeamLink', 'adminRevokeTeamLink']) }).passthrough();
 
 export interface SyncLabIpcOptions {
   sessions?: VaultSessionManager; identity?: RemoteIdentityStore;
@@ -70,7 +71,7 @@ export interface SyncLabIpcOptions {
   /** An imported vault replaced the open one (K8); the only path that switches vaults. */
   onImported?: (snapshot: VaultSessionSnapshot) => void;
   /** A manual run ended synced; the server URL comes from the main-normalized state (K19). */
-  onManualSynced?: (serverUrl: string) => void;
+  onManualSynced?: (serverUrl: string, role?: 'admin' | 'member') => void;
   /** Awaited before a dialog connects, e.g. to stop an automatic run (K5). */
   beforeConnect?: () => Promise<void>;
 }
@@ -90,7 +91,7 @@ export function registerSyncLabIpc(options: SyncLabIpcOptions): SyncLabHost {
         const serverUrl = reply.ok ? reply.state.server?.serverUrl : undefined;
         // An import links the new vault to the server it came from (R-SB-12), so it needs a changed vault; the other kinds need no change.
         const linking = kind === 'synchronize' || kind === 'keepLocal' || (kind === 'importVault' && reply.ok && reply.vaultChanged !== undefined);
-        if (reply.ok && linking && reply.state.sync?.status === 'synced' && serverUrl !== undefined && options.sessions?.isUnlocked()) options.onManualSynced?.(serverUrl);
+        if (reply.ok && linking && reply.state.sync?.status === 'synced' && serverUrl !== undefined && options.sessions?.isUnlocked()) options.onManualSynced?.(serverUrl, reply.state.account?.role);
         return reply;
       });
     }
@@ -102,6 +103,8 @@ export function registerSyncLabIpc(options: SyncLabIpcOptions): SyncLabHost {
     }
     if (kind === 'trustCertificate') return host.trustCertificate(owner, request);
     if (kind === 'signIn') return host.signIn(owner, request);
+    if (kind === 'createAccount') return host.createAccount(owner, request);
+    if (kind === 'adminUsers' || kind === 'adminUser' || kind === 'adminTeamLinks' || kind === 'adminCreateTeamLink' || kind === 'adminRevokeTeamLink') return host.admin(owner, request);
     if (kind === 'signInWithInvite') return host.signInWithInvite(owner, request);
     if (kind === 'openSession') return host.openSession(owner, request);
     if (kind === 'listDevices' || kind === 'revokeDevice' || kind === 'acknowledgeDevice') return host.devices(owner, request);

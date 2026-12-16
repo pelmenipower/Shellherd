@@ -39,20 +39,19 @@ The app icon and interface glyphs are generated from `resources/brand/shellherd-
 
 Create, open and lock vaults; create, edit and delete nested folders and SSH connections. Changes are saved encrypted.
 Up to 16 SSH sessions can run at the same time as terminal tabs, including several
-sessions of the same connection. Double-clicking or pressing Enter on a connection starts
-a session in the focused pane. A single click only selects.
+sessions of the same connection. Pressing Enter on a connection starts
+a session in the focused pane; what a double-click does is configurable (see “Connection tree controls”). A single click only selects.
 Search finds names, hosts, users, tags and folder paths. Folders can be
 collapsed; the connection list can be resized and hidden.
 
-`New` → `New connection` opens the compact form. `Save and connect`
-saves encrypted and then starts SSH. Comment, tags, color and
-target folder are under `More options`; key files can be selected.
+`New` → `New connection` opens the compact form; `New` creates connections and folders in the selected folder (next to a selected connection, or at the top level with no selection). `Save and connect`
+saves encrypted and then starts SSH. The name is at the top, and tabs organize the editor below it: `Connection` (host, login, jump host; for clusters access and context), `Session` for SSH and SFTP (sudo, startup commands, timeouts), `Forwards` for SSH, `Cluster` for clusters (namespace, production, read-only, web interfaces) and finally `General` (icon and color, target folder, comment, tags). The arrow keys, Home and End switch tabs; an error on save or test jumps to the right tab. Key files can be selected.
 Under `Icon and color` there are six icons and a freely selectable color per
-connection. They appear in the connection list, terminal tabs and
+connection. You pick the color with the color picker, the value is shown next to it; `Default color` resets it. They appear in the connection list, terminal tabs and
 connection picker. Changes also apply to tabs that are already running and are saved
 in the encrypted vault; existing vaults use the terminal icon.
-The edit icon of a row opens the properties. Unsaved
-input is protected when you switch away. Folders can be renamed directly with F2. Delete connections and folders with right-click → “Delete” or the Del key; a dialog asks first.
+Open the properties with right-click → “Edit…” (or double-click, if you set it up that way). Unsaved
+input is protected when you switch away. Folders can be renamed directly with F2. Delete connections and folders with right-click → “Delete…” or the Del key; a dialog asks first. In the editor, `Delete…` sits at the left of the bar.
 Right-click → `Disable` grays out a connection: it can no longer be
 opened, `Connect all` and workspaces skip it, and credentials are
 kept. Tabs that are already running stay open. `Enable` releases it again.
@@ -176,7 +175,7 @@ Settings → Connections (after unlocking only) holds four values for SSH and SF
 
 - **Applies from the next connection.** Open sessions keep their values; `Reconnect` picks up the new ones.
 - **Idle:** Input or output resets the time. Afterwards the bar shows “idle timeout” and `Reconnect` (`Enter`). This applies to SSH terminals, container tabs, pod terminals and the file view. Local shells, RDP and cluster views have no idle limit. A file view with a running transfer, active auto-upload or an open edit does not disconnect when idle.
-- **Per connection:** Under `More options` of an SSH or SFTP connection, the four values can be overridden one by one (`Idle disconnect (min)`, `Keepalive (s)`, `Keepalive misses`, `Connection timeout (s)`). Empty means: default from the settings. Containers and clusters inherit the values of the SSH node they use.
+- **Per connection:** In the `Session` tab of an SSH or SFTP connection, the four values can be overridden one by one (`Idle disconnect (min)`, `Keepalive (s)`, `Keepalive misses`, `Connection timeout (s)`). Empty means: default from the settings. Containers and clusters inherit the values of the SSH node they use.
 - **Short connection timeout:** It keeps running while the host key prompt is open. With a very short value, accepting a new key fails if you read for longer. Accept new keys through `Test connection` (its timer pauses in the prompt) or set a larger value.
 
 ### Terminal
@@ -316,7 +315,7 @@ tabs with prompts ask one after another.
 
 ### After login
 
-For each SSH connection, the form lets you define what happens after login.
+For each SSH connection, the form (`Session` tab) lets you define what happens after login.
 Both apply on every connect, including `Reconnect` and when a workspace is
 restored.
 
@@ -358,7 +357,7 @@ workspace does not save it.
 ## Jump host
 
 An SSH or SFTP connection can run through another SSH connection (jump host,
-bastion). In the form, choose the connection under `Jump host` in `More options`.
+bastion). In the form, choose the connection under `Jump host` in the `Connection` tab.
 Shellherd connects to the jump host first and continues from there to the host
 and port in the form; those are seen from the jump host.
 
@@ -392,7 +391,7 @@ Risks:
 
 ## Port forwards
 
-Under `More options` of an SSH connection you define port forwards (at most 16).
+In the `Forwards` tab of an SSH connection you define port forwards (at most 16).
 They belong to a terminal session of this connection.
 
 | Kind | What happens |
@@ -437,6 +436,27 @@ Imported are host, port, user name, key path, port forwards and, for WinSCP and 
 - **Passwords (mRemoteNG only):** entries with a password carry a badge in the preview. The checkbox for importing passwords is off by default; only if you tick it, the passwords end up encrypted in the vault. The final notice says how many passwords were imported and how many could not be decrypted.
 - **Target folder:** by default a new folder “OpenSSH import”, “PuTTY import”, “WinSCP import” or “mRemoteNG import” at the top level. You can also choose an existing folder or the top level. A new import folder can be taken back with one delete.
 - **Not imported:** sessions of other protocols such as FTP, Telnet or VNC. The preview names their number.
+
+### Connection tree controls
+
+The row shows no buttons. Everything works via right-click, the menu key or Shift+F10 on the focused entry. The menu always applies to the row you clicked, not to the selection. Long names are truncated; the tooltip shows the full name.
+
+SSH default: double-click connects, the bar in the context menu has `Connect via SSH`, `Open SFTP` and `Edit…`. Other types get `Connect` and `Edit…`; folders expand or collapse on double-click and have `Edit…` and `Rename`.
+
+The right-click menu of a connection is built in groups, and each action appears only once:
+
+1. Header with name and connection type
+2. Bar (the actions you set in the dialog)
+3. Open: the default actions not in the bar
+4. Detected services (Docker, Podman) and clusters linked via access hosts (“Open cluster “X””), only if present
+5. More host functions: show runtimes, container view, “Set up as Kubernetes cluster…”
+6. Manage: Edit…, Rename (F2), Disable or Enable
+7. Settings…
+8. Delete… (Del), separated at the end
+
+Actions not in the bar stay available as normal menu entries. Hover and opening the menu start no connection and no detection. If a service is temporarily unavailable or the connection is disabled, the action shows a short notice and opens nothing else. The menu of a connection contains no entries for creating things; use `New`. The folder menu has “New in “X”…”, which opens the New menu.
+
+Right-click → `Settings…` or Settings → Connections → `Double-click and context menu…` opens the “Connection tree controls” dialog. It has one tab per connection type (SSH, SFTP, remote desktop, local terminals and AI agents, Kubernetes clusters, folders), switchable by click, Left/Right arrow, Home and End; the change applies to all entries of that type in the vault, also on other devices with sync. In a tab you first set the double-click, then add, remove and sort actions of the context menu bar by dragging or Alt+Up/Down. A preview shows the menu bar. `Save` keeps the changes of all tabs at once, `Restore defaults` resets only the active tab in the draft (changes in other tabs are kept), `Cancel` discards everything. Enter, F2 and Del stay unchanged regardless.
 
 ## Containers and VMs
 
@@ -554,10 +574,10 @@ Older Shellherd versions do not open a vault that contains a direct cluster entr
 
 ### Setup and use
 
-In the setup form, “Production” is preselected; deselecting it is a deliberate
+In the setup form (`Cluster` tab), “Production” is preselected; deselecting it is a deliberate
 decision. “Read-only” blocks restart, scale, delete and the shell; logs, `Logs of all pods`, YAML,
 events, describe, `Forward port…` and `Analyze with AI` stay allowed. Every change asks for confirmation. For
-production you have to type the resource name before the button becomes active. Under “Web interfaces (optional)” you can enter the addresses of Argo CD and Harbor (see “Argo CD and Harbor”).
+production you have to type the resource name before the button becomes active. In the `Cluster` tab, under “Web interfaces (optional)”, you can enter the addresses of Argo CD and Harbor (see “Argo CD and Harbor”).
 
 The cluster tab shows nodes, workloads, pods and events live. A status bar below the
 header shows the state: “Live” with the age of the data (“updated 12 s ago”); while
@@ -660,7 +680,7 @@ Right-click a pod, a Deployment, StatefulSet, DaemonSet, a Job or an event → `
 
 ### Argo CD and Harbor
 
-In the cluster entry (`Edit` → “Web interfaces (optional)”) you can enter the address of Argo CD and of Harbor, for example `https://argocd.example.com` and `https://harbor.example.com`. Only `https` addresses without a user name are allowed.
+In the cluster entry (`Edit` → `Cluster` tab → “Web interfaces (optional)”) you can enter the address of Argo CD and of Harbor, for example `https://argocd.example.com` and `https://harbor.example.com`. Only `https` addresses without a user name are allowed.
 
 - **Recognizing Argo CD:** If an object carries the annotation `argocd.argoproj.io/tracking-id` (default since Argo CD 3) or the label `argocd.argoproj.io/instance`, its context menu shows “Argo CD: app …” at the top. Shellherd does not evaluate the label `app.kubernetes.io/instance`, because Helm sets it too.
 - **`Open in Argo CD`** opens the app in your browser. Without an address the entry is grayed out and says why.
@@ -821,7 +841,7 @@ Report the result (Windows version, path, anything unusual) as a finding.
 
 ### From zero to a synced vault
 
-**1. Install the server on a Linux host.** Requirements: Docker Engine 28 or newer and Docker Compose v2. The installer pulls the signed image, sets up the server and Caddy (HTTPS) and creates the account with a generated password. It never asks for a password, never prints one and never changes a firewall.
+**1. Install the server on a Linux host.** Requirements: Docker Engine 28 or newer and Docker Compose v2. The installer pulls the signed image, sets up the server and Caddy (HTTPS) and prints a setup code for the first account at the end. It never asks for a password, never prints one and never changes a firewall.
 
 ```bash
 # DNS name: Let's Encrypt, renewed automatically
@@ -830,7 +850,7 @@ curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/in
 curl -fsSL https://github.com/pelmenipower/Shellherd/releases/latest/download/install-server.sh | bash -s -- --https 192.168.1.20
 ```
 
-Without `--tls` the installer picks the internal certificate for IPv4 addresses, names without a dot and the endings `.local`, `.lan`, `.internal` and `.home.arpa`, and Let's Encrypt otherwise. The output ends with the line `Vault-Sync: Beta · ohne unabhängigen Sicherheitsreview.` (the installer prints in German); with the internal certificate it also prints `Zertifikat: intern, Fingerabdruck SHA-256: …`. Write the fingerprint down. The installer also prints the command that reads the server password (`docker compose -f <folder>/compose.yaml run --rm -T --entrypoint cat server /data/initial-password.txt`, in HTTPS mode `docker compose -f <folder>/compose.yaml exec -T server cat /data/initial-password.txt`; the file disappears after the first enrollment). Running it again updates the server and keeps the account, devices and data; the fingerprint is printed again.
+Without `--tls` the installer picks the internal certificate for IPv4 addresses, names without a dot and the endings `.local`, `.lan`, `.internal` and `.home.arpa`, and Let's Encrypt otherwise. The output ends with the line `Vault-Sync: Beta · ohne unabhängigen Sicherheitsreview.` (the installer prints in German); with the internal certificate it also prints `Zertifikat: intern, Fingerabdruck SHA-256: …`. Write the fingerprint down. The installer also prints the setup code (`Einrichtungscode (24 Stunden gültig, genau einmal): …`); note it for step 4. Running it again updates the server and keeps the accounts, devices and data; the fingerprint is printed again. An existing single account becomes the admin (see “Multiple users (company network)”).
 
 **2. Open the firewall.** The installer prints the command but never changes the firewall. Inbound TCP: with Let's Encrypt **80 and 443** (80 only for issuing and renewing the certificate), with the internal certificate only **443**; no UDP, not 8787.
 
@@ -847,9 +867,9 @@ In the cloud (Hetzner, AWS, Azure, GCP) open the same ports in the security grou
 
 **4. Link the vault to the server.** Unlock the vault, Settings → Vault → “Synchronization” section (“This vault is local only.”) → “Sync with server…”. The dialog is titled “Sync your vault with your server” and carries the badge “Beta · no independent security review”.
 
-1. Enter the server URL, exactly the address from the installer (`https://sync.example.org/`), and “Connect”. This only checks the server.
+1. Enter the server URL, exactly the address from the installer (`https://sync.example.org/`), and “Connect”. This only checks the server. The field also accepts an invitation link (`shellherd://join?…`).
 2. With an internal certificate the dialog shows “The certificate of … is not publicly trusted. Compare the fingerprint with the installer output:” with the fingerprint and expiry date. Compare it **character by character** with the installer line, tick “The fingerprint matches” and choose “Trust certificate”. Shellherd remembers the fingerprint per hostname and connects again. A publicly trusted certificate (Let's Encrypt) skips this step.
-3. Username (the installer names it), server password and device name, “Enroll device”. The password goes to the server once per device and is not stored.
+3. On a new server “Create new account”: setup code, user name, suggested password and device name, “Create account”; the first account is the admin (see “Multiple users (company network)”). On a server with an existing account “With user name and password” and the device name, “Enroll device”. The password goes to the server once per device and is not stored.
 4. On an empty account the first sync creates a recovery code and shows it exactly once. **Write it down.** Without it and without a device holding the sync key the account cannot be loaded.
 
 After a successful manual sync the vault is linked: Settings → Vault shows “Server: <address>” with the buttons “Sync now” and “Use local only”.
@@ -953,6 +973,21 @@ Every other device reports at its next sync `The sync key was renewed on another
 - The quarantine applies to removed persistent devices. Removed temporary devices leave the device list; their versions are accepted and counted as “unknown author”. They cannot upload after removal because their session is gone.
 - The quarantine can be bypassed: a device with the sync key can enter an unknown author, and the version is then accepted. It only holds back honest, stale or later replayed versions of removed devices. The stamp uses the author's clock; a clock running ahead can hold back a version created shortly before the removal, but never locks anything.
 - Withholding objects never seen before (a consistent cut) stays undetectable.
+
+### Multiple users (company network)
+
+Since 0.41 a sync server has several users, for example for a team in a company network. Every user has their own separate storage area with their own vault, devices, enrollment codes and recovery code; the server still only sees encrypted data. A device always belongs to exactly one account. If you only need one account, none of this changes anything for you.
+
+**Create the first account (admin).** At the end of the installation the installer prints a setup code (`Einrichtungscode (24 Stunden gültig, genau einmal): …`, the installer prints in German; it is stored in no file and in no process argument). In Shellherd open the sync dialog (Settings → Vault → “Sync with server…”), enter the server URL and, with an internal certificate, confirm the fingerprint. On a fresh server the switch at the top is on “Create new account”. Enter the setup code, a user name (1–64 characters: letters, digits, `_ . -`; the first character a letter, a digit or `_`) and the device name. Shellherd suggests the password (24 characters, “Suggest another” rolls a new one) and shows it only in this form. It is **not** your vault password; you only need it to enroll further devices of your own with “With user name and password”. Write it down. “Create account” signs the device in, the dialog says “Role: admin”, and the first sync creates the recovery code as usual. The setup code works exactly once and for 24 hours. If it has expired or was used, `setup-code` on the server creates a new one (see `server/README.md`).
+
+**Manage the team (admins only).** As soon as an admin's vault is linked to the server, Settings has a “Team” tab. It connects to the stored server and shows:
+
+- **Users:** per row name, badges “Admin”, “you” and “disabled”, devices, usage (of 32 MiB) and creation date. “Disable” ends all sessions and enrollment codes of this account at once; devices and data stay and come back with “Enable”. “Remove” asks first (“Remove account “…”?”) and deletes all server data and devices of the account; local vault files on the devices are kept. Your own row has no buttons, and the last active admin cannot be disabled or removed.
+- **Invitation link:** validity in days (1–30, default 7) and optionally a maximum number of joins (1–100), then “Create invitation link”. The link (`shellherd://join?…`) is shown exactly once; “Copy” puts it on the clipboard. Lost it? Revoke it and create a new one. Below you see all links with expiry, number of joins and the names of those who joined; open links can be revoked.
+
+**Joining with a link.** The invited person pastes the link unchanged into the first field of the sync dialog (“Server URL or invitation link”) and chooses “Connect”. If the link carries the fingerprint, the dialog shows “The fingerprint matches the invitation link.”; the box is pre-ticked, and you still confirm by clicking “Trust certificate”. Then comes “Create new account” without a setup code (“Invitation link recognized: create an account on <host>.”): user name, suggested password, device name. Whoever holds the link can create accounts while it is valid; share it only internally. An invalid, expired, revoked or used-up link says to ask the admin for a new one.
+
+**Existing server.** A server with one account is migrated automatically when the new image starts for the first time: the old account becomes admin and keeps its user name, password, devices and data. Old devices keep working unchanged; you enroll further devices as before with “With user name and password” or “With enrollment code”. “Create new account” and the “Team” tab exist only on a server with multi-user support; on an older server Shellherd hides both. Details and the way back are in `server/README.md`, section “Mehrere Benutzer” (German).
 
 ## Process boundaries and lifecycle
 
