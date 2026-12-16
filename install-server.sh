@@ -36,7 +36,7 @@ arg_image=''
 mode=''
 origin=''
 port=8787
-account=shellherd
+setup_code=''
 image=''
 version=''
 dir=''
@@ -78,14 +78,13 @@ Optionen:
   --tls acme|internal  Zertifikat im HTTPS-Modus (Standard: internal bei IP, Namen ohne Punkt, .local .lan .internal .home.arpa; sonst acme)
   --email ADRESSE   Kontakt für Let's Encrypt (nur mit --tls acme)
   --port N          Port auf 127.0.0.1 (Standard 8787, 1024–65535; nicht mit --https)
-  --user NAME       Server-Benutzername beim ersten Lauf (Standard shellherd)
   --dir PFAD        Zielordner (Standard /opt/shellherd-server als root, sonst ~/shellherd-server)
   --version x.y.z   Bestimmtes Release statt des neuesten
   --image REF       Lokales Image ohne Download und Prüfung (nur für Tests)
 
 Das Image wird gegen die signierten SHA256SUMS des Releases geprüft,
 mit cosign zusätzlich seine Sigstore-Signatur.
-Der Installer fragt nie nach einem Passwort und gibt keines aus.
+Der Installer fragt nie nach einem Passwort. Beim ersten Lauf gibt er einen einmaligen Einrichtungscode aus.
 EOF
 }
 
@@ -241,7 +240,7 @@ read_conf() { # strict line parser; the file is never sourced
       EMAIL) c_email=$value ;;
     esac
   done <"$dir/$CONF"
-  for key in MODE ORIGIN PORT ACCOUNT IMAGE VERSION; do
+  for key in MODE ORIGIN PORT IMAGE VERSION; do
     [[ $seen == *" $key "* ]] || corrupt
   done
   [[ $c_mode == local || $c_mode == proxy || $c_mode == https ]] || corrupt
@@ -263,7 +262,8 @@ read_conf() { # strict line parser; the file is never sourced
   if [[ $c_mode != https ]]; then
     [[ $seen != *' TLS '* && $seen != *' EMAIL '* ]] || corrupt
   fi
-  [[ $c_account =~ $USER_RE ]] || corrupt
+  # ACCOUNT is optional: state files of single-account installations still carry it, new ones do not.
+  [[ $seen != *' ACCOUNT '* || $c_account =~ $USER_RE ]] || corrupt
   [[ $c_image =~ $IMAGE_REF_RE ]] || corrupt
   [[ $c_version =~ $VERSION_RE || $c_version == local ]] || corrupt
 }
@@ -313,8 +313,6 @@ resolve_mode() {
     port=$c_port
   fi
   if [[ $mode == local ]]; then origin=http://127.0.0.1:$port; fi
-  if ((have_conf)); then account=$c_account; fi
-  if ((have_conf == 0)) && [[ -n $arg_user ]]; then account=$arg_user; fi
   if ((have_conf)) && [[ $origin != "$stored_origin" ]]; then
     origin_changed=1 # announced in main, after the environment checks and the lock
   fi
@@ -646,7 +644,6 @@ write_conf() {
   printf 'MODE=%s\n' "$mode"
   printf 'ORIGIN=%s\n' "$origin"
   printf 'PORT=%s\n' "$port"
-  printf 'ACCOUNT=%s\n' "$account"
   printf 'IMAGE=%s\n' "$image"
   printf 'VERSION=%s\n' "$version"
   if [[ $mode == https ]]; then
@@ -680,7 +677,7 @@ write_files() {
 }
 
 setup_account() {
-  local compose=(docker compose -f "$dir/compose.yaml")
+  local compose=(docker compose -f "$dir/compose.yaml") out
   # Creates network, volume and container without starting: network or daemon problems surface here, not as a failed test.
   "${compose[@]}" up --no-start --remove-orphans </dev/null || up_failed
   if [[ $mode == https ]]; then
@@ -689,16 +686,14 @@ setup_account() {
   fi
   if "${compose[@]}" run --rm -T --entrypoint test server -f /data/server.json </dev/null; then
     say 'Konfiguration vorhanden, init übersprungen.'
-    if [[ -n $arg_user && $arg_user != "$account" ]]; then
-      say "--user wird ignoriert: Das Serverkonto „$account“ besteht bereits."
+    if [[ -n $c_account ]]; then
+      say "Das bestehende Konto „$c_account“ wird beim Start zum Admin; Daten und Geräte bleiben erhalten."
     fi
   else
-    if [[ -n $arg_user && $arg_user != "$account" ]]; then
-      account=$arg_user
-    fi
-    "${compose[@]}" run --rm -T server init --generated "$account" </dev/null ||
-      fail 'Die Einrichtung des Serverkontos ist fehlgeschlagen.'
-    store "$CONF" write_conf # only now: a failed init must not leave a wrong account name in the state file
+    # The code goes to no file and to no argv; it is only parsed from the output and printed at the end.
+    out=$("${compose[@]}" run --rm -T server init --setup </dev/null) || fail 'Die Einrichtung des Servers ist fehlgeschlagen.'
+    setup_code=$(printf '%s\n' "$out" | tr -d '\r' | grep -E '^[0-9a-f]{4}(-[0-9a-f]{4}){7}$' | tail -n 1) || true
+    [[ -n $setup_code ]] || fail 'Die Einrichtung des Servers ist fehlgeschlagen.'
   fi
 }
 
@@ -797,28 +792,28 @@ print_summary() {
     fi
     say "  $ufw        (Details: server/README.md, Abschnitt „Firewall und Netz“)"
   fi
-  say "Serverpasswort für Benutzer „$account“ lesen (die Datei verschwindet nach der ersten Einschreibung):"
-  if [[ $mode == https ]]; then
-    # The server runs and holds its fixed address: a run container would collide with it.
-    say "  $c exec -T server cat /data/initial-password.txt"
-  else
-    say "  $c run --rm -T --entrypoint cat server /data/initial-password.txt"
-  fi
-  say 'Nächste Schritte:'
-  if [[ $mode == proxy ]]; then
-    say "  $n. 127.0.0.1:$port unter $origin per HTTPS erreichbar machen, z. B. mit tailscale serve --bg $port oder Caddy (siehe server/README.md)."
+  if [[ -n $setup_code ]]; then
+    say "Einrichtungscode (24 Stunden gültig, genau einmal): $setup_code"
+    say 'Nächste Schritte:'
+    if [[ $mode == proxy ]]; then
+      say "  $n. 127.0.0.1:$port unter $origin per HTTPS erreichbar machen, z. B. mit tailscale serve --bg $port oder Caddy (siehe server/README.md)."
+      n=$((n + 1))
+    fi
+    say "  $n. In Shellherd: Einstellungen → Allgemein → „Vault-Sync mit eigenem Server (Beta)“ einschalten."
     n=$((n + 1))
-  fi
-  say "  $n. In Shellherd: Einstellungen → Allgemein → „Vault-Sync mit eigenem Server (Beta)“ einschalten."
-  n=$((n + 1))
-  if [[ $mode == local ]]; then
-    say "  $n. Vault entsperren, Einstellungen → Vault → „Mit Server synchronisieren …“, Server-URL $origin/ eingeben (nicht localhost), Gerät anmelden und synchronisieren. Den Wiederherstellungscode notieren."
+    if [[ $mode == local ]]; then
+      say "  $n. Vault entsperren, Einstellungen → Vault → „Mit Server synchronisieren …“, Server-URL $origin/ eingeben (nicht localhost), „Neuen Zugang anlegen“ wählen und den Einrichtungscode eingeben. Dieser erste Zugang ist Admin. Den Wiederherstellungscode notieren."
+    else
+      say "  $n. Vault entsperren, Einstellungen → Vault → „Mit Server synchronisieren …“, Server-URL $origin/ eingeben, „Neuen Zugang anlegen“ wählen und den Einrichtungscode eingeben. Dieser erste Zugang ist Admin. Den Wiederherstellungscode notieren."
+    fi
+    n=$((n + 1))
+    say "  $n. Kollegen einladen: Einstellungen → Team → „Einladungslink erzeugen“. Jede Person legt damit ihren eigenen Zugang an."
+    say 'Neuer Einrichtungscode, falls abgelaufen:'
   else
-    say "  $n. Vault entsperren, Einstellungen → Vault → „Mit Server synchronisieren …“, Server-URL $origin/ eingeben, Gerät anmelden und synchronisieren. Den Wiederherstellungscode notieren."
+    say 'Zugänge verwaltest du in Shellherd: Einstellungen → Team.'
+    say 'Neuer Einrichtungscode (z. B. für den ersten Admin-Zugang):'
   fi
-  n=$((n + 1))
-  say "  $n. Danach die Einschreibung sperren:"
-  say "     $c stop server && $c run --rm -T server lock-enrollment && $c up -d"
+  say "  $c stop server && $c run --rm -T server setup-code && $c up -d"
   if [[ $mode == https ]]; then
     say "Update: den Installationsbefehl erneut ausführen. Logs: $c logs server caddy"
   else
@@ -830,6 +825,9 @@ main() {
   # First action: even early failures (bad arguments, missing tool, busy lock) must reach on_exit.
   trap on_exit EXIT
   parse_args "$@"
+  if [[ -n $arg_user ]]; then
+    say '--user wird nicht mehr gebraucht und ignoriert: Zugänge legst du in Shellherd an (Einrichtungscode).'
+  fi
   resolve_mode # reads files only, so a missing mode fails before the first docker call
   check_environment
   acquire_lock
@@ -837,7 +835,7 @@ main() {
   resolve_image
   if ((origin_changed)); then
     say 'Die Origin ändert sich. Eingeschriebene Geräte sind an die alte Origin gebunden und müssen neu angemeldet werden.'
-    say 'Neu anmelden: unlock-enrollment ausführen, bei gelöschter Passwortdatei mit rotate-password ein neues Serverpasswort setzen, Geräte neu einschreiben, danach wieder lock-enrollment (siehe server/README.md, „Einschreibung sperren“).'
+    say 'Neu anmelden: Jeder Zugang meldet seine Geräte mit Benutzername und Passwort neu an (bei gesperrter Einschreibung vorher unlock-enrollment, danach wieder lock-enrollment). Vergessene Passwörter setzt rotate-password <benutzer> bei gestopptem Server neu (siehe server/README.md, „Einschreibung sperren“).'
   fi
   if ((have_conf)) && [[ $mode != "$c_mode" && -f $dir/compose.yaml ]]; then
     # The old file still describes the old containers; without -v the data volumes stay.

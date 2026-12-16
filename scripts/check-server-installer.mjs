@@ -1,7 +1,7 @@
 // Integration test for install-server.sh against the locally built image (CI on Linux only).
-// Uses uniquely named temp folders; the password is read once for enrollment and never printed.
+// Uses uniquely named temp folders; the one-time setup code is parsed from the installer output and never printed here.
 import { spawn } from 'node:child_process';
-import { X509Certificate, randomBytes } from 'node:crypto';
+import { X509Certificate, createCipheriv, randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { connect, createServer } from 'node:net';
@@ -19,6 +19,13 @@ const installerPath = fileURLToPath(new URL('../install-server.sh', import.meta.
 const base = await mkdtemp(join(tmpdir(), 'shellherd-installer-')); const suffix = randomBytes(4).toString('hex');
 const localDir = join(base, 'sh-local-' + suffix); const proxyDir = join(base, 'sh-proxy-' + suffix); const httpsDir = join(base, 'sh-https-' + suffix);
 const stores = [];
+const SETUP_LINE = /^Einrichtungscode \(24 Stunden gültig, genau einmal\): ([0-9a-f]{4}(?:-[0-9a-f]{4}){7})$/m;
+// A valid encrypted sync object (version 2) over synthetic content; the server only validates the envelope.
+const syntheticWire = text => {
+  const nonce = randomBytes(12); const cipher = createCipheriv('aes-256-gcm', randomBytes(32), nonce); cipher.setAAD(Buffer.from('shellherd-installer-check'));
+  const payload = Buffer.concat([cipher.update(text), cipher.final()]);
+  return JSON.stringify({ format: 'shellherd-sync-object', version: 2, kind: 'version', epoch: 1, cipher: { algorithm: 'aes-256-gcm', nonce: nonce.toString('base64'), authTag: cipher.getAuthTag().toString('base64') }, payload: payload.toString('base64') });
+};
 // Resolves with the exit code and output; never rejects on a non-zero exit.
 const run = (command, args) => new Promise((resolve, reject) => {
   const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] }); const out = []; const err = [];
@@ -69,31 +76,57 @@ try {
   // 1. Local mode with the local image.
   const first = await installer(['--local', '--image', image, '--dir', localDir, '--port', String(port)]);
   assert.equal(first.code, 0, 'local install failed: ' + first.stderr + first.stdout);
-  const catLine = `  docker compose -f ${localDir}/compose.yaml run --rm -T --entrypoint cat server /data/initial-password.txt`;
-  assert.equal(first.stdout.split('\n').includes(catLine), true);
-  // 2. Read the password with the printed command (without the leading docker).
-  const [, ...catArgs] = catLine.trim().split(' ');
-  const read = await run('docker', catArgs); assert.equal(read.code, 0, 'password read failed');
-  const password = read.stdout.trim(); assert.equal(password.length, 24);
+  const setupMatch = SETUP_LINE.exec(first.stdout); assert.ok(setupMatch, 'the installer did not print a setup code:\n' + first.stdout);
+  assert.equal(first.stdout.includes('initial-password'), false); assert.equal(first.stdout.includes('lock-enrollment'), false);
+  const setupSecret = setupMatch[1].replaceAll('-', '');
+  // 2. The setup code creates the first account, which is the admin (generated password, never printed).
+  const info = await probe(`http://127.0.0.1:${port}/`);
+  const adminIdentity = createDeviceIdentity(); const admin = new AccountStore(info); stores.push(admin);
+  const adminPassword = randomBytes(24).toString('hex');
+  const created = await admin.createAccount(adminIdentity, { kind: 'setup', secret: setupSecret, username: 'installer-admin', password: adminPassword, name: 'synthetic-admin-device', ephemeral: false });
+  assert.equal(created.role, 'admin'); assert.equal(created.username, 'installer-admin');
+  assert.equal((await admin.openSession(adminIdentity)).role, 'admin');
+  // The setup code works exactly once.
+  const replay = new AccountStore(info); stores.push(replay);
+  await assert.rejects(() => replay.createAccount(createDeviceIdentity(), { kind: 'setup', secret: setupSecret, username: 'installer-late', password: randomBytes(24).toString('hex'), name: 'synthetic-late-device', ephemeral: false }), error => error.status === 401);
   // 3. The local compose file has no proxy trust and no fixed network.
   const local = await composeConfig(localDir); const localServer = local.services.server;
   assert.equal(localServer.environment.SHELLHERD_SERVER_TRUSTED_PROXY, undefined);
   assert.equal(local.networks?.default?.ipam === undefined || Object.keys(local.networks.default.ipam).length === 0, true);
   assert.equal(localServer.read_only, true); assert.equal(localServer.ports[0].host_ip, '127.0.0.1');
-  // 4. Enroll a synthetic device with the generated password.
-  const info = await probe(`http://127.0.0.1:${port}/`);
-  const identity = createDeviceIdentity(); const store = new AccountStore(info); stores.push(store);
-  await store.enroll(identity, { username: 'shellherd', password, name: 'synthetic-installer-device', ephemeral: false }); await store.openSession(identity);
-  console.log('PASS: installer --local starts the image; the generated password enrolls a device over the loopback port.');
-  // 5. The first enrollment consumes the password file.
-  assert.notEqual((await run('docker', catArgs)).code, 0);
-  console.log('PASS: the initial password file is gone after the first enrollment.');
-  // 6. A second run without a mode reuses the state: no init, same server identity.
+  console.log('PASS: installer --local starts the image; the printed setup code creates the admin account over the loopback port, once.');
+  // 4. A team link lets a second person create an own account with an own namespace; storage is isolated per user.
+  const link = await admin.adminCreateTeamLink(adminIdentity, { expiresInDays: 1, maxUses: 2 });
+  const memberIdentity = createDeviceIdentity(); const member = new AccountStore(info); stores.push(member);
+  const joined = await member.createAccount(memberIdentity, { kind: 'team', secret: link.secret, username: 'installer-member', password: randomBytes(24).toString('hex'), name: 'synthetic-member-device', ephemeral: false });
+  assert.equal(joined.role, 'member'); assert.notEqual(joined.namespace, admin.vault); assert.equal(member.vault, joined.namespace);
+  await member.openSession(memberIdentity);
+  const adminObject = await admin.put(syntheticWire('SYNTHETIC_ADMIN_CONTENT'));
+  assert.deepEqual(await admin.list(), [adminObject]); assert.deepEqual(await member.list(), []);
+  const users = await admin.adminUsers();
+  assert.deepEqual(users.map(user => user.username + ':' + user.role).sort(), ['installer-admin:admin', 'installer-member:member']);
+  console.log('PASS: a team link creates a member with an own namespace; storage is isolated and the admin sees both users.');
+  // 5. Removing the member ends the member session at once (K8).
+  await admin.adminUser(adminIdentity, { username: 'installer-member', action: 'remove' });
+  await assert.rejects(() => member.list(), error => error.status === 401);
+  assert.deepEqual((await admin.adminUsers()).map(user => user.username), ['installer-admin']);
+  console.log('PASS: removing a user invalidates the open session of that user.');
+  // 6. A second run without a mode reuses the state: no init, no new code, same server identity, and the printed setup-code command works.
   const again = await installer(['--image', image, '--dir', localDir]);
   assert.equal(again.code, 0, 'update run failed: ' + again.stderr);
   assert.equal(again.stdout.includes('Konfiguration vorhanden, init übersprungen.'), true);
+  assert.equal(SETUP_LINE.test(again.stdout), false);
+  const composeBase = `docker compose -f ${localDir}/compose.yaml`;
+  const codeCommand = `  ${composeBase} stop server && ${composeBase} run --rm -T server setup-code && ${composeBase} up -d`;
+  assert.equal(again.stdout.split('\n').includes(codeCommand), true, 'the installer did not print the setup-code command:\n' + again.stdout);
+  const composeArgs = ['compose', '-f', join(localDir, 'compose.yaml')];
+  assert.equal((await run('docker', [...composeArgs, 'stop', 'server'])).code, 0);
+  const fresh = await run('docker', [...composeArgs, 'run', '--rm', '-T', 'server', 'setup-code']);
+  assert.equal(fresh.code, 0, 'setup-code failed: ' + fresh.stderr);
+  assert.match(fresh.stdout, /^Setup code \(valid for 24 hours, single use\): [0-9a-f]{4}(?:-[0-9a-f]{4}){7}$/m);
+  assert.equal((await run('docker', [...composeArgs, 'up', '-d'])).code, 0);
   assert.equal((await probe(`http://127.0.0.1:${port}/`)).serverId, info.serverId);
-  console.log('PASS: re-running the installer keeps the account and the server identity.');
+  console.log('PASS: re-running the installer keeps the server identity, prints no new code and names a working setup-code command.');
   // 7. Proxy mode: the public origin is checked by field, the probe helper would reject a mismatching origin.
   const origin = 'https://shellherd.example.org';
   const proxy = await installer(['--origin', origin, '--image', image, '--dir', proxyDir, '--port', String(proxyPort)]);
@@ -138,13 +171,9 @@ try {
   assert.equal(secure.code, 0, 'https install failed: ' + secure.stderr + secure.stdout);
   const printed = secure.stdout.split('\n').map(line => /^Zertifikat: intern, Fingerabdruck SHA-256: ([0-9A-F]{2}(?::[0-9A-F]{2}){31})$/.exec(line)).find(Boolean)?.[1];
   assert.ok(printed, 'the installer did not print a fingerprint line:' + '\n' + secure.stdout);
-  // The printed password command must work while the server runs (a run container would collide with its fixed address).
-  const execLine = `  docker compose -f ${httpsDir}/compose.yaml exec -T server cat /data/initial-password.txt`;
-  assert.equal(secure.stdout.split('\n').includes(execLine), true, 'the installer did not print the exec form:\n' + secure.stdout);
-  const [, ...execArgs] = execLine.trim().split(' ');
-  const httpsRead = await run('docker', execArgs);
-  assert.equal(httpsRead.code, 0, 'printed password command failed: ' + httpsRead.stderr);
-  assert.equal(httpsRead.stdout.trim().length > 0, true, 'the printed command returned an empty password');
+  // The HTTPS run prints a fresh one-time setup code and no password commands.
+  assert.match(secure.stdout, SETUP_LINE, 'the installer did not print a setup code:\n' + secure.stdout);
+  assert.equal(secure.stdout.includes('initial-password'), false); assert.equal(secure.stdout.includes('lock-enrollment'), false);
   assert.equal(secure.stdout.split('\n').includes('Vault-Sync: Beta · ohne unabhängigen Sicherheitsreview.'), true);
   const httpsConfig = await composeConfig(httpsDir); const { server: httpsServer, caddy } = httpsConfig.services;
   assert.equal(httpsServer.ports, undefined, 'the server must publish no host port in HTTPS mode');
