@@ -15,6 +15,7 @@ import { DeleteNodeDialog } from './DeleteNodeDialog';
 import './editor-ui.css';
 import { CONNECTION_ICONS } from '../../../shared/vault/appearance';
 import { ConnectionIcon, connectionIconLabels } from './ConnectionIcon';
+import { AppearanceFields } from './AppearanceFields';
 import { AI_CLI_TOOLS } from '../../../shared/ai-cli';
 import type { ConnectionTestResult, ConnectionTestStepId } from '../../../shared/connection-test';
 import { errorText } from '../error-text';
@@ -271,25 +272,11 @@ export function ConnectionForm({ connection, isNew = false, protocol: requestedP
         </>)}
         {panelOf('cluster', protocol === 'kubernetes' && <ClusterOptionsForm idPrefix={prefix} fields={fields} busy={busy} error={error} onChange={updateCluster} />)}
         {panelOf('general', <>
-          <fieldset className="connection-appearance">
-            <legend>{t('connection:form.appearance.legend')}</legend>
-            <div className="connection-appearance-controls">
-              <div className="connection-icon-options" aria-label={t('connection:form.appearance.iconsLabel')}>
-                {CONNECTION_ICONS.map((icon, index) => <button key={icon} type="button" id={index === 0 ? `${prefix}-icon` : undefined} disabled={busy}
-                  aria-label={t('connection:form.appearance.iconButton', { name: connectionIconLabels[icon] })}
-                  title={connectionIconLabels[icon]} aria-pressed={fields.icon === icon} onClick={() => setField('icon', icon)}>
-                  <ConnectionIcon icon={icon} color={fields.color || undefined} />
-                </button>)}
-              </div>
-              <input type="color" id={`${prefix}-color`} aria-invalid={error?.field === 'color' || undefined}
-                aria-describedby={error?.field === 'color' ? `${prefix}-color-value ${prefix}-color-error` : `${prefix}-color-value`} aria-label={t('connection:form.appearance.colorLabel')} title={t('connection:form.appearance.colorTitle')} value={/^#[\da-f]{6}$/i.test(fields.color) ? fields.color : '#aeb3bc'}
-                disabled={busy} onChange={event => setField('color', event.target.value)} />
-              <span className="connection-color-value" id={`${prefix}-color-value`}>{fields.color || t('connection:form.appearance.colorDefaultValue')}</span>
-              <button className="secondary-button" type="button" disabled={busy || !fields.color} onClick={() => setField('color', '')}>{t('connection:form.appearance.defaultColor')}</button>
-            </div>
-            {error?.field === 'color' && <p className="field-error" id={`${prefix}-color-error`} role="alert">{error.message}</p>}
-            {error?.field === 'icon' && <p className="field-error" id={`${prefix}-icon-error`} role="alert">{error.message}</p>}
-          </fieldset>
+          <AppearanceFields idPrefix={prefix} icons={CONNECTION_ICONS} selected={fields.icon} color={fields.color} busy={busy}
+            labels={{ icons: t('connection:form.appearance.iconsLabel'), color: t('connection:form.appearance.colorLabel'), colorTitle: t('connection:form.appearance.colorTitle') }}
+            iconLabel={icon => connectionIconLabels[icon]} renderIcon={(icon, color) => <ConnectionIcon icon={icon} color={color} />}
+            error={error?.field === 'icon' || error?.field === 'color' ? { field: error.field, message: error.message } : null}
+            onIcon={icon => setField('icon', icon)} onColor={color => setField('color', color)} />
           <label>{t('connection:form.fields.targetFolder')}<select value={parentId} disabled={busy} onChange={event => setParentId(event.target.value)}>
             <option value="">{t('connection:form.details.vaultRoot')}</option>
             {folderOptions(nodes).map(folder => <option key={folder.id} value={folder.id}>{folder.label}</option>)}
