@@ -7,7 +7,7 @@ import { DEVICE_ENROLLMENT, enrollmentBody, originOk, signingKeyOf } from './dev
 import { isDeviceName } from './device-name.mjs';
 import { deviceId } from './rendezvous.mjs';
 const FORMAT = 'shellherd-device-roster';
-const VERSION = 3; const OLD_VERSION_HINT = 'devices.json is from an older version: stop the server, move objects/devices.json away and re-enroll all devices (H3.1)';
+const VERSION = 3; const OLD_VERSION_HINT = 'devices.json is from an older version: stop the server, move devices.json of the user directory away and re-enroll all devices (H3.1)';
 const MAX_BYTES = 65536; const MAX_ENTRIES = 64; const MAX_ACTIVE = 16; const MAX_EPHEMERAL = 8; const EPHEMERAL_TTL = 12 * 3600_000;
 const check = (ok, status = 400) => { if (!ok) { const error = Error('Device request rejected'); error.status = status; throw error; } };
 const hex64 = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);

@@ -10,7 +10,7 @@ import { boundedJson, probeSyncServer } from './http-common.mjs';
 import { createRendezvousIdentity, RendezvousPeer } from './rendezvous-client.mjs';
 import { registrationProof } from './rendezvous.mjs';
 import { createDeviceIdentity } from './device-proof.mjs';
-import { readConfig, replaceAccount, startServer } from '../../server/main.mjs';
+import { migrateSingleAccount, readConfig, setPassword, startServer } from '../../server/main.mjs';
 vi.setConfig({ testTimeout: 20_000 }); // network tests are load-sensitive
 const it = platformIt.runIf(process.platform === 'linux');
 const password = 'ONLY_TEST_RENDEZVOUS_PASSWORD';
@@ -211,20 +211,21 @@ it('loads private persisted configuration, rejects unsafe files and starts the s
   expect((await boundedJson(new URL('v1/info', url))).rendezvous).toBe(true);
   await expect(startServer({ dataDirectory: directory, port: -1 })).rejects.toThrow();
 });
-it('rotates persisted account credentials without changing the server identity or namespace', async () => {
+it('replaces the password of the migrated account without changing the server identity or namespace', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'shellherd-rotation-')); cleanup.push(() => rm(directory, { force: true, recursive: true }));
   const config = { account, serverId: randomBytes(32).toString('hex'), namespace: 'preserved' };
   await writeFile(join(directory, 'server.json'), JSON.stringify(config), { mode: 0o600 });
-  const replacement = await createAccount('replacement-user', 'ONLY_TEST_REPLACEMENT_PASSWORD');
-  await replaceAccount(directory, replacement);
-  expect(await readConfig(join(directory, 'server.json'))).toEqual({ ...config, account: replacement });
-  expect(await readdir(directory)).toEqual(['server.json']);
+  await migrateSingleAccount(directory);
+  const { username, ...hashed } = await createAccount('testuser', 'ONLY_TEST_REPLACEMENT_PASSWORD');
+  await setPassword(directory, username, hashed);
+  expect(await readConfig(join(directory, 'server.json'))).toEqual({ serverId: config.serverId, namespace: 'preserved' });
+  expect((await readdir(directory)).sort()).toEqual(['server.json', 'server.json.pre-users', 'users.json']);
   const server = await startServer({ dataDirectory: directory, port: 0 }); cleanup.push(() => server.close());
   const info = await probeSyncServer(`http://127.0.0.1:${server.server.address().port}/`, { allowLoopbackHttp: true });
   const store = new AccountStore(info); cleanup.push(() => store.close());
   const identity = createDeviceIdentity();
   await expect(store.enroll(identity, { username: 'testuser', password, name: 'Old', ephemeral: false })).rejects.toMatchObject({ status: 401 });
-  await store.enroll(identity, { username: 'replacement-user', password: 'ONLY_TEST_REPLACEMENT_PASSWORD', name: 'New', ephemeral: false });
+  await store.enroll(identity, { username: 'testuser', password: 'ONLY_TEST_REPLACEMENT_PASSWORD', name: 'New', ephemeral: false });
   await store.openSession(identity); expect(await store.list()).toEqual([]);
 });
 it('exposes rendezvous in the probe and the session expiry from the device session', async () => {
