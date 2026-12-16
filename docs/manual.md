@@ -52,6 +52,7 @@ connection picker. Changes also apply to tabs that are already running and are s
 in the encrypted vault; existing vaults use the terminal icon.
 
 Folders get the same `Icon and color` block between name and comment under right-click → “Edit…”, with 20 icons: Folder (default), the seven connection icons and Company, Home, Star, Test, Production, Development, Security, World, Team, Tools, Lock and Archive. The color only tints the folder icon in the tree; connections inside the folder keep their own look. Folders without a choice look as before. Once a folder is styled, devices running Shellherd 0.41 or older no longer take over new states through sync; update all devices to 0.42.
+
 Open the properties with right-click → “Edit…” (or double-click, if you set it up that way). Unsaved
 input is protected when you switch away. Folders can be renamed directly with F2. Delete connections and folders with right-click → “Delete…” or the Del key; a dialog asks first. In the editor, `Delete…` sits at the left of the bar.
 Right-click → `Disable` grays out a connection: it can no longer be

@@ -51,6 +51,7 @@ Verbindungsauswahl. Änderungen gelten auch für bereits laufende Tabs und werde
 im verschlüsselten Vault gespeichert; bestehende Vaults verwenden das Terminalsymbol.
 
 Ordner bekommen über Rechtsklick → „Bearbeiten…“ zwischen Name und Kommentar denselben Block `Symbol und Farbe` mit 20 Symbolen: Ordner (Standard), die sieben Verbindungssymbole sowie Firma, Zuhause, Stern, Test, Produktion, Entwicklung, Sicherheit, Welt, Team, Werkzeug, Schloss und Archiv. Die Farbe färbt nur das Ordnersymbol im Baum; Verbindungen im Ordner behalten ihr eigenes Aussehen. Ordner ohne eigene Wahl sehen aus wie bisher. Im Sync übernehmen Geräte mit Shellherd 0.41 oder älter keine neuen Stände mehr, sobald ein Ordner gestaltet ist; bring dann alle Geräte auf 0.42.
+
 Die Eigenschaften öffnest du über Rechtsklick → „Bearbeiten…“ (oder per Doppelklick, wenn du ihn so eingestellt hast). Ungespeicherte
 Eingaben sind beim Wechsel geschützt. Ordner lassen sich über F2 direkt umbenennen. Verbindungen und Ordner löschst du per Rechtsklick → „Löschen…“ oder mit Entf; vorher fragt ein Dialog nach. Im Editor steht `Löschen…` links in der Leiste.
 Rechtsklick → `Deaktivieren` graut eine Verbindung aus: Sie lässt sich nicht mehr
