@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { i18n } from './i18n';
 import { MAX_SSH_SESSIONS } from '../../shared/ssh';
 import { LOCAL_CONTAINER_HOST } from '../../shared/containers';
-import { containerConnection, containerTabName, containerViewConnection, emptyTerminalTabs, isRunning, kubeTabName, planContainerView, reusableTab, sameTarget, shellOf, tabLabel, isWelcomeTab, welcomeConnection, WELCOME_HOST, terminalTabsReducer as reduce, toTerminalConnection } from './terminal-tabs';
+import { containerConnection, containerTabName, containerViewConnection, emptyTerminalTabs, isRunning, kubeTabName, planContainerView, reusableTab, sameTarget, shellOf, tabLabel, isWelcomeTab, welcomeConnection, WELCOME_HOST, terminalTabsReducer as reduce, toTerminalConnection, heldReleased } from './terminal-tabs';
 import type { TerminalTab, TerminalTabsState } from './terminal-tabs';
 const connection = { id: 'ssh', name: 'Server', protocol: 'ssh' as const, address: 'synthetic@example.test:22' };
 function opened(): TerminalTabsState {
@@ -313,5 +313,22 @@ describe('markConnections', () => {
     const again = reduce(marked, { type: 'status', id: 'first', status: 'connecting' });
     expect('connectionState' in again.tabs[0]).toBe(false);
     expect(again.tabs[1].connectionState).toBe('held');
+  });
+});
+
+describe('heldReleased', () => {
+  const tab = (id: string, connectionId: string, connectionState?: 'changed' | 'held' | 'removed'): TerminalTab =>
+    ({ id, connection: { ...toTerminalConnection({ id: connectionId, type: 'connection', protocol: 'ssh', name: connectionId, host: 'h', port: 22, username: 'u', authentication: { method: 'agent' }, tags: [] } as never) }, ordinal: 1, status: 'connected', ...(connectionState ? { connectionState } : {}) });
+
+  it('returns released connections that have a held tab', () => {
+    expect(heldReleased([tab('t1', 'a', 'held'), tab('t2', 'b')], ['a', 'b'])).toEqual(['a']);
+  });
+
+  it('ignores connections whose tabs were never held', () => {
+    expect(heldReleased([tab('t1', 'a'), tab('t2', 'a', 'changed')], ['a'])).toEqual([]);
+  });
+
+  it('returns each connection once', () => {
+    expect(heldReleased([tab('t1', 'a', 'held'), tab('t2', 'a', 'held')], ['a'])).toEqual(['a']);
   });
 });

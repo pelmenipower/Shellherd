@@ -115,6 +115,11 @@ export type TerminalTabsAction =
   | { type: 'reset' }
   | { type: 'restore'; tabs: TerminalTab[]; activeTabId: string | null };
 
+/** Of the connections just released (disabled -> enabled), those with a held tab; only these turn into "changed". */
+export function heldReleased(tabs: readonly TerminalTab[], releasedIds: readonly string[]): string[] {
+  return releasedIds.filter(id => tabs.some(tab => tab.connection.id === id && tab.connectionState === 'held'));
+}
+
 export function isRunning(tab: TerminalTab): boolean {
   return tab.status === 'connecting' || tab.status === 'connected';
 }

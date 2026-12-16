@@ -37,7 +37,7 @@ import { onEditRequest } from './edit-request';
 import { ResizableSidebar } from './components/ResizableSidebar';
 import { useTerminalTabs } from './hooks/useTerminalTabs';
 import { usePersistVault } from './hooks/usePersistVault';
-import { containerConnection, containerViewConnection, isRunning, isWelcomeTab, planContainerView, reusableTab, tabLabel, toTerminalConnection, welcomeConnection } from './terminal-tabs';
+import { containerConnection, containerViewConnection, heldReleased, isRunning, isWelcomeTab, planContainerView, reusableTab, tabLabel, toTerminalConnection, welcomeConnection } from './terminal-tabs';
 import type { TerminalConnection, TerminalTab } from './terminal-tabs';
 import { newClusterFromSsh } from './cluster-form';
 import type { KubeProbeResult, KubeViewSnapshot } from '../../shared/kubernetes';
@@ -981,8 +981,9 @@ export default function App() {
       const { disabled: _disabled, ...rest } = node;
       return node.disabled ? rest : { ...rest, disabled: true };
     }) });
-    // Releasing a held connection turns its tab hint into "Neu verbinden" (B2).
-    if (saved && wasDisabled) terminals.markConnections({ changed: [id], removed: [], held: [] });
+    // Releasing a held connection turns its tab hint into "Neu verbinden" (B2); tabs that were never held stay as they are.
+    const released = saved && wasDisabled ? heldReleased(terminals.tabs, [id]) : [];
+    if (released.length) terminals.markConnections({ changed: released, removed: [], held: [] });
     return saved;
   }
 
