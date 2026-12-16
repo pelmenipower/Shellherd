@@ -6,7 +6,7 @@ import { TERMINAL_LIMITS, effectiveTerminalSettings } from '../../../shared/vaul
 import { formatNumber } from '../../../shared/format';
 import { VIEW_KINDS, type ViewKind } from '../../../shared/view-kind';
 import { VIEW_COLORS, effectiveViewColors, type ViewColor } from '../../../shared/vault/view-colors';
-import { DEFAULT_SYNC_INTERVAL, SYNC_INTERVALS, type SyncIntervalMinutes, type SyncStatus } from '../../../shared/sync-status';
+import { SYNC_INTERVALS, type SyncIntervalMinutes, type SyncStatus } from '../../../shared/sync-status';
 import { SYNC_SETTINGS_KEYS } from '../sync-keep-keys';
 import { errorText } from '../error-text';
 import { syncBadgeView } from '../sync-badge';
@@ -232,7 +232,7 @@ export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus =
               {syncView && <p className="settings-hint">{t(syncView.textKey)}</p>}
               <div className="settings-field">
               <label htmlFor={`${id}-sync-interval`}>{t(SYNC_SETTINGS_KEYS.intervalLabel)}</label>
-              <select id={`${id}-sync-interval`} value={syncStatus.intervalMinutes ?? DEFAULT_SYNC_INTERVAL} disabled={busy} aria-describedby={`${id}-sync-interval-hint`}
+              <select id={`${id}-sync-interval`} value={syncStatus.intervalMinutes} disabled={busy} aria-describedby={`${id}-sync-interval-hint`}
                 onChange={event => { setSyncFailure(null); window.desktopApi.syncSetInterval(Number(event.target.value) as SyncIntervalMinutes).then(sync.onStatus).catch((error: unknown) => setSyncFailure(errorText(error))); }}>
                 {SYNC_INTERVALS.map(minutes => <option key={minutes} value={minutes}>{minutes === 0 ? t(SYNC_SETTINGS_KEYS.intervalOff) : t(SYNC_SETTINGS_KEYS.intervalMinutes, { count: minutes })}</option>)}
               </select>
