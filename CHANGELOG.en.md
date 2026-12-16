@@ -10,6 +10,7 @@ Every version needs a section `## [x.y.z] – YYYY-MM-DD` here; the build fails 
 - Sync note: As soon as a folder has its own icon or color, devices running Shellherd 0.41 or older no longer take over new states. They report skipped, unreadable objects and later an error about the encrypted history. Update all devices to 0.42.
 - Fixed: In the editor, the connect button for PowerShell, CMD, Bash, Zsh and Fish now reads “Connect” instead of “Start shell”, like in the context menu.
 - Fixed: In an empty pane the “+” sits right next to “Empty pane” instead of in the middle of the header.
+- Fixed: When connecting a local shell (PowerShell, CMD, Bash, Zsh, Fish), an AI agent or a container or cluster shell, the card no longer shows a step list with the single step “Open shell”, only the name, the time and “Cancel”.
 
 ## [0.41.0] – 2026-12-16
 

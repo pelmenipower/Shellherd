@@ -10,6 +10,7 @@ Jede Version braucht hier einen Abschnitt `## [x.y.z] – JJJJ-MM-TT`; der Build
 - Hinweis zum Sync: Sobald ein Ordner ein eigenes Symbol oder eine eigene Farbe hat, übernehmen Geräte mit Shellherd 0.41 oder älter keine neuen Stände mehr. Sie melden übersprungene, nicht lesbare Objekte und später einen Fehler zur verschlüsselten Historie. Bring alle Geräte auf 0.42.
 - Behoben: Im Editor heißt der Verbindungsknopf bei PowerShell, CMD, Bash, Zsh und Fish jetzt „Verbinden“ statt „Shell starten“, wie im Kontextmenü.
 - Behoben: In einem leeren Bereich steht das „+“ direkt neben „Leerer Bereich“ statt in der Mitte der Kopfzeile.
+- Behoben: Beim Verbinden einer lokalen Shell (PowerShell, CMD, Bash, Zsh, Fish), eines KI-Agenten oder einer Container- bzw. Cluster-Shell zeigt die Karte keine Schrittliste mit dem einzelnen Schritt „Shell öffnen“ mehr, nur noch Name, Zeit und „Abbrechen“.
 
 ## [0.41.0] – 2026-12-16
 
