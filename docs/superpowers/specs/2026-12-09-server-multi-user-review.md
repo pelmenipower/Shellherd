@@ -189,3 +189,77 @@ Regeln:
 - **R-REV-1:** `settings.team.linkUses` bekommt Pluralformen (M-8). Abweichung vom wörtlichen Text in §5.10c, weil „1 Beitritte“ falsch ist.
 - **R-REV-2:** Der Join-Token wird erst verworfen, wenn das Konto lokal gemerkt ist (I-1). Das präzisiert „nach erfolgreichem `createAccount`“ aus §5.8 als „nach erfolgreicher Host-Aktion bis `rememberEnrollment`“.
 - **R-REV-3:** M-9 (Startwarnung) wird in diesem Branch nicht geändert, weil §5.2 bindend ist. Es gibt ein Folge-Ticket.
+
+---
+
+## Nachprüfung
+
+Stand 2026-12-16 · geprüft: `git diff 7eab70d HEAD` (`666cabb` F1 Server, `4b7adf9` F2 App, 13 Dateien) · Prüf-Agent.
+
+**Urteil: not ready.** Linux-CI auf HEAD `4b7adf9` ist rot (N-1, Folge von M-1). Sonst: 11 ADDRESSED, 1 ACCEPTED (M-9), 2 neue Befunde (1 Important, 1 Minor).
+
+Lokal nachgeprüft: `npx vitest run` auf `lab-host.test.ts`, `coordinator.test.ts`, `user-registry.test.mjs`, `src/shared/locales`, `TeamSettings.test.ts`: 5 Dateien, 288 bestanden, 4 übersprungen. CI PR #75, Lauf `49754896634` (HeadSha `4b7adf9`): `check (windows-latest)` pass, `check (ubuntu-latest)` **fail** (1 von 4846, `users.test.mjs:172`).
+
+### Befunde
+
+| Befund | Status | Beleg |
+| --- | --- | --- |
+| I-1 | ADDRESSED | `lab-host.ts:351`: `#wipeJoin` steht jetzt nach `rememberEnrollment`. Der frühe Aufruf nach `account.createAccount` ist weg. Der Test `lab-host.test.ts:1109` deckt den Ablauf ab: 503 bei `openSession` ergibt `connection`, der Token bleibt, der zweite Aufruf ohne Code sendet `kind: 'team'` mit demselben Secret und gelingt, danach ist der Token genullt. |
+| I-2 | ADDRESSED (Rest: N-2) | `server.mjs:397`: `state?.…`, Fallback `{objects:0, bytes:0}` und `devices: 0`. `server.mjs:502-508`: `close`+`rename` liegen im `try` und werden über `restore()` wiederhergestellt. Scheitert `registry.remove`, wird zurückbenannt und neu geladen. Wirft `loadUser`, wird der Fehler geloggt und der ursprüngliche Fehler gewinnt. Der Test `users.test.mjs:275` (`beforeUsersRename`) prüft Verzeichnis, Admin-Liste und Sitzung. Er läuft nur unter Linux und war im CI-Lauf grün (nur Z. 172 rot). |
+| M-1 | ADDRESSED (Folgefehler: N-1) | `user-registry.mjs:264-271`: `hashPassword` läuft unter `scryptBusy` und nullt den Hash im `finally`. `server.mjs:281` nutzt die Methode, `createBusy` und der `createAccount`-Import sind entfernt. Der Test liegt in `user-registry.test.mjs:201`. |
+| M-2 | ADDRESSED | `user-registry.mjs:168` `checkActor` (403) wird in `setDisabled`, `remove` und `revokeTeamLink` innerhalb von `mutate` aufgerufen. `check(username !== actor, 409)` gilt jetzt auch für `enable`. `server.mjs:405` reicht `actor` durch. Der Test (Warteschlange und Akteur `ghost`) liegt in `user-registry.test.mjs:227`. |
+| M-3 | ADDRESSED | `server.mjs:298-304`: Bei unsicherer Registry bleibt das Verzeichnis, und die vorgegebene Meldung wird geloggt. Der Test `users.test.mjs:263` prüft Verzeichnis, Neustart und Sitzung. |
+| M-4 | ADDRESSED | `coordinator.ts:281-284`. Der Test für beide Codes liegt in `coordinator.test.ts:586`. |
+| M-5 | ADDRESSED | Die Token-Löschung steht an drei Stellen: `lab-host.ts:220` (Server ohne `users`), `:272` (`signIn`) und `:309` (`signInWithInvite`), jeweils nach `remembered`. Getestet in `lab-host.test.ts:1125`. |
+| M-6 | ADDRESSED | `SyncLabDialog.tsx:273`: `setServerUrl(`${link.server}/`)` im Erfolgs-Callback. `link` stammt aus dem Render-Abschluss (`:203`). Kein Effekt hängt an `serverUrl`, und `nextAutoStep` sieht weiter `hasUrl: true`. |
+| M-7 | ADDRESSED | `scripts/sync-prototype/README.md:36-42`: Der Absatz beschreibt jetzt `rotate-password`/`--password`, die Zeile `account-init` vor dem Serverstart ist entfernt. Die scrypt-Parameter sind geblieben. |
+| M-8 | ADDRESSED | `linkUses_one`/`_other` stehen in beiden Locales, `TeamSettings.tsx:129` übergibt `count`, `linkUsesMax` ist unverändert. Die Katalogtests sind grün. Der Screenshot `team-users.png` zeigt „Gültig bis 23.12.26, 09:40 · 1 Beitritt“. |
+| M-9 | ACCEPTED | R-REV-3, unverändert. |
+| M-10 | ADDRESSED | Angesehen: `D:\claude-tmp\shellherd-run-b\shots\team-link-cert.png` zeigt den Hinweis „Der Fingerabdruck stimmt mit dem Einladungslink überein.“. Der Haken ist gesetzt, „Zertifikat vertrauen“ muss trotzdem geklickt werden. `team-join.png` zeigt „Einladungslink erkannt: Zugang auf 127.0.0.1 anlegen.“, ohne Einrichtungscode-Feld, mit 24-Zeichen-Vorschlag. A: `team-users.png` zeigt die Sperre, den eigenen Eintrag ohne Knöpfe und die Tokenoptik. Hinweis: `D:\claude-tmp\shellherd-run\shots\team-failed-a.png` (09:39, „Sync: offline – lokale Kopie“) ist das Fehlerbild eines gescheiterten Laufs kurz vor dem grünen Lauf (09:40). Der Fehlerzweig in `team-scene.mjs:356` erzeugt es, und das A-Verzeichnis war nicht frisch. Für den Bericht als Altlast kennzeichnen oder löschen, kein Befund. |
+
+### Seiteneffekte von F1 (403 statt 409, `revokeTeamLink(actor, id)`)
+
+- Der Server prüft die Admin-Rolle schon in `server.mjs:396` (403). Die neue 403 aus `checkActor` tritt deshalb nur im Wettlauf auf (Akteur gerade gesperrt oder herabgestuft) oder wenn ein Admin sich selbst entsperren will (409). Ein gesperrter Akteur scheitert vorher schon bei `authorize` mit 401.
+- App-Zuordnung `lab-host.ts:409-411`:
+  - 403 → `admin` „Diese Aktion ist nur für Admins.“ Das passt für einen Akteur, der seine Rechte gerade verloren hat.
+  - 409 → `lastAdmin` „Der letzte Admin und der eigene Zugang können nicht gesperrt oder entfernt werden.“ Das deckt die eigene Zeile ab, und die UI zeigt dort ohnehin keine Knöpfe.
+  - 404 → `invalid` bleibt für einen unbekannten Ziel-Benutzer bzw. Link.
+- Fazit: keine Textlücke und kein neuer Fehlercode nötig. `revokeTeamLink` hat außerhalb von `server.mjs:405` und den Tests keine weiteren Aufrufer, alle sind angepasst.
+
+### Neue Befunde (nur im Fix-Diff)
+
+**N-1 (Important): Linux-CI rot. Der B2-Wettlauf in `users.test.mjs:171-172` verliert gegen den gemeinsamen scrypt-Flag aus M-1**
+- Ort: `scripts/sync-prototype/users.test.mjs:171-172`. Ursache: `user-registry.mjs:205` (`verifyPassword`) und `:267` (`hashPassword`) teilen sich `scryptBusy`, `server.mjs:281`.
+- Befund aus dem CI-Log:
+  - Gemeldet wird `users.test.mjs:172:160`, also die **zweite** Erwartung der Zeile (Verlierer 412/409, erhalten 0). Die erste (genau ein 201) ist bestanden. Die Annahme „0× 201“ stimmt also nicht.
+  - Ablauf: `createRaw` und `passwordRaw` für dasselbe Gerät laufen parallel. Wer zuerst scrypt startet, gewinnt mit 201, der andere bekommt vor jeder Gerätprüfung 429 (`retryAfter` 1) statt 409/412.
+- Einordnung: **kein Produktfehler, nur die Testerwartung.**
+  - 0 Gewinner sind nicht möglich: Das Flag wird synchron gesetzt (vor dem ersten `await`), und der Halter läuft immer bis 201 oder bis zu einem fachlichen Fehler durch.
+  - Beide 429 ginge nur mit einem dritten gleichzeitigen scrypt, und den gibt es im Test nicht.
+  - 429 für den zweiten parallelen scrypt verlangt B5 ausdrücklich. Eine echte zweite Geräte-Belegung entsteht nicht.
+  - Die Wettlauf-Garantie B2 (`enrollChain`) bleibt durch den Code-Wettlauf direkt davor (`:161-165`) abgedeckt.
+- Fix (nur Test, F1-Datei), in `users.test.mjs:171-172` den Verlierer nach 429 einmal wiederholen und dann B2 prüfen:
+  ```js
+  const second = createDeviceIdentity();
+  const attempts = [() => createRaw(ctx, second, { secret: link.secret, username: 'frank' }), () => passwordRaw(ctx, second, 'bob')];
+  // Only one scrypt runs at a time (B5): the loser may get 429 first; after the winner is done it must hit B2.
+  const mixed = await Promise.all((await Promise.all(attempts.map(run => run()))).map((r, i) => r.status === 429 ? attempts[i]() : r));
+  expect(mixed.map(r => r.status).filter(code => code === 201)).toHaveLength(1); expect(mixed.map(r => r.status).filter(code => code === 412 || code === 409)).toHaveLength(1);
+  ```
+  - Die Wiederholung ist sicher. Die 429 aus dem scrypt-Flag zählt nicht in den Passwort-Backoff (`user-registry.mjs:205` liegt vor `failSource`). Beim Wiederholen ist das Flag frei, weil `Promise.all` den Gewinner abgewartet hat.
+  - Abnahme: `check (ubuntu-latest)` grün auf dem Fix-Commit.
+
+**N-2 (Minor): Doppelfehler beim Entfernen kann die Daten eines weiterhin registrierten Benutzers beim nächsten Start löschen**
+- Ort: `scripts/sync-prototype/server.mjs:507` (catch nach `registry.remove`) mit `:87` (Startbereinigung `*.removed-*`)
+- Szenario:
+  1. `registry.remove` scheitert (409-Race, 503), und das Zurückbenennen scheitert ebenfalls.
+  2. Der Kommentar sagt „the directory stays under its removed name“, aber `restore()` ruft `loadUser(target)` auf. `createObjectStore` legt dabei per `mkdir` (`object-store.mjs:16`) ein **leeres** Verzeichnis unter dem alten Namen an. Der Benutzer bleibt registriert und sieht ab sofort ein leeres Konto ohne Geräte.
+  3. Beim nächsten Start löscht `:87` das `.removed-…`-Verzeichnis mit den echten Daten.
+- Vor dem Fix führte derselbe Doppelfehler beim Neustart zum gleichen Ergebnis. Der Fehler ist also nicht neu, der Fix macht ihn aber sofort wirksam und verschleiert ihn durch den Kommentar.
+- Fix-Richtung: Scheitert das Zurückbenennen, `restore()` **nicht** aufrufen. Stattdessen `console.error(`Could not restore ${removed} for a registered user; move it back to ${state.directory} and restart the server`)` ausgeben und den ursprünglichen Fehler werfen. Die Admin-Liste bleibt dank des `state?.`-Fallbacks benutzbar. Optional in `:87` nur `.removed-*`-Verzeichnisse löschen, deren Präfix keiner registrierten `namespace` gehört (sonst behalten und melden).
+- Test (linuxIt): `beforeUsersRename` wirft, und `rename` zurück scheitert, z. B. weil der Test vorher ein Verzeichnis am Zielpfad anlegt. Erwartung: Es gibt kein leeres Ersatzverzeichnis, und `.removed-*` überlebt einen Neustart.
+
+### Nächste Schritte
+- **Pflicht:** N-1 beheben (F1, nur `users.test.mjs`) und Linux-CI grün abwarten.
+- **Empfohlen:** N-2 in derselben Welle (F1, `server.mjs`), sonst als Folge-Ticket.
+- Danach bleiben laut §3 Release-Dry-Run und Gate nach Welle 3 (E12).
