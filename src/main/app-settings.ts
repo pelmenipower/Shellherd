@@ -1,4 +1,5 @@
-import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { renameWithRetrySync } from './platform/rename-retry';
 import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 
@@ -129,7 +130,7 @@ export function writeAppSettings(file: string, patch: Partial<AppSettings>): boo
   try {
     const tmp = `${file}.tmp`;
     writeFileSync(tmp, JSON.stringify({ ...readRaw(file), ...patch }, null, 2), { mode: 0o600 });
-    renameSync(tmp, file);
+    renameWithRetrySync(tmp, file);
     return true;
   } catch { return false; }
 }
