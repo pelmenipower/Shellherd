@@ -166,3 +166,28 @@ M2 ist ACCEPTED, kein Umsetzer.
 
 Danach `npm run typecheck` und `npx vitest run` ausführen, beide müssen grün sein. Ein erneuter run-app-Lauf ist nicht nötig: M1 ändert `saveFolder` nur strukturell, Verhalten und DOM bleiben gleich. Wer sichergehen will, führt den Block `folder-appearance` erneut aus.
 Keine neuen i18n-Keys, kein CSS, keine Versionsänderung. Die CHANGELOG-Punkte bleiben, die Fixes sind intern bzw. reine Doku-Formatierung.
+
+---
+
+## Nachprüfung
+
+Geprüft: `git diff 27c7ebe HEAD` (Fix-Commits `a7e4040`, `8c8e1ee`). `npx vitest run` auf `folder-edit.test.ts` und `AppearanceFields.test.ts` ergibt 10/10 grün. Typecheck und die volle Suite sind laut Auftrag grün.
+
+| Befund | Status | Beleg |
+|---|---|---|
+| M1 | ADDRESSED | `folder-edit.ts:6-15`: Der Rumpf ist zeichengleich zum alten Callback in `App.tsx` (27c7ebe, Z. 594-604): `rest`-Kopie, `delete` der drei Schlüssel, dieselbe Spread-Reihenfolge, dieselben Bedingungen. `App.tsx:594` ruft `node.type !== 'folder' ? node : applyFolderEdit(node, { name, comment, icon, color })` auf. Signatur, Guard (`!vault \|\| busy \|\| selectedNode?.type !== 'folder'`) und `persistVault` von `saveFolder` sind unverändert, das Verhalten ist also gleich. Der unbenutzte Import `DEFAULT_FOLDER_ICON` wurde entfernt; `FolderNode` wird in `App.tsx:568` weiter gebraucht. `folder-edit.test.ts` deckt alle 4 geforderten Fälle ab, darunter die Byte-Identität per `JSON.stringify` und die `children`-Referenz. |
+| M2 | ACCEPTED | unverändert, wie im Review entschieden |
+| M3 | ADDRESSED | `AppearanceFields.test.ts:33-46`: „Standard“, Regex `<input type="color" id="x-color"`, kein `aria-invalid` ohne Fehler, `aria-invalid="true"` beim Farbfehler, Icon-Fehler mit `x-icon-error` und ohne `x-color-error` |
+| M4 | ADDRESSED | `handbuch.md:54` und `manual.md:55` sind jetzt Leerzeilen, der Wortlaut ist unverändert |
+| M5 | ADDRESSED (mit Rest, siehe N1) | `progress.md:18-27`: Verlauf mit Häkchen und Commits sowie Rulings R1–R10 mit Verweis auf die Validierung, R3 korrigiert |
+
+### Neue Befunde im Fix-Diff
+
+**N1 (Minor) – Die alte „Stand“-Zeile im Ledger widerspricht dem neuen Verlauf.**
+`.superpowers/sdd/2026-12-16-folder-appearance/progress.md:13`: Alle Stufen stehen weiter auf `[ ]`, während `:18-20` sie als erledigt führen.
+Fehlerszenario: Eine fortgesetzte Sitzung liest zuerst „Stand“ und hält Konzept bis Doku für offen.
+Fix: Zeile 13 auf `[x]` bis Doku/Version setzen oder durch einen Verweis auf „Verlauf“ ersetzen. Beim Abschluss außerdem „Fix-Welle“ und „Nachprüfung“ in `:20` abhaken.
+
+Sonst gibt es keine neuen Fehler. Der Fix enthält keinen Main-Code, kein IPC, keine i18n-Keys und kein CSS.
+
+**Urteil: ready to merge.** 4 ADDRESSED (M1, M3, M4, M5), 1 ACCEPTED (M2), 0 NOT ADDRESSED, 1 neuer Minor (N1, nur Ledger).
