@@ -326,6 +326,23 @@ stay open). If several workspaces share a name, for example from older vaults,
 each carries a `duplicate` badge and a hint tells you to rename them or delete
 one. New duplicates can no longer be created.
 
+Every row in `Manage workspaces…` lists the workspace’s connections below the
+summary, in the order of its tabs, each only once, including those in detached
+windows. If a connection is missing from the vault, the row shows
+`deleted connection`. From seven names on, the row shows the first six and
+`+ N more`; a click expands the list, `Show fewer` collapses it again. The names
+are display only; nothing connects from here.
+
+Below that you pick the workspace’s color with the color picker; next to it are
+the value and `Default color` to reset it. The color applies as soon as you
+close the picker. A colored dot then appears before the name in the switcher,
+under `Switch to` and on the welcome page. Workspaces without a color have no
+dot, and their names still line up. The color is pure decoration and does not
+mark a workspace `changed`. Duplicating keeps it, `Save as new workspace…`
+starts without a color, saving and overwriting keep the target’s color. Once a
+workspace has a color, devices running Shellherd 0.42 or older no longer take
+over new states through sync; update all devices to 0.43.
+
 Under `Workspaces`, the welcome page shows `Recently used` first (up to three,
 remembered locally per device and vault, as IDs only and never with names) and
 then `All workspaces`. A click opens the workspace and starts its sessions;

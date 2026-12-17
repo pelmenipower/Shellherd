@@ -2476,13 +2476,19 @@ const blocks = {
     const closeManage = async () => {
       await click(`${DLG} .workspace-manage-footer .primary-button`);
       await waitFor('Verwalten-Dialog zu', `!document.querySelector('${DLG}')`);
-      if (!await evaluate(`document.activeElement?.matches('summary.workspace-save')`)) fail('Verwalten schließen', 'Fokus auf dem Umschalter', 'woanders');
+      try { await waitFor('Fokus auf dem Umschalter', `document.activeElement?.matches('summary.workspace-save')`, { timeout: 3000 }); }
+      catch { fail('Verwalten schließen', 'Fokus auf dem Umschalter', 'woanders'); }
     };
     const manageNames = () => evaluate(`[...document.querySelectorAll('${DLG} .workspace-manage-name')].map(e => e.textContent)`);
-    const rowSummary = name => evaluate(`[...document.querySelectorAll('${DLG} .workspace-manage-list li')].find(l => l.querySelector('.workspace-manage-name')?.textContent === ${J(name)})?.querySelector('small')?.textContent ?? null`);
-    const rowButton = (name, label) => call('eval', `const li = [...document.querySelectorAll('${DLG} .workspace-manage-list li')].find(l => l.querySelector('.workspace-manage-name')?.textContent === ${J(name)});
+    const rowSummary = name => evaluate(`[...document.querySelectorAll('${DLG} .workspace-manage-list > li')].find(l => l.querySelector('.workspace-manage-name')?.textContent === ${J(name)})?.querySelector('small')?.textContent ?? null`);
+    const rowButton = (name, label) => call('eval', `const li = [...document.querySelectorAll('${DLG} .workspace-manage-list > li')].find(l => l.querySelector('.workspace-manage-name')?.textContent === ${J(name)});
       const b = li && [...li.querySelectorAll('.workspace-manage-actions button')].find(b => b.textContent.trim().startsWith(${J(label)}));
       if (!b) throw new Error('Zeilenknopf fehlt: ' + ${J(name)} + ' / ' + ${J(label)}); b.click();`);
+    const ROW = name => `[...document.querySelectorAll('${DLG} .workspace-manage-list > li')].find(l => l.querySelector('.workspace-manage-name')?.textContent === ${J(name)})`;
+    const rowConnections = name => evaluate(`[...(${ROW(name)}?.querySelectorAll('ul.workspace-manage-connections li') ?? [])].map(l => ({ text: l.textContent, missing: l.classList.contains('is-missing') }))`);
+    const rowColorValue = name => evaluate(`${ROW(name)}?.querySelector('.workspace-manage-color .connection-color-value')?.textContent ?? null`);
+    const RGB_BLUE = 'rgb(96, 165, 250)';
+    const dotColor = selector => evaluate(`(() => { const d = document.querySelector(${J(selector)}); return d ? getComputedStyle(d).backgroundColor : null; })()`);
     const deleteRow = async name => {
       await rowButton(name, 'Löschen');
       await waitFor(`Löschrückfrage ${name}`, `document.querySelector('${CONFIRM}')`);
@@ -2525,6 +2531,7 @@ const blocks = {
     };
 
     let seeded = false;
+    let manyTotal = 0;
     try {
       // 1. Tidy up the leftovers of earlier runs.
       await tidy();
@@ -2533,13 +2540,18 @@ const blocks = {
       await click('.lock-button');
       await waitFor('Sperrbildschirm', `document.querySelector('dialog.lock-screen[open]')`);
       try {
-        await call('eval', `const r = await window.desktopApi.unlockVault({ filePath: ${J(VAULT_FILE)}, password: 'synthetic-vault-demo' });
+        manyTotal = await call('eval', `const r = await window.desktopApi.unlockVault({ filePath: ${J(VAULT_FILE)}, password: 'synthetic-vault-demo' });
           const web = r.vault.nodes.find(n => n.name === 'web-01');
           if (!web) throw new Error('web-01 fehlt im Demo-Vault');
           const make = name => ({ id: crypto.randomUUID(), name, layout: { type: 'pane', connectionIds: [web.id] } });
-          await window.desktopApi.saveCurrentVault({ vault: { ...r.vault, workspaces: [...r.vault.workspaces, make('ws-legacy'), make('WS-LEGACY')] }, baseRevision: r.revision });
+          const all = [];
+          const collect = list => { for (const n of list) { if (n.type === 'connection') all.push(n.id); else if (n.children) collect(n.children); } };
+          collect(r.vault.nodes);
+          if (all.length < 7) throw new Error('weniger als 7 Verbindungen im Demo-Vault');
+          const many = { id: crypto.randomUUID(), name: 'ws-legacy-viele', layout: { type: 'pane', connectionIds: all } };
+          await window.desktopApi.saveCurrentVault({ vault: { ...r.vault, workspaces: [...r.vault.workspaces, make('ws-legacy'), make('WS-LEGACY'), many] }, baseRevision: r.revision });
           await window.desktopApi.lockVault();
-          return true;`);
+          return all.length;`);
         seeded = true;
       } catch (error) {
         console.log(`Duplikat-Seed nicht möglich: ${error.message}`);
@@ -2674,36 +2686,96 @@ const blocks = {
       await confirmIfAsked();
       await expectHead('Schritt 7: zurück zu ws-dev', 'ws-dev');
       await waitFor('ws-dev Tabs (zurück)', `${TABS}.length === 3`, { timeout: 20000 });
+      const devTabNames = await tabList();
 
       // 8. Manage dialog.
       await openManage();
       if (!await evaluate(`document.activeElement?.closest('${DLG}') !== null`)) fail('Schritt 8: Fokus im Dialog', 'im Dialog', 'außerhalb');
+      // Connection list in tab order, each once; then the colour (picker input + change, as the native picker fires them).
+      // Tabs of the same connection carry a counter suffix "(n)"; the list shows the connection once.
+      const devTabs = [...new Set(devTabNames.map(n => n.replace(/ \(\d+\)$/, '')))];
+      const devConns = await rowConnections('ws-dev');
+      if (JSON.stringify(devConns.map(c => c.text)) !== J(devTabs) || devConns.some(c => c.missing)) fail('Schritt 8: Verbindungsliste ws-dev', J(devTabs), devConns);
+      await call('eval', `const li = ${ROW('ws-dev')};
+        const input = li?.querySelector('.workspace-manage-color input[type=color]');
+        if (!input) throw new Error('Farbwähler fehlt in der Zeile ws-dev');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '#60a5fa');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));`);
+      try { await waitFor('Farbe #60a5fa gespeichert', `${ROW('ws-dev')}?.querySelector('.connection-color-value')?.textContent === '#60a5fa' && ![...${ROW('ws-dev')}.querySelectorAll('button')].some(b => b.disabled)`, { timeout: 15000 }); }
+      catch { fail('Schritt 8: Farbe setzen', '#60a5fa ohne gesperrte Knöpfe', String(await rowColorValue('ws-dev'))); }
       await rowButton('ws-dev', 'Duplizieren');
       await waitFor('ws-dev Kopie', `[...document.querySelectorAll('${DLG} .workspace-manage-name')].some(e => e.textContent === 'ws-dev Kopie')`);
       if (await head() !== 'ws-dev') fail('Schritt 8a: Kopie wird nicht aktiv', 'Kopf ws-dev', String(await head()));
+      if (await rowColorValue('ws-dev Kopie') !== '#60a5fa') fail('Schritt 8a: Kopie übernimmt die Farbe', '#60a5fa', String(await rowColorValue('ws-dev Kopie')));
+      await closeManage();
+      // Dots: switcher (active ws-dev) and menu (copy coloured, ws-prod empty placeholder, names aligned).
+      if (await dotColor('.workspace-save .workspace-dot') !== RGB_BLUE) fail('Punkt im Umschalter', RGB_BLUE, String(await dotColor('.workspace-save .workspace-dot')));
+      await openMenu();
+      const dots = await evaluate(`(() => {
+        const info = name => {
+          const span = [...document.querySelectorAll('.workspace-menu-entry-name')].find(e => e.textContent === name);
+          const dot = span?.querySelector('.workspace-dot');
+          const text = span && [...span.childNodes].find(n => n.nodeType === 3);
+          const range = document.createRange();
+          if (text) range.selectNodeContents(text);
+          return span ? { dot: !!dot, empty: !!dot?.classList.contains('is-empty'), color: dot ? getComputedStyle(dot).backgroundColor : null, left: text ? range.getBoundingClientRect().left : null } : null;
+        };
+        return { copy: info('ws-dev Kopie'), prod: info('ws-prod') };
+      })()`);
+      if (!dots.copy?.dot || dots.copy.empty || dots.copy.color !== RGB_BLUE) fail('Schritt 8: Punkt „ws-dev Kopie“ im Menü', RGB_BLUE, dots.copy);
+      if (!dots.prod?.dot || !dots.prod.empty) fail('Schritt 8: Platzhalter „ws-prod“ im Menü', '.workspace-dot.is-empty', dots.prod);
+      if (Math.abs(dots.copy.left - dots.prod.left) > 1) fail('Schritt 8: Namen im Menü bündig', 'gleiche linke Kante (±1 px)', dots);
+      await pause(300);
+      await shot('workspace-color');
+      await closeMenu();
+      await openManage();
       await rowButton('ws-dev Kopie', 'Umbenennen');
-      await waitFor('Umbenennen-Feld', `document.querySelector('${DLG} .workspace-manage-list input')`);
-      await fill(`${DLG} .workspace-manage-list input`, 'WS-PROD');
+      await waitFor('Umbenennen-Feld', `document.querySelector('${DLG} .workspace-manage-list input:not([type=color])')`);
+      await fill(`${DLG} .workspace-manage-list input:not([type=color])`, 'WS-PROD');
       await key('Enter');
       await waitFor('Fehler beim Umbenennen', `document.querySelector('${DLG} .field-error')`);
       const renameError = await evaluate(`document.querySelector('${DLG} .field-error').textContent`);
       if (!renameError.includes('Es gibt schon einen Workspace „ws-prod“.')) fail('Schritt 8a: Fehlertext', 'Es gibt schon einen Workspace „ws-prod“.', renameError);
-      if (await evaluate(`document.querySelector('${DLG} .workspace-manage-list input')?.getAttribute('aria-invalid')`) !== 'true') fail('Schritt 8a: Feld', 'aria-invalid="true"', 'fehlt');
+      if (await evaluate(`document.querySelector('${DLG} .workspace-manage-list input:not([type=color])')?.getAttribute('aria-invalid')`) !== 'true') fail('Schritt 8a: Feld', 'aria-invalid="true"', 'fehlt');
       await key('Escape');
       await pause(300);
-      if (await evaluate(`!!document.querySelector('${DLG} .workspace-manage-list input')`)) fail('Schritt 8a: Escape', 'Umbenennen beendet', 'Feld noch da');
+      if (await evaluate(`!!document.querySelector('${DLG} .workspace-manage-list input:not([type=color])')`)) fail('Schritt 8a: Escape', 'Umbenennen beendet', 'Feld noch da');
       if (!await evaluate(`!!document.querySelector('${DLG}')`)) fail('Schritt 8a: Escape', 'Dialog bleibt offen', 'Dialog zu');
-      const activeBadge = await evaluate(`[...document.querySelectorAll('${DLG} .workspace-manage-list li')].find(l => l.querySelector('.workspace-manage-name')?.textContent === 'ws-dev')?.querySelector('.workspace-badge-active')?.textContent ?? null`);
+      const activeBadge = await evaluate(`[...document.querySelectorAll('${DLG} .workspace-manage-list > li')].find(l => l.querySelector('.workspace-manage-name')?.textContent === 'ws-dev')?.querySelector('.workspace-badge-active')?.textContent ?? null`);
       if (activeBadge !== 'aktiv') fail('Schritt 8: Badge am aktiven Workspace', 'aktiv', String(activeBadge));
       if (seeded) {
         const hint = await evaluate(`[...document.querySelectorAll('${DLG} .workspace-duplicate-hint')].map(p => p.textContent)`);
         if (!hint.some(text => /^2 Workspaces heißen „ws-legacy“/i.test(text))) fail('Schritt 8b: Duplikat-Hinweis', '2 Workspaces heißen „ws-legacy“', hint);
         // The demo vault may hold other duplicates (dev/DEV) from older runs, so only the seeded pair is counted.
-        const badges = await evaluate(`[...document.querySelectorAll('${DLG} .workspace-manage-list li')].filter(l => /^ws-legacy$/i.test(l.querySelector('.workspace-manage-name')?.textContent) && l.querySelector('.workspace-badge-duplicate')).length`);
+        const badges = await evaluate(`[...document.querySelectorAll('${DLG} .workspace-manage-list > li')].filter(l => /^ws-legacy$/i.test(l.querySelector('.workspace-manage-name')?.textContent) && l.querySelector('.workspace-badge-duplicate')).length`);
         if (badges !== 2) fail('Schritt 8b: Badges „doppelt“', '2', badges);
       }
-      await pause(300);
-      await shot('workspace-manage');
+      if (seeded) {
+        // 8d: long connection list, first six names, "+ N weitere", expand and collapse (the same button keeps focus).
+        const MORE = `${DLG} .workspace-manage-list > li:has(.workspace-manage-name:text-is("ws-legacy-viele")) .workspace-manage-more`;
+        const rowState = () => evaluate(`(() => { const li = ${ROW('ws-legacy-viele')}; const b = li?.querySelector('.workspace-manage-more'); return { items: li?.querySelectorAll('ul.workspace-manage-connections li').length ?? 0, text: b?.textContent.trim() ?? null, expanded: b?.getAttribute('aria-expanded') ?? null, focused: !!b && document.activeElement === b }; })()`);
+        const reveal = () => call('eval', `${ROW('ws-legacy-viele')}?.querySelector('.workspace-manage-more')?.scrollIntoView({ block: 'center' });`);
+        await reveal();
+        await pause(300);
+        const folded = await rowState();
+        if (folded.items !== 6 || folded.text !== `+ ${manyTotal - 6} weitere` || folded.expanded !== 'false') fail('Schritt 8d: eingeklappt', `6 Namen, „+ ${manyTotal - 6} weitere“, aria-expanded=false`, folded);
+        await click(MORE);
+        await pause(300);
+        await reveal();
+        const unfolded = await rowState();
+        if (unfolded.items !== manyTotal || unfolded.text !== 'Weniger anzeigen' || unfolded.expanded !== 'true' || !unfolded.focused) fail('Schritt 8d: aufgeklappt', `${manyTotal} Namen, „Weniger anzeigen“, aria-expanded=true, Fokus am Knopf`, unfolded);
+        await pause(300);
+        await shot('workspace-manage');
+        await click(MORE);
+        await pause(300);
+        const again = await rowState();
+        if (again.items !== 6) fail('Schritt 8d: wieder eingeklappt', '6 Namen', again);
+      } else {
+        console.log('Lange Verbindungsliste übersprungen (kein Seed)');
+        await pause(300);
+        await shot('workspace-manage');
+      }
       await deleteRow('ws-dev Kopie');
       await waitFor('ws-dev Kopie weg', `![...document.querySelectorAll('${DLG} .workspace-manage-name')].some(e => e.textContent === 'ws-dev Kopie')`);
       await closeManage();
@@ -2719,6 +2791,10 @@ const blocks = {
       if (recentHead !== 'Zuletzt benutzt') fail('Schritt 9: Überschrift', 'Zuletzt benutzt', String(recentHead));
       const firstRecent = await evaluate(`document.querySelector('${WELCOME} .welcome-list button strong')?.textContent ?? null`);
       if (!firstRecent?.startsWith('ws-dev')) fail('Schritt 9: erster Eintrag „Zuletzt benutzt“', 'ws-dev', String(firstRecent));
+      const welcomeDots = await evaluate(`[...document.querySelectorAll('${WELCOME} .welcome-list button strong')].map(s => { const d = s.querySelector('.workspace-dot'); return { name: s.textContent, dot: !!d, empty: !!d?.classList.contains('is-empty'), color: d ? getComputedStyle(d).backgroundColor : null }; })`);
+      const devDot = welcomeDots.find(w => w.name.startsWith('ws-dev'));
+      if (!devDot?.dot || devDot.empty || devDot.color !== RGB_BLUE) fail('Schritt 9: Punkt „ws-dev“ auf der Willkommensseite', RGB_BLUE, welcomeDots);
+      if (!welcomeDots.some(w => w.dot && w.empty)) fail('Schritt 9: Eintrag ohne Farbe', '.workspace-dot.is-empty', welcomeDots);
       await pause(300);
       await shot('welcome-workspaces');
       await click(`${WELCOME} .welcome-list button:has-text("ws-dev")`);
@@ -2730,8 +2806,19 @@ const blocks = {
       await waitFor('Sperrbildschirm', `document.querySelector('dialog.lock-screen[open]')`);
       await unlockUi();
       await expectHead('Schritt 10: Kopf nach dem Entsperren', 'ws-dev');
+      if (await dotColor('.workspace-save .workspace-dot') !== RGB_BLUE) fail('Schritt 10: Punkt nach dem Entsperren', RGB_BLUE, String(await dotColor('.workspace-save .workspace-dot')));
       await pause(300);
       await shot('workspace-unlocked');
+
+      // 10b. Reset the colour: "Standardfarbe" removes it and the dot.
+      await openManage();
+      await call('eval', `const b = [...(${ROW('ws-dev')}?.querySelectorAll('.workspace-manage-color button') ?? [])].find(b => b.textContent.trim() === 'Standardfarbe');
+        if (!b || b.disabled) throw new Error('Knopf „Standardfarbe“ fehlt oder ist gesperrt'); b.click();`);
+      try { await waitFor('Farbe zurückgesetzt', `${ROW('ws-dev')}?.querySelector('.connection-color-value')?.textContent === 'Standard'`, { timeout: 15000 }); }
+      catch { fail('Zurücksetzen', 'Wert „Standard“', String(await rowColorValue('ws-dev'))); }
+      await pause(300);
+      await closeManage();
+      if (await evaluate(`!!document.querySelector('.workspace-save .workspace-dot')`)) fail('Zurücksetzen: Punkt im Umschalter', 'kein Punkt', 'noch da');
     } finally {
       // 11. Clean-up: scene workspaces (including the seeded duplicates) and tabs.
       const cleanup = async (what, action) => { try { await action(); } catch (error) { console.error(`Aufräumen (${what}): ${error.message}`); } };

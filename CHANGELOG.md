@@ -11,7 +11,9 @@ Jede Version braucht hier einen Abschnitt `## [x.y.z] – JJJJ-MM-TT`; der Build
 - Neu: „Workspaces verwalten …“ zum Umbenennen, Duplizieren (ohne Fenster), Öffnen und Löschen. Gleich benannte Workspaces aus älteren Vaults sind mit „doppelt“ markiert und mit einem Hinweis versehen.
 - Neu: Die Willkommensseite zeigt unter „Workspaces“ zuerst „Zuletzt benutzt“ (bis zu drei, lokal je Gerät und Vault, nur als IDs) und danach „Alle Workspaces“. Nichts öffnet sich ohne Klick.
 - Neu: Strg+Umschalt+S speichert den aktiven Workspace; ohne aktiven öffnet es „Als neuen Workspace speichern …“.
-- Hinweis zum Sync: Keine Änderung am Vault-Format; Geräte mit Shellherd 0.42 bleiben kompatibel.
+- Neu: Workspaces haben eine eigene Farbe. Unter „Workspaces verwalten …“ wählst du sie je Workspace mit dem Farbwähler oder setzt sie mit „Standardfarbe“ zurück. Ein farbiger Punkt steht dann vor dem Namen im Umschalter, unter „Wechseln zu“ und auf der Willkommensseite. Duplizieren übernimmt die Farbe.
+- Neu: Jede Zeile unter „Workspaces verwalten …“ zeigt die Verbindungen des Workspace in der Reihenfolge seiner Tabs, gelöschte als „gelöschte Verbindung“. Ab sieben Namen kürzt „+ N weitere“ die Liste; ein Klick klappt sie auf.
+- Hinweis zum Sync: Sobald ein Workspace eine eigene Farbe hat, übernehmen Geräte mit Shellherd 0.42 oder älter keine neuen Stände mehr. Sie melden übersprungene, nicht lesbare Objekte und später einen Fehler zur verschlüsselten Historie. Bring alle Geräte auf 0.43.
 
 ## [0.42.0] – 2026-12-16
 

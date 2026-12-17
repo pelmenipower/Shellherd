@@ -11,7 +11,9 @@ Every version needs a section `## [x.y.z] – YYYY-MM-DD` here; the build fails 
 - New: “Manage workspaces…” to rename, duplicate (without windows), open and delete. Workspaces with the same name from older vaults are marked “duplicate” and come with a hint.
 - New: Under “Workspaces”, the welcome page shows “Recently used” first (up to three, local per device and vault, IDs only) and then “All workspaces”. Nothing opens without a click.
 - New: Ctrl+Shift+S saves the active workspace; without one it opens “Save as new workspace…”.
-- Sync note: No change to the vault format; devices running Shellherd 0.42 stay compatible.
+- New: Workspaces have their own color. Under “Manage workspaces…” you pick it per workspace with the color picker or reset it with “Default color”. A colored dot then appears before the name in the switcher, under “Switch to” and on the welcome page. Duplicating keeps the color.
+- New: Every row under “Manage workspaces…” lists the workspace’s connections in the order of its tabs, deleted ones as “deleted connection”. From seven names on, “+ N more” shortens the list; a click expands it.
+- Sync note: As soon as a workspace has its own color, devices running Shellherd 0.42 or older no longer take over new states. They report skipped, unreadable objects and later an error about the encrypted history. Update all devices to 0.43.
 
 ## [0.42.0] – 2026-12-16
 

@@ -342,6 +342,24 @@ gleich, etwa aus älteren Vaults, trägt jeder das Zeichen `doppelt`, und ein
 Hinweis erklärt, dass du sie umbenennen oder einen löschen sollst. Neue
 Duplikate lassen sich nicht mehr anlegen.
 
+Jede Zeile in `Workspaces verwalten …` zeigt unter der Zusammenfassung die
+Verbindungen des Workspace in der Reihenfolge seiner Tabs, jede nur einmal,
+auch die aus Nebenfenstern. Fehlt eine Verbindung im Vault, steht dort
+`gelöschte Verbindung`. Ab sieben Namen zeigt die Zeile die ersten sechs und
+`+ N weitere`; ein Klick klappt die Liste auf, `Weniger anzeigen` klappt sie
+wieder zu. Die Namen sind nur Anzeige, von hier aus wird nichts verbunden.
+
+Darunter wählst du die Farbe des Workspace mit dem Farbwähler; daneben stehen
+der Wert und `Standardfarbe` zum Zurücksetzen. Die Farbe gilt, sobald du den
+Farbwähler schließt. Ein farbiger Punkt steht dann vor dem Namen im Umschalter,
+unter `Wechseln zu` und auf der Willkommensseite. Workspaces ohne Farbe haben
+keinen Punkt, ihre Namen stehen trotzdem bündig. Die Farbe ist reiner Schmuck
+und macht einen Workspace nicht `geändert`. Duplizieren übernimmt sie,
+`Als neuen Workspace speichern …` beginnt ohne Farbe, Speichern und
+Überschreiben behalten die Farbe des Ziels. Im Sync übernehmen Geräte mit
+Shellherd 0.42 oder älter keine neuen Stände mehr, sobald ein Workspace eine
+Farbe hat; bring dann alle Geräte auf 0.43.
+
 Die Willkommensseite zeigt unter `Workspaces` zuerst `Zuletzt benutzt` (bis zu
 drei, pro Gerät und Vault lokal gemerkt, nur als IDs, nie mit Namen) und danach
 `Alle Workspaces`. Ein Klick öffnet den Workspace und startet dessen Sessions;

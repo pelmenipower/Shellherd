@@ -150,7 +150,7 @@ Main setzt `nativeTheme.themeSource` aus `settings.json`. Der Renderer liest das
 
 | Name | Rolle | Wert | Beispiel |
 |---|---|---|---|
-| `--size-dot` | das eine Statuspunkt-Maß | `8px` | `.toast-dot`, `.connect-error-dot`, `.kube-dot`, Terminal-Tab-Punkt |
+| `--size-dot` | das eine Statuspunkt-Maß | `8px` | `.toast-dot`, `.connect-error-dot`, `.kube-dot`, Terminal-Tab-Punkt, `.workspace-dot` |
 | `--toast-text-min` | Mindestbreite des Meldungstexts, bevor die Knöpfe in eine zweite Zeile rücken | `200px` | `.toast-text` |
 | `--input-number` | Breite kurzer Zahlenfelder in den Einstellungen | `calc(6ch + 2 * var(--space-8) + 2px)` | `.settings-number input` |
 | `--notice-ttl-info` | Anzeigedauer einer Info-Meldung (Ablaufbalken) | `5000ms` | `.toast[data-tone='info'] .toast-bar` |
@@ -360,11 +360,11 @@ Die Suchleiste (`.terminal-search`) sitzt oben im Terminal-Panel, auch in Dock-T
 - Die Bühnenflächen `.terminal-panel`, `.terminal-container`, `.split-terminal-stage`, `.rdp-surface` und `.kube-dock-terminal` bekommen weder `transform` noch `transition`, `animation`, `filter` oder `will-change`.
 - Warteanzeigen erscheinen erst nach 400 ms; was schneller fertig ist, flackert nicht.
 - Kupfer ist nie ein Zustand, Gelb ist nie ein Akzent.
-- Ein Statuspunkt-Maß: `--size-dot`. Punkte sind Kreise aus `currentColor` oder einer Zustandsfarbe, nie ein Textglyph „●“.
+- Ein Statuspunkt-Maß: `--size-dot`. Punkte sind Kreise aus `currentColor` oder einer Zustandsfarbe, nie ein Textglyph „●“. Einzige Ausnahme ist der Workspace-Punkt (`.workspace-dot`): Schmuck in der Nutzerfarbe, nie Zustand; ohne Farbe hält `.workspace-dot.is-empty` den Platz (`visibility: hidden`), damit Namen fluchten.
 - Chevrons sind SVG (`<path d="m5 9 7 7 7-7"/>`, 12 px, `aria-hidden`); die Richtung kippt die Klasse `.chevron.is-up` (`rotate(180deg)`) ohne Transition. Sortier- und Gruppen-Glyphen in Tabellen bleiben Text.
 - Erlaubte Farbausnahmen außerhalb von CSS:
-  - `ConnectionIcon.tsx`, `FolderIcon.tsx`: die vom Nutzer gewählte Verbindungs- bzw. Ordnerfarbe (Daten, nur gültiges `#RRGGBB` bei Ordnern).
-  - `AppearanceFields.tsx` (`APPEARANCE_PICKER_FALLBACK`): der Startwert `#aeb3bc` für `input[type=color]`, der Hex braucht und `--color-text-muted` entspricht.
+  - `ConnectionIcon.tsx`, `FolderIcon.tsx`, `WorkspaceDot.tsx`: die vom Nutzer gewählte Verbindungs-, Ordner- bzw. Workspace-Farbe (Daten, nur gültiges `#RRGGBB` bei Ordnern und Workspaces; der Workspace-Punkt bekommt sie als `color` und malt mit `currentColor`).
+  - `ColorField.tsx` (`APPEARANCE_PICKER_FALLBACK`, von `AppearanceFields.tsx` weiter exportiert): der Startwert `#aeb3bc` für `input[type=color]`, der Hex braucht und `--color-text-muted` entspricht.
   - `terminal-theme.ts`: die xterm-Farben kommen aus den Tokens; die Fallbacks sind die Tokenwerte und werden vom Test geprüft.
   - `src/main/index.ts`: `backgroundColor` des Fensters vor dem ersten Frame (`#0e141e` dunkel = `--color-bg-app`, `#f1eee9` hell).
 - Benannte Farben (`red`, `white` und so weiter) prüft der Lint nicht, sie sind trotzdem verboten.
