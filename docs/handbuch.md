@@ -120,6 +120,7 @@ Einstellungen → Vault → `Mit Windows Hello entsperren (PIN, Gesicht oder Fin
 | `Strg+Umschalt+Tab` | Vorherigen Tab im fokussierten Bereich wählen |
 | `Strg+Umschalt+T` | Verbindungsauswahl des fokussierten Bereichs öffnen |
 | `Strg+Umschalt+W` | Aktiven Tab des fokussierten Bereichs schließen (mit Rückfrage) |
+| `Strg+Umschalt+S` | Aktiven Workspace speichern (ohne aktiven: als neuen speichern) |
 
 `Strg+F`, `Strg+T` und `Strg+W` bleiben der Shell (ein Zeichen vor, Zeichen tauschen, Wort löschen), deshalb die Umschalt-Varianten. Die Tab-Kürzel wirken nicht, solange ein Dialog offen ist oder du in einem Textfeld tippst; im Terminal selbst funktionieren sie. `Strg+Umschalt+T` und `Strg+Umschalt+W` wiederholen sich nicht, wenn du die Taste gedrückt hältst.
 
@@ -294,17 +295,58 @@ Das Maximieren-Symbol vergrößert einen Bereich vorübergehend. Diese Aktionen
 erhalten laufende Sessions und ihre Terminalausgabe. Im kleinen Fenster füllt
 der Editor den Arbeitsbereich, während die Terminals im Hintergrund weiterlaufen.
 
-`Speichern` in der Kopfzeile aktualisiert den aktiven Workspace oder fragt beim
-ersten Speichern nach einem Namen. Änderungen sind dort mit `geändert` markiert.
-Das Workspace-Menü enthält Öffnen, Umbenennen, Löschen und `Speichern unter …`.
-Gespeichert werden die Aufteilung, Größenverhältnisse, Verbindungsreferenzen
-und aktive Verbindung je Bereich im verschlüsselten Vault. Terminalausgabe
-wird nicht gespeichert. `Speichern unter …` erstellt eine weitere Definition;
-die Auswahl im Menü ändert den aktiven Workspace erst beim Öffnen.
-`Workspace öffnen` ersetzt die aktuellen Tabs und startet maximal 16 Sessions.
-Bei laufenden Sessions erscheint entsprechend der Vault-Einstellung eine
-Bestätigung. `Workspace schließen` beendet alle Tabs, erhält aber das gespeicherte
-Layout. `Workspace löschen` entfernt nur die gespeicherte Definition.
+Die Kopfzeile zeigt links den Umschalter mit dem Namen des aktiven Workspace
+oder `Kein Workspace`. Es ist immer höchstens ein Workspace aktiv. Nach dem
+Öffnen eines Vaults, nach dem Start und nach einem Vault-Wechsel ist keiner
+aktiv; ein Workspace öffnet sich nie von selbst. Ist der aktive Workspace
+verändert (andere Tabs, Anordnung oder Größen), steht dahinter `geändert`.
+Änderungen an Nebenfenstern erkennt die Markierung nicht.
+
+Das Menü des Umschalters enthält:
+
+- `Speichern` (nur mit aktivem Workspace, `Strg+Umschalt+S`) aktualisiert den
+  aktiven Workspace. Es ist auch ohne `geändert` aktiv, damit auch Änderungen an
+  Nebenfenstern gespeichert werden können.
+- `Als neuen Workspace speichern …` fragt nach einem Namen. Ohne aktiven
+  Workspace öffnet `Strg+Umschalt+S` dieses Formular. Ein Name darf höchstens
+  60 Zeichen haben und ist eindeutig, ohne Rücksicht auf Groß- und
+  Kleinschreibung (`dev` und `DEV` sind derselbe Name). Gibt es den Namen schon,
+  bietet das Formular `„dev“ überschreiben` an; Name, Position und Kommentar des
+  Ziels bleiben, nur Anordnung, Ansichten und Fenster werden ersetzt.
+- `Workspace schließen`.
+- `Wechseln zu` listet die anderen Workspaces, nach Name sortiert.
+- `Workspaces verwalten …` öffnet den Verwaltungsdialog.
+
+Speichern ist gesperrt, solange keine speicherbare Verbindung offen ist
+(Willkommens-Tab, lokale Container-Tabs und Pod-Popouts zählen nicht).
+Gespeichert werden die Aufteilung, Größenverhältnisse, Verbindungsreferenzen,
+Ansichten, aktive Verbindung je Bereich und Nebenfenster im verschlüsselten
+Vault. Terminalausgabe wird nicht gespeichert. `Workspace öffnen` ersetzt die
+aktuellen Tabs und startet maximal 16 Sessions.
+
+Beim Wechseln und beim Schließen schützt Shellherd deine Änderungen: Ist der
+aktive Workspace `geändert`, fragt ein Dialog mit drei Knöpfen: `Abbrechen`,
+`Ohne Speichern wechseln` (bzw. `schließen`) und `Speichern und wechseln`
+(bzw. `schließen`). Scheitert das Speichern, wechselt Shellherd nicht. Ohne
+Änderungen erscheint nur bei laufenden Sessions eine Bestätigung, gemäß der
+Vault-Einstellung. `Workspace schließen` beendet alle Tabs, erhält das gespeicherte
+Layout und zeigt den Willkommens-Tab; die Kopfzeile zeigt wieder `Kein Workspace`.
+Wählst du den aktiven Workspace erneut, lädt Shellherd seinen gespeicherten
+Stand neu.
+
+`Workspaces verwalten …` listet alle Workspaces mit Zusammenfassung. Dort
+benennst du um (Enter bestätigt, Escape bricht ab), duplizierst
+(`<Name> Kopie`, ohne Fenster, die Kopie wird nicht aktiv), öffnest und löschst
+(mit Rückfrage; Tabs und Sitzungen bleiben offen). Heißen mehrere Workspaces
+gleich, etwa aus älteren Vaults, trägt jeder das Zeichen `doppelt`, und ein
+Hinweis erklärt, dass du sie umbenennen oder einen löschen sollst. Neue
+Duplikate lassen sich nicht mehr anlegen.
+
+Die Willkommensseite zeigt unter `Workspaces` zuerst `Zuletzt benutzt` (bis zu
+drei, pro Gerät und Vault lokal gemerkt, nur als IDs, nie mit Namen) und danach
+`Alle Workspaces`. Ein Klick öffnet den Workspace und startet dessen Sessions;
+nichts öffnet sich ohne Klick.
+
 Mehrere Tabs derselben Verbindung werden wiederhergestellt; ihre aktive Instanz
 wird innerhalb eines Bereichs auf die erste Instanz dieser Verbindung gesetzt.
 

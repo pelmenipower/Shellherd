@@ -4,6 +4,15 @@ All notable changes to Shellherd (called Terminus up to 0.9.0). Version numbers 
 MAJOR for incompatible changes (e.g. to the vault format), MINOR for new features, PATCH for bug fixes.
 Every version needs a section `## [x.y.z] – YYYY-MM-DD` here; the build fails otherwise.
 
+## [0.43.0] – 2026-12-17
+
+- New: The workspace switcher in the header shows the active workspace or “No workspace” and marks changes with “changed”. The menu offers Save, “Save as new workspace…”, Close, “Switch to” and “Manage workspaces…”. Workspace names are at most 60 characters long and unique regardless of case; an existing name can be overwritten deliberately.
+- New: When switching and closing, a dialog with three buttons (“Cancel”, “… without saving”, “Save and …”) protects against lost changes. If saving fails, Shellherd does not switch.
+- New: “Manage workspaces…” to rename, duplicate (without windows), open and delete. Workspaces with the same name from older vaults are marked “duplicate” and come with a hint.
+- New: Under “Workspaces”, the welcome page shows “Recently used” first (up to three, local per device and vault, IDs only) and then “All workspaces”. Nothing opens without a click.
+- New: Ctrl+Shift+S saves the active workspace; without one it opens “Save as new workspace…”.
+- Sync note: No change to the vault format; devices running Shellherd 0.42 stay compatible.
+
 ## [0.42.0] – 2026-12-16
 
 - New: Folders have their own icon and color. Under right-click → “Edit…” the folder editor shows the “Icon and color” block with 20 icons (all connection icons plus twelve more such as Company, Star or Archive) and the color picker. The color only tints the folder icon in the tree; connections inside the folder keep their own look.

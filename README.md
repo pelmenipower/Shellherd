@@ -34,7 +34,7 @@ All windows now run under a Content Security Policy with deny-by-default permiss
 - **Tabbed connection editor** – name on top, then tabs for connection, session, forwards, cluster and general, each type showing only what it needs; errors jump to the field in its tab, and Delete sits in the bar.
 - **Port forwards** – local, remote and SOCKS forwards per SSH connection, started and stopped from the terminal tab.
 - **Root shell and start commands** – per SSH connection, become root with `sudo -i` after login and type start commands, one line each.
-- **Split views and workspaces** – drag tabs into up to four panes, rename tabs and views, and save the layout as a named workspace.
+- **Split views and workspaces** – drag tabs into up to four panes, rename tabs and views, save the layout as a named workspace, switch between workspaces and manage them in one place.
 - **Remote Desktop (RDP, Windows)** – embedded in a tab, no extra install, including shortcuts like Ctrl+Alt+Del.
 - **SFTP file browser** – two-pane, WinSCP style (go to path, filter, hide dotfiles), with a transfer queue, edit-and-upload for remote files and Auto-Upload that mirrors a local folder to the server while the view is open. Every SSH host in the sidebar has an **SFTP** entry that opens it without a terminal session. Transfers keep many requests in flight, resume where they stopped and can be verified by SHA-256 checksum. Edit remote files in a local text editor; remote scripts are opened as text.
 - **Docker and Podman** – a container view per SSH host or for the local machine: containers, images, volumes and networks with filters, logs, shell and inspect; logs and shell also open as tabs of their own.

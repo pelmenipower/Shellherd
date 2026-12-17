@@ -55,9 +55,9 @@ Maße stehen seit Stufe 2 nur noch als Token im CSS. Erlaubte Literale: 0, 1 px,
 | `--color-match-current-bg` | aktueller Suchtreffer in der Liste „Logs aller Pods“ (im Terminal liegt die Auswahl `--color-selection-bg` darüber) | `#7a5c08` | Suche in Logs |
 | `--color-match-current-border` | Rand des aktuellen Treffers (xterm `activeMatchBorder`, `outline` der Liste) | `#facc15` | Suche in Logs |
 | `--color-ok` | Zustand gut | `#4ade80` | Status-Punkt |
-| `--color-warn` | Zustand Warnung | `#facc15` | Status-Punkt |
+| `--color-warn` | Zustand Warnung (auch Badge „doppelt“) | `#facc15` | Status-Punkt, `.workspace-badge-duplicate` |
 | `--color-warn-border` | Rand einer Warnung | `#6b5a12` | Banner |
-| `--color-warn-bg` | Warn-Fläche (Cluster-Leiste beim Neuverbinden) | `#2a2614` | `.kube-connbar-warn` |
+| `--color-warn-bg` | Warn-Fläche (Cluster-Leiste beim Neuverbinden, Duplikat-Hinweis der Workspaces) | `#2a2614` | `.kube-connbar-warn`, `.workspace-duplicate-hint` |
 | `--color-ok-bg` | Erfolgs-Fläche (Cluster-Leiste „Wieder verbunden“) | `#16261f` | `.kube-connbar-ok` |
 | `--color-danger` | Gefahr (Text) | `#fda4af` | Fehlertext |
 | `--color-danger-strong` | Gefahr (Punkte, Icons) | `#fb7185` | Status-Punkt |
@@ -287,7 +287,7 @@ Neue Bewegung braucht einen Eintrag in dieser Tabelle. Maßstab sind Häufigkeit
 | Hilfe-Overlay Kube/Container (`.kube-modal`) | Taste `?` | nicht | Tastatur | liegt auf `--layer-modal`, über dem App-Kopf | – |
 | Kontextmenü (`.context-menu`) | zig/Tag, Shift+F10 und Menütaste | nicht | Tastatur-erreichbar, hoher Takt | Schatten `--shadow-overlay` | – |
 | Verbindungs-Picker (`.connection-picker`) | gelegentlich, nur Klick | animieren, nur Enter | Herkunft zeigen | `@starting-style` mit `opacity` und `scale(.97)`, `--ease-out`, `--dur-popover`. Der Origin ist der Auslöser: Mitte des „+“-Knopfes auf der zugewandten Kante, nach unten `top`, nach oben `bottom`. Kein Exit, kein `overlay`, kein `display`-Übergang (K3, K4). Das native RDP-Fenster würde den Fade-out abschneiden | nur `opacity` |
-| Workspace-Menü (`.workspace-menu-content`) | gelegentlich, Klick | animieren | harten Wechsel vermeiden | Keyframes `workspace-menu-in` (`opacity`, `translateY(-4px)`), `--ease-out`, `--dur-popover`. Der Inhalt bleibt im `<details>` gemountet, deshalb startet ein Keyframe bei jedem `[open]` verlässlich, `@starting-style` nicht (B1). Kein Exit | Keyframe `workspace-menu-fade`, nur `opacity` |
+| Workspace-Menü (`.workspace-menu-content`) | gelegentlich, Klick | animieren | harten Wechsel vermeiden | Keyframes `workspace-menu-in` (`opacity`, `translateY(-4px)`), `--ease-out`, `--dur-popover`. Der Inhalt bleibt im `<details>` gemountet, deshalb startet ein Keyframe bei jedem `[open]` verlässlich, `@starting-style` nicht (B1). Kein Exit. `role="menu"` sitzt im Inhalt, der Umschalter bleibt `<details>` | Keyframe `workspace-menu-fade`, nur `opacity` |
 | Layout-Menü (`.pane-layout-menu`) | gelegentlich, Button | animieren | wie oben | `@starting-style` mit `opacity` und `scale(.97)`, `--ease-out`, `--dur-popover`, Origin `top right` | nur `opacity` |
 | Datei-Drop-Hinweis (`.file-drop-hint`) | selten | animieren | harten Wechsel vermeiden | `@starting-style` mit `opacity` und `translate(-50%, -8px)`, `--ease-out`, `--dur-hint` | nur `opacity` |
 | Meldung ein/aus (`.toast`, alle drei Stufen) | gelegentlich, Ereignisse, nie per Taste | animieren, Herkunft von unten | `opacity`, `translateY(100%)→0`, `--ease-out`, Eintritt per `@starting-style` mit `--dur-toast` (220 ms), Austritt über `.is-closing` mit `--dur-fade` (150 ms) | nur `opacity` |
@@ -329,7 +329,7 @@ Neue Bewegung braucht einen Eintrag in dieser Tabelle. Maßstab sind Häufigkeit
 
 ### Ausnahmeliste für das Druck-Feedback
 
-Das Druck-Feedback steht als eine einzige Regel am Ende von `styles.css`. Sie nimmt diese flachen Elemente per `:not()` aus: `:disabled`, `[role='tab']` (Terminal-Tab, View-Tab, Kube-Art, Dock-Tab), `[role='menuitem']`, `.tree-toggle`, `.tree-node-button`, `.root-row`, `.welcome-list button`, `.kube-crumb`, `.kube-link`, `.kube-filter-chip`, `.kube-logs-chip`, `.kube-node`, `.kube-dock-format button`, `.link-button`, `.version-button`, `.update-button`, `.connection-picker-option`, `.workspace-definition-actions button`, `.workspace-current-actions button`, `.pane-layout-menu button`, `.file-row-head button` , `.file-path nav button` und `.recent-vault-open`. Es gibt keine Override-Regel und damit keinen Spezifitätswettlauf, denn `styles.css` steht im Bundle zuletzt. Neue flache Druckelemente kommen in diese Liste.
+Das Druck-Feedback steht als eine einzige Regel am Ende von `styles.css`. Sie nimmt diese flachen Elemente per `:not()` aus: `:disabled`, `[role='tab']` (Terminal-Tab, View-Tab, Kube-Art, Dock-Tab), `[role='menuitem']`, `.tree-toggle`, `.tree-node-button`, `.root-row`, `.welcome-list button`, `.kube-crumb`, `.kube-link`, `.kube-filter-chip`, `.kube-logs-chip`, `.kube-node`, `.kube-dock-format button`, `.link-button`, `.version-button`, `.update-button`, `.connection-picker-option`, `.pane-layout-menu button`, `.file-row-head button` , `.file-path nav button` und `.recent-vault-open`. Es gibt keine Override-Regel und damit keinen Spezifitätswettlauf, denn `styles.css` steht im Bundle zuletzt. Neue flache Druckelemente kommen in diese Liste.
 
 ## Meldungen
 
