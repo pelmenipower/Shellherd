@@ -89,6 +89,8 @@ const equal = (a: Json | undefined, b: Json | undefined) => canonical(a) === can
 const copy = <T>(value: T): T => structuredClone(value);
 const guard = (value: Json) => createHash('sha256').update(canonical(value)).digest('hex');
 const metadata = new Set(['name', 'comment', 'tags', 'color', 'icon']);
+const workspaceMetadata = ['color'] as const;
+const workspaceCore = (value: Json): Json => Object.fromEntries(Object.entries(object(value)).filter(([key]) => !(workspaceMetadata as readonly string[]).includes(key))) as ObjectValue;
 interface FlatNode { parent: string | null; data: ObjectValue }
 function flatten(document: ObjectValue): { nodes: Map<string, FlatNode>; orders: Map<string | null, string[]> } {
   const nodes = new Map<string, FlatNode>(); const orders = new Map<string | null, string[]>();
@@ -333,7 +335,16 @@ export function mergePortableVaults(baseInput: unknown, leftInput: unknown, righ
   for (const id of new Set(workspaces.flatMap(w => [...w.keys()]))) {
     const [b, l, r] = workspaces.map(w => w.get(id));
     if (!b && l && r) { conflicts.push({ scope: 'workspace', id, field: 'id-collision' }); continue; }
-    const value = pick(b, l, r, { scope: 'workspace', id }); if (value !== undefined) ws.set(id, value);
+    if (!b || !l || !r) { const value = pick(b, l, r, { scope: 'workspace', id }); if (value !== undefined) ws.set(id, value); continue; }
+    // Layout, views, name and comment stay atomic; only the colour merges field-wise.
+    const selected = pick(workspaceCore(b), workspaceCore(l), workspaceCore(r), { scope: 'workspace', id });
+    if (selected === undefined) continue;
+    const record = object(selected);
+    for (const key of workspaceMetadata) {
+      const value = pick(object(b)[key], object(l)[key], object(r)[key], { scope: 'workspace', id, field: key });
+      if (value !== undefined) record[key] = value;
+    }
+    ws.set(id, record);
   }
   // Keep deliberate unilateral ordering. Concurrent additions/moves append by stable ID.
   function order(b: string[], l: string[], r: string[], final: string[], id: string): string[] {

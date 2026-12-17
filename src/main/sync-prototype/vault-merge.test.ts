@@ -129,6 +129,55 @@ describe('experimental real Vault three-way adapter', () => {
     expect(merge(b, l, r).conflicts).toContainEqual({ scope: 'workspace', id: b.workspaces[0].id });
   });
 
+  describe('workspace colour', () => {
+    const wsId = (v: Vault) => v.workspaces[0].id;
+    it('merges a colour with a rename without conflict', () => {
+      const b = fixture(); const l = structuredClone(b); const r = structuredClone(b);
+      l.workspaces[0].color = '#60a5fa'; r.workspaces[0].name = 'Renamed';
+      const result = merge(b, l, r);
+      expect(result.conflicts).toEqual([]);
+      expect(materializeVault(result.portable!).vault!.workspaces[0]).toMatchObject({ color: '#60a5fa', name: 'Renamed' });
+    });
+    it('merges a colour with a layout change without conflict', () => {
+      const b = fixture(); const l = structuredClone(b); const r = structuredClone(b);
+      l.workspaces[0].color = '#60a5fa';
+      if (r.workspaces[0].layout.type === 'pane') { r.workspaces[0].layout.connectionIds.push('db'); r.workspaces[0].layout.activeConnectionId = 'db'; }
+      const result = merge(b, l, r);
+      expect(result.conflicts).toEqual([]);
+      const ws = materializeVault(result.portable!).vault!.workspaces[0];
+      expect(ws.color).toBe('#60a5fa');
+      expect(ws.layout).toEqual(r.workspaces[0].layout);
+    });
+    it('reports different colours as a field conflict', () => {
+      const b = fixture(); const l = structuredClone(b); const r = structuredClone(b);
+      l.workspaces[0].color = '#60a5fa'; r.workspaces[0].color = '#f87171';
+      const result = merge(b, l, r);
+      expect(result.conflicts).toContainEqual({ scope: 'workspace', id: wsId(b), field: 'color' });
+      expect(result.portable).toBeNull();
+    });
+    it('removes the colour key when one side resets it', () => {
+      const b = fixture(); b.workspaces[0].color = '#60a5fa';
+      const l = structuredClone(b); const r = structuredClone(b);
+      delete l.workspaces[0].color;
+      const result = merge(b, l, r);
+      expect(result.conflicts).toEqual([]);
+      expect(materializeVault(result.portable!).vault!.workspaces[0]).not.toHaveProperty('color');
+    });
+    it('keeps delete versus colour edit a workspace conflict', () => {
+      const b = fixture(); const l = structuredClone(b); const r = structuredClone(b);
+      l.workspaces = []; r.workspaces[0].color = '#60a5fa';
+      expect(merge(b, l, r).conflicts).toContainEqual({ scope: 'workspace', id: wsId(b) });
+    });
+    it('round-trips a coloured workspace', () => {
+      const v = fixture(); v.workspaces[0].color = '#60a5fa';
+      expect(materializeVault(portable(v), splitVaultForSync(v).local).vault).toEqual(v);
+    });
+    it('rejects unknown workspace fields as a 0.42 device sees the colour', () => {
+      const v = fixture(); (v.workspaces[0] as unknown as Record<string, unknown>).badge = 'x';
+      expect(() => portable(v)).toThrow(/Unsupported/);
+    });
+  });
+
   it('rejects unknown fields, duplicates, foreign Vaults, excessive nesting and broken source references', () => {
     const b = fixture(); const unknown = structuredClone(b) as Vault & { futureSecrets: string };
     unknown.futureSecrets = 'MUST_NOT_BE_SILENTLY_DROPPED';

@@ -229,6 +229,8 @@ export interface Workspace {
   id: string;
   name: string;
   comment?: string;
+  /** User colour of the workspace, #RRGGBB; absent = no colour. Decoration only, never a state. */
+  color?: string;
   /** First view; kept for workspaces with a single view. */
   layout: WorkspaceLayout;
   /** All views when there are several; `layout` then equals views[0].layout. */
