@@ -14,6 +14,7 @@ Beides erzeugt das Skript:
 ```sh
 node scripts/new-change.mjs feature "Ordner Farben"           # zeigt die Namen nur an
 node scripts/new-change.mjs feature "Ordner Farben" --write   # legt zusätzlich das Ledger an
+node scripts/new-change.mjs hotfix "Absturz beim Start"       # dringend, außerhalb des Batches
 ```
 
 Ausgabe (Beispiel):
@@ -22,7 +23,7 @@ Ausgabe (Beispiel):
 {
   "id": "3f2a9c1e",
   "uuid": "3f2a9c1e-7b4d-4e8a-9c2f-1a2b3c4d5e6f",
-  "branch": "claude/2026-12/feature/ordner-farben",
+  "branch": "claude/2026-12/feature/3f2a9c1e-ordner-farben",
   "ledger": ".superpowers/sdd/2026-12/3f2a9c1e-ordner-farben/progress.md",
   "specPrefix": "docs/superpowers/specs/2026-12/3f2a9c1e-ordner-farben"
 }
@@ -32,7 +33,7 @@ Ausgabe (Beispiel):
 
 | Was | Schema |
 |---|---|
-| Branch | `claude/{batch}/{typ}/{thema}`. Typen sind `feature`, `fix`, `refactor` und `docs`. Ein Branch hat genau einen Zweck. |
+| Branch | `claude/{batch}/{typ}/{id}-{thema}`. Typen sind `feature`, `fix`, `refactor` und `docs`. Ein Branch hat genau einen Zweck. Sonderfälle: `hotfix` (dringend, außerhalb des Batches) ergibt `claude/hotfix/{id}-{thema}`. `--next` ordnet Arbeit für den nächsten Batch vor dem Cut ein: `claude/next/{typ}/{id}-{thema}`. |
 | Ledger | `.superpowers/sdd/{batch}/{id}-{thema}/progress.md`. Die erste Zeile nach dem Titel lautet `Change-ID: <uuid>`. `.superpowers` ist in `.gitignore` eingetragen, deshalb wird das Ledger mit `git add -f` eingecheckt. |
 | Specs | `docs/superpowers/specs/{batch}/{id}-{thema}-design.md`, `…-validation.md`, `…-review.md`, bei Nachträgen `…-followup.md`. |
 | PR | Titel im Commit-Stil (`feat(scope): …`). Der Body beginnt mit `Change-ID: <uuid>` und `Batch: <batch>`. |
@@ -42,10 +43,10 @@ Ausgabe (Beispiel):
 
 ## Ablauf
 
-1. **Start:** `node scripts/new-change.mjs <typ> "<Thema>" --write` ausführen und den Branch mit dem ausgegebenen Namen vom aktuellen `staging` anlegen.
+1. **Start:** `node scripts/new-change.mjs <typ> "<Thema>" --write` ausführen und den Branch mit dem ausgegebenen Namen vom aktuellen `staging` anlegen. Unbekannte Optionen bricht das Skript ab. Auch kleine Fixes bekommen eine Change-ID und einen Branch aus dem Skript. Ein Ledger ist dort optional, dann ohne `--write`.
 2. **Feature oder größere Änderung:** Skill `feature-pipeline` mit den Schritten Konzept, Spec, Validierung, Wellen, Review, Fix-Welle und Nachprüfung (siehe `.claude/skills/feature-pipeline/SKILL.md`). **Kleiner Fix** mit einer Ursache und wenigen Zeilen: `superpowers:systematic-debugging`, test-first, ohne Pipeline.
 3. **Prüfen:** `npm run typecheck` und `npx vitest run` müssen grün sein. Sichtbare Änderungen werden zusätzlich in der echten App geprüft, über den Skill `run-app` mit isoliertem Profil und Demo-Vault, Screenshots ansehen.
-4. **Doku und Version:** in derselben Änderung Abschnitt in `docs/handbuch.md` und `docs/manual.md`, CHANGELOG DE/EN und Version (`npm run version:minor` bzw. `version:patch`). Die README bekommt einen Punkt je Feature, von Hand.
+4. **Doku und Version:** in derselben Änderung (bei Features und sichtbaren Fixes) Abschnitt in `docs/handbuch.md` und `docs/manual.md`, CHANGELOG DE/EN und Version (`npm run version:minor` bzw. `version:patch`). Die README bekommt einen Punkt je Feature, von Hand.
 5. **PR:** **immer direkt gegen `staging`**, nie gestapelt auf einen anderen offenen Feature-Branch. Hängt eine Änderung an einem offenen PR, wird sie erst nach dessen Merge geöffnet, oder sie enthält ihn sichtbar und der Body nennt die Merge-Reihenfolge.
 6. **Nutzertest:** Die CI baut für PRs gegen `staging` die Windows-exe (oder per `gh workflow run release.yml --ref <branch>` als Probelauf). Die Portable-exe wird vor dem Merge von Hand getestet. Erst nach dem „passt“ wird der PR von Entwurf auf bereit gesetzt.
 7. **Merge und Release:** Der Maintainer mergt den PR nach `staging`, danach `staging` nach `main`. Der Merge nach `main` löst das Release aus, sobald die Version in `package.json` noch keinen Tag hat. Auf `main` wird nie direkt gepusht.

@@ -1,11 +1,11 @@
 // Starts a change: reads .batch, creates a UUID and prints branch, ledger and spec names (see CONTRIBUTING.md).
-// Usage: node scripts/new-change.mjs <feature|fix|refactor|docs> "<Thema>" [--write]
+// Usage: node scripts/new-change.mjs <feature|fix|refactor|docs|hotfix> "<Thema>" [--write] [--next]
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const TYPES = ['feature', 'fix', 'refactor', 'docs'];
+export const TYPES = ['feature', 'fix', 'refactor', 'docs', 'hotfix'];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SEGMENT_RE = /^[a-z0-9][a-z0-9._-]*$/i;
 
@@ -25,31 +25,54 @@ export function readBatch(content) {
   return batch;
 }
 
-/** Names that belong to one change; `id` (first 8 hex digits of the UUID) keeps paths short and unique. */
-export function changePaths({ batch, type, topic, uuid }) {
+/**
+ * Names that belong to one change; `id` (first 8 hex digits of the UUID) keeps names short and unique, also in the branch.
+ * A hotfix bypasses the batch (`claude/hotfix/…`); `next` files work for the next batch before the cut (`claude/next/…`).
+ */
+export function changePaths({ batch, type, topic, uuid, next = false }) {
   if (!TYPES.includes(type)) throw new Error(`Typ muss ${TYPES.join(', ')} sein, nicht "${type}"`);
   if (!UUID_RE.test(uuid)) throw new Error(`Ungültige UUID "${uuid}"`);
   const id = uuid.slice(0, 8);
+  const folder = type === 'hotfix' ? 'hotfix' : next ? 'next' : batch;
   return {
     id,
     uuid,
-    branch: `claude/${batch}/${type}/${topic}`,
-    ledger: `.superpowers/sdd/${batch}/${id}-${topic}/progress.md`,
-    specPrefix: `docs/superpowers/specs/${batch}/${id}-${topic}`,
+    branch: type === 'hotfix' ? `claude/hotfix/${id}-${topic}` : `claude/${folder}/${type}/${id}-${topic}`,
+    ledger: `.superpowers/sdd/${folder}/${id}-${topic}/progress.md`,
+    specPrefix: `docs/superpowers/specs/${folder}/${id}-${topic}`,
   };
 }
 
+/** `<typ> "<Thema>"` plus optional `--write` and `--next`; anything else is an error, so a typo never passes silently. */
+export function parseArgs(argv) {
+  const [type, title, ...flags] = argv;
+  if (!type || !title || title.startsWith('--')) throw new Error('Aufruf: node scripts/new-change.mjs <feature|fix|refactor|docs|hotfix> "<Thema>" [--write] [--next]');
+  const unknown = flags.filter(flag => flag !== '--write' && flag !== '--next');
+  if (unknown.length) throw new Error(`Unbekannte Option: ${unknown.join(' ')}`);
+  return { type, title, write: flags.includes('--write'), next: flags.includes('--next') };
+}
+
 function main(argv) {
-  const [type, title, flag] = argv;
-  if (!type || !title) throw new Error('Aufruf: node scripts/new-change.mjs <feature|fix|refactor|docs> "<Thema>" [--write]');
+  const { type, title, write, next } = parseArgs(argv);
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
   const batch = readBatch(readFileSync(join(root, '.batch'), 'utf8'));
-  const paths = changePaths({ batch, type, topic: slugify(title), uuid: randomUUID() });
-  if (flag === '--write') {
+  const paths = changePaths({ batch, type, topic: slugify(title), uuid: randomUUID(), next });
+  if (write) {
     const ledger = join(root, paths.ledger);
     if (existsSync(ledger)) throw new Error(`${paths.ledger} existiert schon`);
     mkdirSync(dirname(ledger), { recursive: true });
-    writeFileSync(ledger, `# Ledger: ${title}\n\nChange-ID: ${paths.uuid}\nBatch: ${batch}\nBranch: \`${paths.branch}\`\n\n## Auftrag\n\n## Stand\n\n## Rulings\n`);
+    writeFileSync(ledger, `# Ledger: ${title}
+
+Change-ID: ${paths.uuid}
+Batch: ${batch}
+Branch: \`${paths.branch}\`
+
+## Auftrag
+
+## Stand
+
+## Rulings
+`);
   }
   console.log(JSON.stringify(paths, null, 2));
 }

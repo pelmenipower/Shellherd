@@ -19,7 +19,7 @@ Beim Agent-Aufruf immer `subagent_type` auf einen dieser drei setzen. Ein andere
 
 ## Ablauf
 
-1. **Branch und Change-ID:** `node scripts/new-change.mjs feature "<Thema>" --write` ausführen. Es liest `.batch`, erzeugt die Change-ID und legt das Ledger `.superpowers/sdd/{batch}/{id}-{thema}/progress.md` an. Danach den ausgegebenen Branch `claude/{batch}/feature/{thema}` vom aktuellen `staging` anlegen (siehe `CONTRIBUTING.md`).
+1. **Branch und Change-ID:** `node scripts/new-change.mjs feature "<Thema>" --write` ausführen. Es liest `.batch`, erzeugt die Change-ID und legt das Ledger `.superpowers/sdd/{batch}/{id}-{thema}/progress.md` an. Danach den ausgegebenen Branch `claude/{batch}/feature/{id}-{thema}` vom aktuellen `staging` anlegen (siehe `CONTRIBUTING.md`).
 2. **Konzept** (`konzept`): Recherche und Empfehlung nach `.superpowers/sdd/{batch}/{id}-{thema}/research.md`.
 3. **Spec und Plan** (du):
    - Lege den Umfang fest (erste Stufe gegenüber Extras) und schreibe `docs/superpowers/specs/{batch}/{id}-{thema}-design.md`.
@@ -30,11 +30,11 @@ Beim Agent-Aufruf immer `subagent_type` auf einen dieser drei setzen. Ein andere
    - Je Welle getrennte Dateien. Jeder Auftrag nennt die Spec-Pflichtpunkte, die eigenen Dateien, „kein Commit“ und eine Report-Datei.
    - **Prüfung nach jeder Welle:** `npm run typecheck` und `npx vitest run` müssen grün sein. Danach committest du pro Task.
    - Bedenken der Umsetzer kommen als Minor ins Ledger.
-6. **Doku:** Abschnitt in `docs/handbuch.md`, CHANGELOG-Eintrag und Version (`npm run version:minor`) im selben Task, sonst bricht `version.test.ts`. Die README bleibt ein englischer Kurzüberblick: bei neuen oder sichtbar geänderten Features die Feature-Liste in `README.md` (ein Punkt je Feature) von Hand anpassen, nie generieren. Zeigt ein README-Bild die geänderte Fläche (SFTP, Container, Kubernetes, Einstellungen, Assistent), die Bilder mit `node .claude/skills/run-app/screens.mjs --readme` neu erzeugen, jedes ansehen und mitcommitten. Die drei älteren Bilder (Terminals, Fehlerkarte, Hinweis) entstehen von Hand per `/ss?…&crop=status` (Skill `run-app`).
+6. **Doku:** Abschnitt in `docs/handbuch.md` und `docs/manual.md`, CHANGELOG-Eintrag in `CHANGELOG.md` und `CHANGELOG.en.md` und Version (`npm run version:minor`) im selben Task, sonst bricht `version.test.ts`. Die README bleibt ein englischer Kurzüberblick: bei neuen oder sichtbar geänderten Features die Feature-Liste in `README.md` (ein Punkt je Feature) von Hand anpassen, nie generieren. Zeigt ein README-Bild die geänderte Fläche (SFTP, Container, Kubernetes, Einstellungen, Assistent), die Bilder mit `node .claude/skills/run-app/screens.mjs --readme` neu erzeugen, jedes ansehen und mitcommitten. Die drei älteren Bilder (Terminals, Fehlerkarte, Hinweis) entstehen von Hand per `/ss?…&crop=status` (Skill `run-app`).
 7. **Review** (`pruefer`) des ganzen Branches.
 8. **Fix-Welle** (`umsetzer`, ein Agent oder zwei auf getrennten Dateien). Danach eine **Nachprüfung** (`pruefer`). Es gibt keine zweite Fix-Welle, Restbefunde gehen an den Nutzer.
 9. **Abschluss:**
-   - Push, dann ein PR auf GitHub (`gh pr create`) **direkt gegen `staging`**, nie gestapelt auf einen offenen Feature-Branch. Der Body beginnt mit `Change-ID: <uuid>` und `Batch: <batch>`. Baut die Änderung auf einem noch offenen PR auf, nennt der Body die Merge-Reihenfolge.
+   - Push, dann ein PR auf GitHub (`gh pr create`) **direkt gegen `staging`**, nie gestapelt auf einen offenen Feature-Branch. Der Body beginnt mit `Change-ID: <uuid>` und `Batch: <batch>`. Baut die Änderung auf einem noch offenen PR auf, nennt der Body die Merge-Reihenfolge. Der PR startet als Entwurf; die CI baut die Portable-exe, der Nutzer testet sie, und erst nach seinem „passt“ wird der PR auf bereit gesetzt.
    - `main` ist geschützt und bekommt nur PRs aus `staging`. Nie auf `main` pushen und nie nach `main` mergen: Das macht der Nutzer von Hand, und sein Merge löst das Release aus, sobald die Version in `package.json` noch keinen Tag hat.
    - Zum Schluss eine Zusammenfassung für den Nutzer mit allen Rulings und den offenen Punkten für den manuellen Test.
 
