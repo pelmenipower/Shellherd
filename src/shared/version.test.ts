@@ -13,6 +13,13 @@ describe('versioning', () => {
     expect(releases[0].items.length).toBeGreaterThan(0);
   });
 
+  it('names the current minor version in the README news section', () => {
+    // A patch release may keep the section; a new minor version must update it.
+    const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
+    const minor = packageVersion.split('.').slice(0, 2).join('.');
+    expect(readme.match(/^## New in (\d+\.\d+)(?:\.\d+)?$/m)?.[1]).toBe(minor);
+  });
+
   it('has release notes for the current package version in English too', () => {
     const releases = parseChangelog(changelogEn);
     expect(releases[0].version).toBe(packageVersion);
