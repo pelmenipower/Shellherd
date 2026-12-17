@@ -4,6 +4,12 @@ Alle nennenswerten Änderungen an Shellherd (bis 0.9.0 unter dem Namen Terminus)
 MAJOR für inkompatible Änderungen (z. B. am Vault-Format), MINOR für neue Funktionen, PATCH für Fehlerbehebungen.
 Jede Version braucht hier einen Abschnitt `## [x.y.z] – JJJJ-MM-TT`; der Build bricht sonst ab.
 
+## [0.44.0] – 2026-12-17
+
+- Neu: Rechtsklick auf eine Ansicht → „Ansicht mit Verbindungen schließen“ schließt alle Tabs der Ansicht und beendet ihre Sitzungen. Es kommt höchstens eine Nachfrage für die ganze Ansicht, sie nennt die Zahl der laufenden Verbindungen. „Ansicht schließen“ verschiebt die Tabs weiter in die Nachbaransicht.
+- Geändert: „Vor dem Schließen laufender Verbindungen nachfragen“ steht jetzt unter Einstellungen → Verbindungen statt unter Vault. Ist die Einstellung aus, schließen Tabs, Ansichten, Fenster und Workspace-Wechsel ohne Nachfrage.
+- Hinweis: Die Einstellung hieß bisher „Vor dem Trennen laufender Sitzungen nachfragen“; ihr Wert bleibt erhalten.
+
 ## [0.43.0] – 2026-12-17
 
 - Neu: Der Workspace-Umschalter in der Kopfzeile zeigt den aktiven Workspace oder „Kein Workspace“ und markiert Änderungen mit „geändert“. Das Menü bietet Speichern, „Als neuen Workspace speichern …“, Schließen, „Wechseln zu“ und „Workspaces verwalten …“. Workspace-Namen sind höchstens 60 Zeichen lang und ohne Rücksicht auf Groß- und Kleinschreibung eindeutig; ein vorhandener Name lässt sich gezielt überschreiben.

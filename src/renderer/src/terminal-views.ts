@@ -173,6 +173,12 @@ export function removeView(state: ViewsState, id: string): ViewsState {
   return { views, activeViewId: state.activeViewId === id ? views[Math.max(0, index - 1)].id : state.activeViewId };
 }
 
+/** Tab IDs of a view in pane order (all kinds, welcome tab included); [] for an unknown view. */
+export function viewTabIds(state: ViewsState, viewId: string): string[] {
+  const view = state.views.find(item => item.id === viewId);
+  return view ? panes(view.layout).flatMap(pane => pane.tabIds) : [];
+}
+
 /** Moves a view before another one in the view bar. */
 export function moveView(state: ViewsState, id: string, beforeId: string): ViewsState {
   const moving = state.views.find(view => view.id === id);

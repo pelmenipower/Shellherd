@@ -4,6 +4,12 @@ All notable changes to Shellherd (called Terminus up to 0.9.0). Version numbers 
 MAJOR for incompatible changes (e.g. to the vault format), MINOR for new features, PATCH for bug fixes.
 Every version needs a section `## [x.y.z] – YYYY-MM-DD` here; the build fails otherwise.
 
+## [0.44.0] – 2026-12-17
+
+- New: Right-click a view → “Close view with connections” closes all tabs of the view and ends their sessions. At most one prompt appears for the whole view, stating the number of running connections. “Close view” still moves the tabs on to the neighboring view.
+- Changed: “Ask before closing running connections” now lives under Settings → Connections instead of Vault. When it is off, tabs, views, windows and workspace switches close without a prompt.
+- Note: The setting was previously called “Ask before disconnecting running sessions”; its value is kept.
+
 ## [0.43.0] – 2026-12-17
 
 - New: The workspace switcher in the header shows the active workspace or “No workspace” and marks changes with “changed”. The menu offers Save, “Save as new workspace…”, Close, “Switch to” and “Manage workspaces…”. Workspace names are at most 60 characters long and unique regardless of case; an existing name can be overwritten deliberately.

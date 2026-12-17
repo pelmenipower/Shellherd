@@ -70,7 +70,7 @@ import { checkWorkspaceName } from '../../shared/vault/workspace-names';
 import { useTerminalLayout } from './hooks/useTerminalLayout';
 import { useTabTransfer } from './hooks/useTabTransfer';
 import { useViewControls } from './hooks/useViewControls';
-import { fromWorkspaceViews, toWorkspaceViews, workspaceSummary } from './terminal-views';
+import { activeTabOf, activeView, fromWorkspaceViews, removeView, toWorkspaceViews, viewTabIds, workspaceSummary } from './terminal-views';
 import { WelcomePage } from './components/WelcomePage';
 import { ReleaseNotesDialog } from './components/ReleaseNotes';
 import { AssistantPanel } from './components/AssistantPanel';
@@ -274,7 +274,7 @@ export default function App() {
   // Local discovery once per unlocked vault.
   useEffect(() => { if (vaultId) void loadContainers(LOCAL_CONTAINER_HOST); }, [vaultId, loadContainers]);
   const [pendingSshAction, setPendingSshAction] = useState<
-    { type: 'closeTab'; tabId: string } | { type: 'openWorkspace'; workspaceId: string; dirty: boolean } | { type: 'closeWorkspace'; dirty: boolean } | null
+    { type: 'closeTab'; tabId: string } | { type: 'closeView'; viewId: string } | { type: 'openWorkspace'; workspaceId: string; dirty: boolean } | { type: 'closeWorkspace'; dirty: boolean } | null
   >(null);
   const recentWorkspaces = useRecentWorkspaces(vaultId);
   // Each increment opens the workspace menu with the name form (Ctrl+Shift+S without an active workspace).
@@ -664,6 +664,33 @@ export default function App() {
     if (!tab || busy) return;
     if (isRunning(tab) && vault?.settings.confirmBeforeClosingSession) setPendingSshAction({ type: 'closeTab', tabId });
     else terminals.close(tabId);
+  }
+
+  /** Running tabs (connecting or connected) of a view of the main window. */
+  function runningInView(viewId: string): number {
+    return viewTabIds(terminalLayout.viewsState, viewId)
+      .flatMap(id => terminals.tabs.find(tab => tab.id === id) ?? []).filter(isRunning).length;
+  }
+
+  /** "Close view with connections": one question for the whole view, only with the setting on and a running tab. */
+  function requestCloseView(viewId: string): void {
+    if (!vault || busy || lockedRef.current) return;
+    if (!terminalLayout.viewsState.views.some(view => view.id === viewId)) return;
+    if (runningInView(viewId) > 0 && vault.settings.confirmBeforeClosingSession) setPendingSshAction({ type: 'closeView', viewId });
+    else applyCloseView(viewId);
+  }
+
+  /** Closes every tab of the view (sessions end on unmount) and removes the view; the sole view stays, empty. */
+  function applyCloseView(viewId: string): void {
+    if (lockedRef.current) return;
+    const state = terminalLayout.viewsState;
+    if (!state.views.some(view => view.id === viewId)) return;
+    const ids = viewTabIds(state, viewId); // resolved now, not when the question was asked
+    const wasActive = activeView(state).id === viewId;
+    const next = removeView(state, viewId);
+    terminalLayout.removeView(viewId);
+    for (const id of ids) terminals.close(id);
+    if (wasActive) terminals.select(activeTabOf(activeView(next))); // never let the reducer pick a tab of a third view
   }
 
   /** Current arrangement in saved form; the live cluster views come from the ref. */
@@ -1166,7 +1193,13 @@ export default function App() {
         confirmLabel={t('app:dialogs.unsaved.confirm')} busy={busy} onCancel={() => setPendingNavigation(null)} onConfirm={() => {
           const action = pendingNavigation; setPendingNavigation(null); setEditorDirty(false); setEditorRevision(value => value + 1); action();
         }} />}
-      {pendingSshAction && <ConfirmDialog
+      {pendingSshAction?.type === 'closeView' && <ConfirmDialog
+        title={t('app:dialogs.closeView.title', { name: terminalLayout.viewsState.views.find(view => view.id === pendingSshAction.viewId)?.name ?? '' })}
+        description={t('app:dialogs.endConnections', { count: runningInView(pendingSshAction.viewId) })}
+        confirmLabel={t('app:dialogs.closeView.confirm')}
+        busy={busy} onCancel={() => setPendingSshAction(null)}
+        onConfirm={() => { const { viewId } = pendingSshAction; setPendingSshAction(null); applyCloseView(viewId); }} />}
+      {pendingSshAction && pendingSshAction.type !== 'closeView' && <ConfirmDialog
         title={pendingSshAction.type === 'openWorkspace' ? t('app:dialogs.switchWorkspace.title', { name: openTarget?.name ?? '' }) : pendingSshAction.type === 'closeWorkspace' ? t('app:dialogs.closeWorkspace')
           : t('app:dialogs.closeTab.title', { name: pendingTab ? tabLabel(pendingTab, terminals.tabs) : t('app:dialogs.closeTab.fallbackName') })}
         description={pendingSshAction.type === 'closeTab' ? t('app:dialogs.closeTab.description')
@@ -1228,7 +1261,7 @@ export default function App() {
               focused={terminalLayout.focused} busy={busy} onLayout={terminalLayout.setLayout} onFocus={terminalLayout.setFocused}
               onSelect={terminals.select} onStatus={terminals.updateStatus} onClose={requestCloseTab} onRename={terminals.rename}
               externalHover={transfer.externalHover} pendingDock={transfer.pendingDock} onDockHandled={transfer.clearPendingDock} onTearOff={transfer.tearOff}
-              viewControls={viewControls} onPopout={openPopout} onSnapshot={saveKubeView} onSaveAutoUpload={saveAutoUpload} onWelcome={openWelcome}
+              viewControls={viewControls} onCloseViewWithTabs={requestCloseView} onPopout={openPopout} onSnapshot={saveKubeView} onSaveAutoUpload={saveAutoUpload} onWelcome={openWelcome}
               welcomePanel={<WelcomePage vaultName={vault.name} version={version} onShowReleaseNotes={() => setShowReleaseNotes(true)} connectionCount={connectionCount}
                 workspaces={vault.workspaces} busy={busy} onNewConnection={protocol => newConnection(protocol)}
                 onImport={source => setAppDialog({ kind: 'import', source })} onOpenWorkspace={id => navigateEditor(() => requestOpenWorkspace(id))}

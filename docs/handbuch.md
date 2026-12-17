@@ -156,8 +156,6 @@ Fehlermeldungen, Dialoge und Fenstertitel folgen der Sprache, ebenso Datum, Zahl
 
 ### Vault
 
-`Vor dem Trennen laufender Sitzungen nachfragen` (Standard: an) fragt nach, bevor das Schließen eines Tabs oder Fensters oder ein Workspace-Wechsel laufende Sitzungen beendet. Die Einstellung gehört zum Vault und wird verschlüsselt mit ihm gespeichert; sie erscheint erst nach dem Entsperren.
-
 `Automatisch sperren nach … Minuten ohne Eingabe (0: nie)` sperrt den Vault, wenn in keinem Shellherd-Fenster Maus oder Tastatur benutzt wurde (Bereich 0 bis 1.440, Standard 15). Offene Sitzungen und Tabs bleiben erhalten. Der Wert wird bei Blur oder `Enter` übernommen und gilt sofort.
 
 - **Was zählt:** Nur Maus und Tastatur in Shellherd-Fenstern. Terminal-Ausgabe zählt nicht: Wer nur einen langen Lauf beobachtet, wird gesperrt. Arbeit in anderen Programmen zählt ebenfalls nicht.
@@ -169,6 +167,8 @@ Fehlermeldungen, Dialoge und Fenstertitel folgen der Sprache, ebenso Datum, Zahl
 `Mit Windows Hello entsperren (PIN, Gesicht oder Fingerabdruck)` gilt nur für diesen Vault auf diesem Gerät und wird nicht im Vault gespeichert. Ist Windows Hello nicht eingerichtet, steht hier stattdessen ein Hinweis. Siehe „Windows Hello“.
 
 ### Verbindungen
+
+`Vor dem Schließen laufender Verbindungen nachfragen` (Standard: an) fragt nach, bevor das Schließen eines Tabs, einer Ansicht oder eines Fensters oder ein Workspace-Wechsel laufende Verbindungen beendet. Pro Aktion kommt höchstens eine Nachfrage. Die Einstellung gehört zum Vault und wird verschlüsselt mit ihm gespeichert; sie erscheint erst nach dem Entsperren.
 
 Unter Einstellungen → Verbindungen (erst nach dem Entsperren) stehen vier Werte für SSH und SFTP dieses Vaults. Sie gelten auch für Container- und Cluster-Zugriffe über SSH und werden mit dem Vault gespeichert. Jedes Feld übernimmt seinen Wert bei Blur oder `Enter`; eine Zahl außerhalb der Grenzen steht als Fehler unter dem Feld.
 
@@ -294,6 +294,8 @@ fokussieren und mit Pfeiltasten verstellen; Doppelklick setzt gleiche Größen.
 Das Maximieren-Symbol vergrößert einen Bereich vorübergehend. Diese Aktionen
 erhalten laufende Sessions und ihre Terminalausgabe. Im kleinen Fenster füllt
 der Editor den Arbeitsbereich, während die Terminals im Hintergrund weiterlaufen.
+
+Rechtsklick auf eine Ansicht in der Ansichtsleiste bietet `In neues Fenster verschieben`, `Umbenennen`, `Ansicht schließen` (ihre Tabs wandern in die Nachbaransicht) und `Ansicht mit Verbindungen schließen`. Letzteres schließt alle Tabs der Ansicht und beendet ihre Sitzungen; ist es die einzige Ansicht, bleibt sie leer stehen. Ist `Vor dem Schließen laufender Verbindungen nachfragen` an und läuft mindestens eine Verbindung, fragt Shellherd einmal für die ganze Ansicht und nennt die Zahl. Im Nebenfenster gibt es den Eintrag nicht.
 
 Die Kopfzeile zeigt links den Umschalter mit dem Namen des aktiven Workspace
 oder `Kein Workspace`. Es ist immer höchstens ein Workspace aktiv. Nach dem

@@ -115,6 +115,10 @@
       "fallbackName": "Terminal",
       "description": "Diese Verbindung wird beendet. Laufende Programme in der Sitzung können dadurch beendet werden."
     },
+    "closeView": {
+      "title": "Ansicht „{{name}}“ mit Verbindungen schließen?",
+      "confirm": "Verbindungen beenden"
+    },
     "endConnections_one": "{{count}} aktive Verbindung wird beendet. Laufende Programme in den Sitzungen können dadurch beendet werden.",
     "endConnections_other": "{{count}} aktive Verbindungen werden beendet. Laufende Programme in den Sitzungen können dadurch beendet werden.",
     "confirmReplace": "Ersetzen und öffnen",
@@ -247,8 +251,8 @@
     },
     "locked": "Vault-Einstellungen und KI-Anbieter erscheinen nach dem Entsperren.",
     "confirmClose": {
-      "label": "Vor dem Trennen laufender Sitzungen nachfragen",
-      "hint": "Gilt für diesen Vault und wird mit ihm gespeichert."
+      "label": "Vor dem Schließen laufender Verbindungen nachfragen",
+      "hint": "Gilt für das Schließen von Tabs, Ansichten und Fenstern sowie für Workspace-Wechsel. Wird mit diesem Vault gespeichert."
     },
     "autoLock": {
       "label": "Automatisch sperren nach",
