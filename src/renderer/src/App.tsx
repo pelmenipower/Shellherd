@@ -60,6 +60,7 @@ import { LocalContainers } from './components/LocalContainers';
 import { MAX_SSH_SESSIONS } from '../../shared/ssh';
 import { SplitTerminalArea } from './components/SplitTerminalArea';
 import { WorkspaceControls } from './components/WorkspaceControls';
+import type { WorkspaceSaveResult } from './workspace-state';
 import { useTerminalLayout } from './hooks/useTerminalLayout';
 import { useTabTransfer } from './hooks/useTabTransfer';
 import { useViewControls } from './hooks/useViewControls';
@@ -1035,10 +1036,11 @@ export default function App() {
         </button>
         <div className="header-vault" title={vaultPath ?? undefined}><img className="brand-icon" src={mark} alt="" /><span className="brand-word">Shellherd</span><strong>{vault.name}</strong></div>
         <SyncBadge status={syncStatus} onOpen={() => openSyncLab(true)} />
-        <WorkspaceControls workspaces={vault.workspaces} busy={busy} hasTabs={terminals.tabs.some(tab => !isWelcomeTab(tab))}
-          activeId={activeWorkspaceId} dirty={workspaceDirty} onSave={saveWorkspace}
-          onOpen={id => navigateEditor(() => openWorkspace(id))} onRename={renameWorkspace} onDelete={deleteWorkspace}
-          onClose={() => navigateEditor(() => closeWorkspace())} />
+        <WorkspaceControls workspaces={vault.workspaces} activeId={activeWorkspaceId} dirty={workspaceDirty} busy={busy}
+          hasTabs={terminals.tabs.some(tab => !isWelcomeTab(tab))} canSave={terminals.tabs.some(tab => !isWelcomeTab(tab))} nameRequest={0}
+          onSave={async () => Boolean(activeWorkspace && await saveWorkspace(activeWorkspace.name, activeWorkspace.id))}
+          onSaveNew={async (name, overwriteId): Promise<WorkspaceSaveResult> => { const id = await saveWorkspace(name, overwriteId); return id ? { ok: true, id } : { ok: false, reason: 'failed' }; }}
+          onOpen={id => navigateEditor(() => openWorkspace(id))} onClose={() => navigateEditor(() => closeWorkspace())} onManage={() => {}} />
         <button className="secondary-button assistant-toggle" type="button" aria-pressed={assistant.open} title={t('app:header.assistantTitle', { shortcut: t('common:shortcuts.assistant') })}
           onClick={assistant.toggle}>{t('app:header.assistant')}</button>
         <button className="secondary-button lock-button" type="button" disabled={busy} onClick={() => void lockVault()}>{t('app:header.lock')}</button>

@@ -38,9 +38,23 @@
 .workspace-current-name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-dirty { color: var(--color-accent); font-size: var(--fs-xs); }
 .workspace-menu-content { position: absolute; top: calc(var(--control-md) + var(--space-4)); left: 0; z-index: var(--layer-popover); width: 290px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 80px); overflow: auto; padding: var(--space-12); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-bg-panel); box-shadow: var(--shadow-overlay); }
-.workspace-definition-actions, .workspace-current-actions { display: grid; gap: var(--space-4); margin-top: var(--space-8); }
-.workspace-definition-actions button, .workspace-current-actions button { text-align: left; }
-.workspace-current-actions { padding-top: var(--space-8); border-top: 1px solid var(--color-border); }
+.workspace-menu-list { display: grid; gap: 1px; }
+.workspace-menu-head { display: grid; gap: var(--space-2); padding: var(--space-4) var(--space-10) var(--space-8); }
+.workspace-menu-head small, .workspace-menu-list [role="menuitem"] small { color: var(--color-text-muted); font-size: var(--fs-xs); }
+.workspace-menu-list [role="menuitem"] { display: flex; justify-content: space-between; align-items: center; gap: var(--space-16); min-height: var(--control-sm); padding: var(--space-4) var(--space-10); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--color-text); text-align: left; font-size: var(--fs-md); cursor: pointer; }
+.workspace-menu-list [role="menuitem"]:hover:not(:disabled), .workspace-menu-list [role="menuitem"]:focus-visible { background: var(--color-bg-active); outline: none; }
+.workspace-menu-list [role="menuitem"]:disabled { color: var(--color-text-muted); opacity: .5; cursor: default; }
+.workspace-menu-separator { height: 1px; margin: var(--space-4) 0; background: var(--color-border); }
+.workspace-menu-heading { padding: var(--space-4) var(--space-10); color: var(--color-text-muted); font-size: var(--fs-xs); }
+.workspace-menu-entry { flex-wrap: wrap; justify-content: flex-start; }
+.workspace-menu-entry-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-menu-entry small { margin-left: auto; }
+.workspace-current-name.is-none { color: var(--color-text-muted); }
+.workspace-badge-active, .workspace-badge-duplicate { flex-shrink: 0; padding: 0 var(--space-6); border: 1px solid currentColor; border-radius: var(--radius-sm); font-size: var(--fs-xs); font-weight: 500; }
+.workspace-badge-active { color: var(--color-accent); }
+.workspace-badge-duplicate { color: var(--color-warn); }
+.workspace-name-form { display: grid; gap: var(--space-8); }
+.workspace-name-form label { display: grid; gap: var(--space-4); font-size: var(--fs-sm); }
 .workspace-menu-actions { display: flex; justify-content: flex-end; gap: var(--space-6); }
 .workspace-menu-hint { margin: var(--space-10) 0 0; font-size: var(--fs-sm); color: var(--color-text-muted); }
 /* Opened by click only; content stays mounted inside <details>, so a keyframe (not @starting-style) starts reliably on [open]. */
@@ -49,6 +63,20 @@
 @keyframes workspace-menu-fade { from { opacity: 0; } }
 @keyframes workspace-menu-in { from { opacity: 0; transform: translateY(-4px); } }
 @media (max-width: 1000px) { .workspace-current-name { max-width: 160px; } }
+/* Manage dialog */
+.workspace-manage-dialog { width: min(640px, calc(100vw - 48px)); display: grid; gap: var(--space-12); }
+.workspace-manage-dialog h2 { margin: 0; font-size: var(--fs-xl); }
+.workspace-duplicate-hint { margin: 0; padding: var(--space-8) var(--space-10); border: 1px solid var(--color-warn-border); border-radius: var(--radius-md); background: var(--color-warn-bg); color: var(--color-warn); font-size: var(--fs-sm); line-height: 1.5; }
+.confirm-dialog.workspace-manage-dialog .workspace-duplicate-hint { color: var(--color-warn); }
+.workspace-manage-list { display: grid; gap: var(--space-4); max-height: 50vh; margin: 0; padding: 0; overflow: auto; list-style: none; }
+.workspace-manage-list li { display: flex; flex-wrap: wrap; gap: var(--space-8); align-items: center; justify-content: space-between; padding: var(--space-8) var(--space-10); border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+.workspace-manage-main { display: grid; flex: 1; gap: var(--space-2); min-width: 160px; }
+.workspace-manage-main small { color: var(--color-text-muted); font-size: var(--fs-xs); }
+.workspace-manage-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-manage-badges, .workspace-manage-actions { display: flex; gap: var(--space-6); align-items: center; }
+.workspace-manage-dialog .field-error { margin: 0; color: var(--color-danger); font-size: var(--fs-sm); }
+.workspace-manage-empty { margin: 0; }
+.workspace-manage-footer { display: flex; justify-content: flex-end; }
 /* Empty space below the tree still opens the "new" context menu. */
 .vault-tree { min-height: 50vh; }
 /* No motion: opened by right click, Shift+F10 and the menu key (gate). */

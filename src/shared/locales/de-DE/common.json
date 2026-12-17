@@ -39,7 +39,8 @@
   },
   "shortcuts": {
     "assistant": "Strg+Umschalt+K",
-    "settings": "Strg+,"
+    "settings": "Strg+,",
+    "saveWorkspace": "Strg+Umschalt+S"
   },
   "commandGroups": {
     "navigation": "Navigation",
