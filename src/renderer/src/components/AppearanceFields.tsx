@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import { useT } from '../i18n';
+import { ColorField } from './ColorField';
 
-/** Start value of input[type=color] without a colour: the picker needs hex; equals --color-text-muted (dark). */
-export const APPEARANCE_PICKER_FALLBACK = '#aeb3bc';
+export { APPEARANCE_PICKER_FALLBACK } from './ColorField';
 
 export interface AppearanceFieldsProps<Name extends string> {
   idPrefix: string;
@@ -33,11 +33,7 @@ export function AppearanceFields<Name extends string>({ idPrefix, icons, selecte
             {renderIcon(icon, color || undefined)}
           </button>)}
         </div>
-        <input type="color" id={`${idPrefix}-color`} aria-invalid={error?.field === 'color' || undefined}
-          aria-describedby={error?.field === 'color' ? `${idPrefix}-color-value ${idPrefix}-color-error` : `${idPrefix}-color-value`} aria-label={labels.color} title={labels.colorTitle} value={/^#[\da-f]{6}$/i.test(color) ? color : APPEARANCE_PICKER_FALLBACK}
-          disabled={busy} onChange={event => onColor(event.target.value)} />
-        <span className="connection-color-value" id={`${idPrefix}-color-value`}>{color || t('connection:form.appearance.colorDefaultValue')}</span>
-        <button className="secondary-button" type="button" disabled={busy || !color} onClick={() => onColor('')}>{t('connection:form.appearance.defaultColor')}</button>
+        <ColorField idPrefix={idPrefix} color={color} busy={busy} label={labels.color} title={labels.colorTitle} invalid={error?.field === 'color'} onColor={onColor} />
       </div>
       {error?.field === 'color' && <p className="field-error" id={`${idPrefix}-color-error`} role="alert">{error.message}</p>}
       {error?.field === 'icon' && <p className="field-error" id={`${idPrefix}-icon-error`} role="alert">{error.message}</p>}

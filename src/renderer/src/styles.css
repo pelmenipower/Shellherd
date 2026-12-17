@@ -112,6 +112,8 @@ label { font-size: var(--fs-sm); font-weight: 500; color: var(--color-text-muted
 .welcome-list strong { font-size: var(--fs-md); font-weight: 600; }
 .welcome-list small { color: var(--color-text-muted); font-size: var(--fs-sm); }
 .welcome-list strong span { margin-left: var(--space-6); }
+/* The colour dot sits before the name; the badge margin above does not apply to it. */
+.welcome-list strong .workspace-dot { margin-left: 0; margin-right: var(--space-6); }
 .welcome-grid h3 { margin: var(--space-12) 0 var(--space-6); font-size: var(--fs-sm); font-weight: 600; color: var(--color-text-muted); }
 .welcome-grid h2 + h3 { margin-top: 0; }
 .welcome-empty { margin: 0 0 var(--space-8); color: var(--color-text-muted); font-size: var(--fs-md); line-height: 1.5; }

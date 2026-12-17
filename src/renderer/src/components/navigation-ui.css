@@ -69,6 +69,10 @@
 @keyframes workspace-menu-fade { from { opacity: 0; } }
 @keyframes workspace-menu-in { from { opacity: 0; transform: translateY(-4px); } }
 @media (max-width: 1000px) { .workspace-current-name { max-width: 160px; } }
+/* Workspace colour: decoration in the user's colour (WorkspaceDot sets `color`); no colour keeps the space. */
+.workspace-dot { display: inline-block; flex: 0 0 var(--size-dot); width: var(--size-dot); height: var(--size-dot); border-radius: 50%; background: currentColor; vertical-align: middle; }
+.workspace-dot.is-empty { visibility: hidden; }
+.workspace-menu-entry-name > .workspace-dot { margin-right: var(--space-6); }
 /* Manage dialog */
 .workspace-manage-dialog { width: min(640px, calc(100vw - 48px)); display: grid; gap: var(--space-12); }
 .workspace-manage-dialog h2 { margin: 0; font-size: var(--fs-xl); }
