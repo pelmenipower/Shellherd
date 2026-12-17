@@ -41,14 +41,22 @@
 .workspace-menu-list { display: grid; gap: 1px; }
 .workspace-menu-head { display: grid; gap: var(--space-2); padding: var(--space-4) var(--space-10) var(--space-8); }
 .workspace-menu-head small, .workspace-menu-list [role="menuitem"] small { color: var(--color-text-muted); font-size: var(--fs-xs); }
-.workspace-menu-list [role="menuitem"] { display: flex; justify-content: space-between; align-items: center; gap: var(--space-16); min-height: var(--control-sm); padding: var(--space-4) var(--space-10); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--color-text); text-align: left; font-size: var(--fs-md); cursor: pointer; }
+.workspace-menu-list [role="menuitem"] { display: flex; justify-content: space-between; align-items: center; gap: var(--space-16); min-height: var(--control-sm); padding: var(--space-4) var(--space-10); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--color-text); text-align: left; font-size: var(--fs-md); cursor: pointer; width: 100%; }
 .workspace-menu-list [role="menuitem"]:hover:not(:disabled), .workspace-menu-list [role="menuitem"]:focus-visible { background: var(--color-bg-active); outline: none; }
 .workspace-menu-list [role="menuitem"]:disabled { color: var(--color-text-muted); opacity: .5; cursor: default; }
+/* Switch entries live in a group: stretch them like the top-level commands. */
+.workspace-menu-list [role="group"] { display: grid; gap: 1px; }
+/* Commands: label left, shortcut right, each on one line. */
+.workspace-menu-list [role="menuitem"] > span, .workspace-menu-list [role="menuitem"] > small { white-space: nowrap; }
+/* A blocked command shows its reason below the label, not as a second column. */
+.workspace-menu-list [role="menuitem"]:disabled:has(small) { flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--space-2); }
+.workspace-menu-list [role="menuitem"]:disabled > small { white-space: normal; }
+/* Switch entries: name and badge on the first line, summary below (same as the welcome page and the manage dialog). */
+.workspace-menu-entry { display: grid; grid-template-columns: minmax(0, max-content) auto; justify-content: start; align-items: center; column-gap: var(--space-8); row-gap: var(--space-2); padding-block: var(--space-6); }
+.workspace-menu-entry > small { grid-column: 1 / -1; }
 .workspace-menu-separator { height: 1px; margin: var(--space-4) 0; background: var(--color-border); }
 .workspace-menu-heading { padding: var(--space-4) var(--space-10); color: var(--color-text-muted); font-size: var(--fs-xs); }
-.workspace-menu-entry { flex-wrap: wrap; justify-content: flex-start; }
 .workspace-menu-entry-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.workspace-menu-entry small { margin-left: auto; }
 .workspace-current-name.is-none { color: var(--color-text-muted); }
 .workspace-badge-active, .workspace-badge-duplicate { flex-shrink: 0; padding: 0 var(--space-6); border: 1px solid currentColor; border-radius: var(--radius-sm); font-size: var(--fs-xs); font-weight: 500; }
 .workspace-badge-active { color: var(--color-accent); }
@@ -69,8 +77,9 @@
 .workspace-duplicate-hint { margin: 0; padding: var(--space-8) var(--space-10); border: 1px solid var(--color-warn-border); border-radius: var(--radius-md); background: var(--color-warn-bg); color: var(--color-warn); font-size: var(--fs-sm); line-height: 1.5; }
 .confirm-dialog.workspace-manage-dialog .workspace-duplicate-hint { color: var(--color-warn); }
 .workspace-manage-list { display: grid; gap: var(--space-4); max-height: 50vh; margin: 0; padding: 0; overflow: auto; list-style: none; }
-.workspace-manage-list li { display: flex; flex-wrap: wrap; gap: var(--space-8); align-items: center; justify-content: space-between; padding: var(--space-8) var(--space-10); border: 1px solid var(--color-border); border-radius: var(--radius-md); }
-.workspace-manage-main { display: grid; flex: 1; gap: var(--space-2); min-width: 160px; }
+.workspace-manage-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-8); align-items: start; padding: var(--space-8) var(--space-10); border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+.workspace-manage-main { display: grid; gap: var(--space-2); min-width: 0; }
+.workspace-manage-actions { grid-column: 1 / -1; flex-wrap: wrap; }
 .workspace-manage-main small { color: var(--color-text-muted); font-size: var(--fs-xs); }
 .workspace-manage-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-manage-badges, .workspace-manage-actions { display: flex; gap: var(--space-6); align-items: center; }

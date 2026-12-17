@@ -869,6 +869,7 @@ export default function App() {
       } else setEditorRevision(value => value + 1);   // the clean form shows the new values
     }
     dropMissingWorkspace(vault, info.vault);
+    setPendingSshAction(current => current?.type === 'openWorkspace' && !info.vault.workspaces.some(item => item.id === current.workspaceId) ? null : current);
     const count = info.applied.changed.length + info.applied.removed.length;
     if (count > 0) notify.info(t(SYNC_NOTICE_KEYS.connectionsChanged, { count }), { body: t(SYNC_NOTICE_KEYS.connectionsChangedBody) });
     if (info.droppedToolbarItems > 0) notify.info(t(SYNC_NOTICE_KEYS.toolbarDropped, { count: info.droppedToolbarItems }));

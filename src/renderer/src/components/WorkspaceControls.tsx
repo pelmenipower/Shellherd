@@ -66,7 +66,10 @@ export function WorkspaceControls({ workspaces, activeId, dirty, hasTabs, canSav
     : '';
   const beginForm = () => { setName(copyName()); setFormError(null); setListError(false); setMode('form'); if (menuRef.current) menuRef.current.open = true; };
 
-  useEffect(() => { if (mode === 'form') { nameRef.current?.focus(); nameRef.current?.select(); } }, [mode]);
+  useEffect(() => {
+    if (mode === 'form') { nameRef.current?.focus(); nameRef.current?.select(); }
+    else if (menuRef.current?.open) items()[0]?.focus();
+  }, [mode]);
   useEffect(() => {
     if (nameRequest === lastRequest.current) return;
     lastRequest.current = nameRequest;
@@ -141,7 +144,7 @@ export function WorkspaceControls({ workspaces, activeId, dirty, hasTabs, canSav
       case 'failed': return t('vault:workspaces.saveFailed');
     }
   };
-  const run = (action: () => void) => () => { closeMenu(false); action(); };
+  const run = (action: () => void) => () => { closeMenu(); action(); };
   const item = (label: string, onClick: () => void, enabled: boolean, small?: string) =>
     <button type="button" role="menuitem" disabled={!enabled} onClick={onClick}><span>{label}</span>{small && <small>{small}</small>}</button>;
 

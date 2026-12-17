@@ -32,6 +32,7 @@
 .compact-editor .editor-action-bar .danger-button { margin-right: auto; }
 .compact-editor button { min-height: var(--control-md); padding: var(--space-6) var(--space-10); border-radius: var(--radius-md); font-size: var(--fs-sm); line-height: 18px; }
 .confirm-dialog.compact-confirm { width: min(420px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: var(--space-20); border-radius: var(--radius-lg); overflow: auto; }
+.confirm-dialog.compact-confirm:has(.form-actions > :nth-child(3)) { width: min(var(--width-confirm-wide), calc(100vw - 2 * var(--space-16))); }
 .confirm-dialog.compact-confirm h2 { font-size: var(--fs-xl); line-height: 1.4; margin: 0 0 var(--space-10); }
 .confirm-dialog.compact-confirm p { font-size: var(--fs-md); line-height: 1.55; margin: 0 0 var(--space-20); }
 .confirm-dialog.compact-confirm .form-actions { gap: var(--space-8); margin: 0; flex-wrap: wrap; }

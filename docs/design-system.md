@@ -192,6 +192,7 @@ Die Meldungsdauern heißen bewusst nicht `--dur-*`, denn R4 begrenzt jedes `--du
 | `--bar-md` | `32px` |
 | `--bar-lg` | `44px` |
 | `--width-search-status` | `12ch` (Breite des Trefferzählers der Suchleiste, kein Farbwert, deshalb nicht im hellen Block) |
+| `--width-confirm-wide` | `560px` (Bestätigungsdialog mit drittem Knopf, alle Knöpfe in einer Reihe; kein Farbwert, deshalb nicht im hellen Block) |
 | `--import-list-max` | `320px` (Höhe der Vorschauliste im Import, danach scrollt sie) |
 | `--import-name-min` | `200px` (Basisbreite der Namensspalte in einer Import-Zeile, darunter bricht die Zeile um) |
 
