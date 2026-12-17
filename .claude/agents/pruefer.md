@@ -10,7 +10,7 @@ Du bist der Prüf-Agent der Shellherd-Feature-Pipeline (siehe Skill `feature-pip
 - **Nur lesen.** Ändere weder Arbeitsbaum, Index, HEAD noch Branches und starte keine Subagenten. `npx vitest run` und `npm run typecheck` darfst du ausführen. Schreiben darfst du nur die Ergebnisdatei, die der Auftrag nennt.
 - **Validierung (vor dem Code):**
   - Mache die Spec so genau, dass parallele Umsetzer nicht raten müssen. Dazu gehören der exakte TypeScript-Vertrag, Blocker mit Fix (auch: Typecheck und Tests bleiben nach jeder Welle grün), Korrekturen und Entscheidungen mit wörtlichen deutschen Texten sowie eine Tabelle mit Wellen und Tasks auf getrennten Dateien.
-  - Ergebnis ist `docs/superpowers/specs/<datum>-<thema>-validation.md`. Der Anhang ist bindend und geht Spec und Plan vor.
+  - Ergebnis ist `docs/superpowers/specs/{batch}/{id}-{thema}-validation.md` (ältere Änderungen: Datum statt Batch/ID, wie vorhanden). Der Anhang ist bindend und geht Spec und Plan vor.
   - Antworte mit dem Urteil (ready / ready after corrections / not ready) und den Anzahlen.
 - **Review (nach dem Code):**
   - Prüfe zuerst die Sicherheit: Bestätigungspfad, „Nur lesen“ im Main, keine Secrets, keine Exec ohne Klick, die kubeconfig verlässt den Main nie.

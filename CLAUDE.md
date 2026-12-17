@@ -8,6 +8,12 @@ Electron-44-App (TypeScript, React 19, xterm, ssh2, `@kubernetes/client-node`). 
 
 Ausnahme sind kleine, klar umrissene Fehlerbehebungen (eine Ursache, wenige Zeilen). Sie gehen direkt nach `superpowers:systematic-debugging`, test-first, ohne Pipeline.
 
+## Batch und Change-ID (verbindlich)
+
+- Jede Änderung beginnt mit `node scripts/new-change.mjs <feature|fix|refactor|docs|hotfix> "<Thema>" [--write]`. Das Skript liest `.batch`, erzeugt die Change-ID (UUID) und gibt die Namen aus. `--write` legt das Ledger an, bei Features Pflicht und bei kleinen Fixes optional.
+- Branch `claude/{batch}/{typ}/{id}-{thema}` (Hotfix: `claude/hotfix/{id}-{thema}`), Ledger `.superpowers/sdd/{batch}/{id}-{thema}/progress.md`, Specs `docs/superpowers/specs/{batch}/{id}-{thema}-….md`. Der PR-Body beginnt mit `Change-ID: <uuid>` und `Batch: <batch>`. Details in `CONTRIBUTING.md`.
+- PRs gehen immer direkt gegen `staging`, nie gestapelt auf einen offenen Feature-Branch.
+
 ## Design (verbindlich)
 
 - Jede Oberfläche folgt `docs/design-system.md`. Farben, Abstände, Radien, Schrift, Ebenen, Schatten und Bewegung kommen ausschließlich als `var(--…)` aus `src/renderer/src/tokens.css`. Keine harten Werte in Komponenten-CSS oder Inline-Styles (Inline nur für berechnete Geometrie).
