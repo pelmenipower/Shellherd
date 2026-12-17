@@ -2476,6 +2476,7 @@ const blocks = {
     const closeManage = async () => {
       await click(`${DLG} .workspace-manage-footer .primary-button`);
       await waitFor('Verwalten-Dialog zu', `!document.querySelector('${DLG}')`);
+      // closeDialogs returns focus in requestAnimationFrame; rAF is throttled while the window is occluded.
       try { await waitFor('Fokus auf dem Umschalter', `document.activeElement?.matches('summary.workspace-save')`, { timeout: 3000 }); }
       catch { fail('Verwalten schließen', 'Fokus auf dem Umschalter', 'woanders'); }
     };
@@ -2702,7 +2703,7 @@ const blocks = {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '#60a5fa');
         input.dispatchEvent(new Event('input', { bubbles: true }));
         input.dispatchEvent(new Event('change', { bubbles: true }));`);
-      try { await waitFor('Farbe #60a5fa gespeichert', `${ROW('ws-dev')}?.querySelector('.connection-color-value')?.textContent === '#60a5fa' && ![...${ROW('ws-dev')}.querySelectorAll('button')].some(b => b.disabled)`, { timeout: 15000 }); }
+      try { await waitFor('Farbe #60a5fa gespeichert', `${ROW('ws-dev')}?.querySelector('.connection-color-value')?.textContent === '#60a5fa' && ![...${ROW('ws-dev')}.querySelectorAll('button:not(.workspace-manage-color button)')].some(b => b.disabled)`, { timeout: 15000 }); }
       catch { fail('Schritt 8: Farbe setzen', '#60a5fa ohne gesperrte Knöpfe', String(await rowColorValue('ws-dev'))); }
       await rowButton('ws-dev', 'Duplizieren');
       await waitFor('ws-dev Kopie', `[...document.querySelectorAll('${DLG} .workspace-manage-name')].some(e => e.textContent === 'ws-dev Kopie')`);
@@ -2726,6 +2727,8 @@ const blocks = {
       if (!dots.copy?.dot || dots.copy.empty || dots.copy.color !== RGB_BLUE) fail('Schritt 8: Punkt „ws-dev Kopie“ im Menü', RGB_BLUE, dots.copy);
       if (!dots.prod?.dot || !dots.prod.empty) fail('Schritt 8: Platzhalter „ws-prod“ im Menü', '.workspace-dot.is-empty', dots.prod);
       if (Math.abs(dots.copy.left - dots.prod.left) > 1) fail('Schritt 8: Namen im Menü bündig', 'gleiche linke Kante (±1 px)', dots);
+      const overflow = await evaluate(`(() => { const m = document.querySelector('.workspace-menu-content'); return m ? { scrollWidth: m.scrollWidth, clientWidth: m.clientWidth } : null; })()`);
+      if (!overflow || overflow.scrollWidth > overflow.clientWidth) fail('Schritt 8: Menü ohne waagerechten Überlauf', 'scrollWidth <= clientWidth', overflow);
       await pause(300);
       await shot('workspace-color');
       await closeMenu();
@@ -2814,7 +2817,8 @@ const blocks = {
       await openManage();
       await call('eval', `const b = [...(${ROW('ws-dev')}?.querySelectorAll('.workspace-manage-color button') ?? [])].find(b => b.textContent.trim() === 'Standardfarbe');
         if (!b || b.disabled) throw new Error('Knopf „Standardfarbe“ fehlt oder ist gesperrt'); b.click();`);
-      try { await waitFor('Farbe zurückgesetzt', `${ROW('ws-dev')}?.querySelector('.connection-color-value')?.textContent === 'Standard'`, { timeout: 15000 }); }
+      // The reset button itself is disabled at the default colour, so only the row actions show that the commit finished.
+      try { await waitFor('Farbe zurückgesetzt', `${ROW('ws-dev')}?.querySelector('.connection-color-value')?.textContent === 'Standard' && ![...${ROW('ws-dev')}.querySelectorAll('button:not(.workspace-manage-color button)')].some(b => b.disabled)`, { timeout: 15000 }); }
       catch { fail('Zurücksetzen', 'Wert „Standard“', String(await rowColorValue('ws-dev'))); }
       await pause(300);
       await closeManage();
