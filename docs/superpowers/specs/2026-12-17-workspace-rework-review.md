@@ -1,0 +1,158 @@
+# Review: Workspaces übersichtlich machen (0.43.0)
+
+Geprüft: `git diff origin/staging HEAD` auf `claude/feature/workspace-rework` (HEAD `9c534a0`, 34 Dateien). Maßstab: Spec `2026-12-17-workspace-rework-design.md`, bindend `2026-12-17-workspace-rework-validation.md` (B1–B4, Vertrag 3.x, Ü1–Ü15, K1–K21, RV1–RV9), `CLAUDE.md`, `docs/design-system.md`, Ledger `.superpowers/sdd/2026-12-17-workspace-rework/progress.md`.
+Eigene Läufe: `npm run typecheck` grün. `npx vitest run` für die 7 betroffenen Dateien (WorkspaceControls, WorkspaceManageDialog, WelcomePage, workspace-state, workspace-names, i18n-catalog, design-tokens): 150/150 grün. Gesamtlauf (4623) und run-app laut Auftraggeber grün. Alle sechs Screenshots angesehen.
+
+**Urteil: ready after fixes.** 0 Critical, 2 Important, 5 Minor.
+
+---
+
+## 1. Sicherheit (bestanden)
+
+- **Exec nur per Klick:** Kein Pfad öffnet ohne Klick einen Workspace. Ü1, Ü12 und Ü15 bleiben `null` (`openFresh` unverändert). Das Kürzel Strg+Umschalt+S (`App.tsx:327-335`) ruft nur `saveActiveWorkspace` oder erhöht `workspaceNameRequest`. Es öffnet nie etwas und greift nicht bei offenem Modal, Fokus in Eingabefeldern, gesperrtem Vault oder `busy`. „Zuletzt benutzt“ öffnet erst beim Klick und läuft dabei durch `requestOpenWorkspace` mit Schutzdialog.
+- **Gesperrt:** `request…`, `apply…`, `save…`, `rename`, `duplicate` und `delete` prüfen `lockedRef.current`. `afterLock` verwirft offene Workspace-Dialoge (`App.tsx:824`). `persistVault` bekommt im gesperrten Zustand `null`, und die Epoch-Prüfung in `persistVaultWith` verwirft Ergebnisse über ein Sperren hinweg. „Speichern und wechseln“ unter Auto-Lock speichert also nicht und wechselt nicht.
+- **Main, IPC, kubeconfig:** Es gibt keine Änderung unter `src/main/**`, `preload`, `src/shared/vault/types.ts`, `schema.ts` und `mutations.ts`, und keinen neuen IPC-Kanal. Die kubeconfig ist nicht berührt.
+- **Secrets und localStorage:** `useRecentWorkspaces` speichert unter `shellherd.recentWorkspaces.<vaultId>` nur ein JSON-Array von IDs. Lesen und Schreiben filtern beide über `/^[A-Za-z0-9_-]{1,64}$/` (`workspace-state.ts:49-93`). Namen, Layouts und Verbindungs-IDs landen nicht im Profil. Schlüssel mit unsicherer `vaultId` werden nie geschrieben. Der Hook gibt IDs eines anderen Vaults auch im Render vor dem Effekt nicht heraus (`useRecentWorkspaces.ts:25`). **RV8 und der Datenschutzblock in 3.3 sind erfüllt.**
+- **run-app:** Der Duplikat-Seed (`window.desktopApi.unlockVault`/`saveCurrentVault`) läuft nur im synthetischen Demo-Profil, so wie RV9 es vorsieht.
+
+## 2. Datenverlust-Pfade (geprüft)
+
+| Pfad | Ergebnis |
+|---|---|
+| Wechsel, dirty | Dialog mit drei Knöpfen (Screenshot `workspace-switch.png`). „Speichern und wechseln“ löst das Ziel vor dem Speichern auf und wechselt nur, wenn `saveActiveWorkspace()` `true` liefert (`App.tsx:792-801`). B3 ist behoben, denn `applyOpenWorkspace` prüft weder `busy` noch den Vault aus der Closure. |
+| Wechsel auf den aktiven Workspace, dirty | „Speichern und wechseln“ speichert nur und lädt nicht neu (`App.tsx:800`). Das ist die bewusste Abweichung aus dem Ledger. **ACCEPTED:** Nach dem Speichern ist der gespeicherte Stand gleich dem aktuellen, ein Neuladen würde nur Sitzungen neu starten. „Ohne Speichern wechseln“ lädt weiter neu (RV4). |
+| Schließen | Dieselbe Dreiteilung. `applyCloseWorkspace` öffnet den Willkommens-Tab (Ü6, Screenshot `welcome-workspaces.png`). |
+| Sperren | Workspace-Dialoge werden verworfen, `activeWorkspaceId` bleibt. Nach dem Entsperren zeigt der Kopf `ws-dev` (`workspace-unlocked.png`, K21). |
+| Entsperren, aktiver Workspace gelöscht | `dropMissingWorkspace(vault, result.vault)` setzt `null` und meldet `workspaceGone` mit dem Namen aus dem redigierten Vault (Ü11, K14). |
+| Sync-Übernahme | Wie Ü11 (`App.tsx:871`). Ist der aktive Workspace umbenannt, folgt der Kopf, weil er den Namen aus `vault.workspaces` ableitet. Einen Restfall beschreibt M3. |
+| Speichern, aktiver Workspace dazwischen gelöscht | Es wird nicht neu angelegt, `setActiveWorkspaceId(null)` (K13, `App.tsx:691`). |
+| Überschreiben | `storeWorkspace(target, target.id, target.name)`: Name, Position (`upsertWorkspace` am Platz) und `comment` (über `rest`) bleiben (Ü4, K7). Bei mehreren Treffern gibt es kein Angebot, nur den Hinweis `ambiguous` (K8). |
+| Löschen des aktiven Workspace | `null`, die Tabs bleiben offen, `forget(id)` (Ü9). |
+| Ü14 (alle Tabs zu) | `isWorkspaceDirty` verlangt `savableTabCount > 0`, „Speichern“ ist dann gesperrt, und der gespeicherte Stand bleibt unberührt. |
+
+**Namensprüfung:** `checkWorkspaceName` normalisiert (NFC, Leerraum), faltet über `foldCase`, zählt Codepoints und prüft in der Reihenfolge `required`, `tooLong`, `exists`. Die App prüft beim Anlegen und Umbenennen noch einmal maßgeblich (`App.tsx:707`, `App.tsx:716`). Ein unverändertes Umbenennen endet ohne Aufruf (`WorkspaceManageDialog.tsx:46`). „Speichern“ prüft den Namen nie, Legacy-Namen bleiben also erhalten. Screenshot `workspace-name-exists.png` zeigt Fehler und Angebot „„ws-dev“ überschreiben“ wie verlangt.
+
+**Sync-Kompatibilität R1:** Das Array `workspaces` ändern nur `upsertWorkspace` (am Platz ersetzen oder anhängen) und `removeWorkspace`. Sortiert wird ausschließlich in Kopien (`sortWorkspaces` mit `[...workspaces].sort`). Neue Objekte haben nur `id`, `name`, `comment?`, `layout`, `views?` und `windows?`, eine Kopie nie `windows` (`App.tsx:723`). Es gibt keine neuen Felder. **Bestanden.**
+
+---
+
+## 3. Befunde
+
+### Critical
+
+Keine.
+
+### Important
+
+**I1: Das Workspace-Menü ist uneinheitlich angeordnet und bricht um (Screenshot `workspace-none.png`).**
+- **Ort:** `src/renderer/src/components/navigation-ui.css:44`, `:49`, `:51`. Struktur in `WorkspaceControls.tsx:183-189`.
+- **Fehlerszenario:**
+  1. Die Einträge unter „Wechseln zu“ liegen in `div[role="group"]`, und das ist ein normaler Block, kein Grid. Ein `<button>` streckt sich im Blockfluss nicht, er wird so breit wie sein Inhalt. Darum steht „1 Ansicht · 1 Tab“ in jeder Zeile an anderer Stelle, und Hover-Fläche und Klickziel enden mitten in der Zeile (bei „dev“ bei etwa 437 px statt am Menürand).
+  2. Die Breite eines Eintrags ist die Summe aus Name, `gap: var(--space-16)`, Badge, `gap` und Zusammenfassung. Bei „WS-LEGACY“ (Großbuchstaben) übersteigt diese Summe die verfügbaren etwa 246 px (290 − 2 × 12 Padding − 2 × 10). Durch `flex-wrap: wrap` (`:49`) rutscht die Zusammenfassung in eine eigene Zeile, und `margin-left: auto` (`:51`) schiebt sie nach rechts.
+  3. „Als neuen Workspace speichern …“ (gesperrt) setzt Beschriftung und Grund „Öffne zuerst Verbindungen.“ mit `justify-content: space-between` nebeneinander (`:44`). Zusammen sind beide etwa 340 px breit, also brechen beide Spalten je zweizeilig um.
+  4. Genau das soll das Feature beheben („Unübersichtlich“), deshalb ist der Befund Important.
+- **Fix (nur CSS mit Tokens, in `navigation-ui.css`):**
+  - Zeile 49 (`.workspace-menu-entry { flex-wrap: wrap; justify-content: flex-start; }`) und Zeile 51 (`.workspace-menu-entry small { margin-left: auto; }`) **ersatzlos streichen**.
+  - In Zeile 44 an `.workspace-menu-list [role="menuitem"]` zusätzlich `width: 100%;` anhängen.
+  - Direkt nach Zeile 46 einfügen:
+    ```css
+    /* Switch entries live in a group: stretch them like the top-level commands. */
+    .workspace-menu-list [role="group"] { display: grid; gap: 1px; }
+    /* Commands: label left, shortcut right, each on one line. */
+    .workspace-menu-list [role="menuitem"] > span, .workspace-menu-list [role="menuitem"] > small { white-space: nowrap; }
+    /* A blocked command shows its reason below the label, not as a second column. */
+    .workspace-menu-list [role="menuitem"]:disabled:has(small) { flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--space-2); }
+    .workspace-menu-list [role="menuitem"]:disabled > small { white-space: normal; }
+    /* Switch entries: name and badge on the first line, summary below (same as the welcome page and the manage dialog). */
+    .workspace-menu-entry { display: grid; grid-template-columns: minmax(0, max-content) auto; justify-content: start; align-items: center; column-gap: var(--space-8); row-gap: var(--space-2); padding-block: var(--space-6); }
+    .workspace-menu-entry > small { grid-column: 1 / -1; }
+    ```
+  - **Entscheidung:** Die Zusammenfassung steht unter dem Namen, nicht in einer rechten Spalte. Gründe: Willkommensseite und Verwaltungsdialog machen es genauso (`strong` über `small`), lange Zusammenfassungen wie „2 Ansichten · 12 Tabs · 1 Fenster“ passen in 290 px nicht neben Name und Badge, und linksbündig steht jede Zeile an derselben Stelle. Der Name kürzt mit Ellipse (`.workspace-menu-entry-name`, `:50`, bleibt). Das Badge „doppelt“ steht direkt hinter dem Namen.
+  - Die Menübreite `290px` (`:40`) bleibt.
+  - TSX und DOM-Vertrag 3.6 bleiben unverändert, die Tests (statisches Markup) sind nicht betroffen.
+- **Abnahme:** Im run-app-Block `workspaces` stehen im Screenshot `workspace-none.png` alle Einträge in voller Menübreite mit Hover bis zum Rand. Jede Zusammenfassung steht in der zweiten Zeile linksbündig, „WS-LEGACY“ mit Badge in einer Zeile. „Als neuen Workspace speichern …“ steht einzeilig, darunter „Öffne zuerst Verbindungen.“.
+
+**I2: Nach einer Menüaktion geht der Tastaturfokus verloren.**
+- **Ort:** `src/renderer/src/components/WorkspaceControls.tsx:144` (`run` ruft `closeMenu(false)` auf) und `:171` (Abbrechen im Formular).
+- **Fehlerszenario:**
+  1. Per Tastatur öffnet man das Menü und wählt „Workspaces verwalten …“. `closeMenu(false)` schließt das `<details>`, der fokussierte Eintrag wird unsichtbar, und danach speichert `openWorkspaceManager` (`App.tsx:803-806`) als Rückkehrziel `document.activeElement`, also den versteckten Menüeintrag oder `body`. Nach „Schließen“ fokussiert `closeDialogs` ein Element, das nicht fokussierbar ist, und der Fokus landet auf `body`.
+  2. Dasselbe gilt für „Wechseln zu“ und „Workspace schließen“ ohne Dialog sowie für die Rückkehr aus einem `ConfirmDialog`.
+  3. Abbrechen im Namensformular entfernt den fokussierten Knopf, und der Fokus fällt auf `body`.
+  4. Die Tastaturbedienung des Menüs (3.6, „Tastatur und Fokus“) ist damit nach jeder Aktion abgerissen.
+- **Fix:**
+  - `:144` ändern in `const run = (action: () => void) => () => { closeMenu(); action(); };`. Damit hat der Summary den Fokus, bevor die Aktion läuft. Dialoge übernehmen den Fokus selbst und geben ihn an den Summary zurück.
+  - Der Effekt `:69` wird zu
+    ```ts
+    useEffect(() => {
+      if (mode === 'form') { nameRef.current?.focus(); nameRef.current?.select(); }
+      else if (menuRef.current?.open) items()[0]?.focus();
+    }, [mode]);
+    ```
+    So landet der Fokus nach Abbrechen im Formular auf dem ersten aktiven Eintrag. `closeMenu` schließt das Menü vor `setMode('list')` und löst diesen Zweig darum nicht aus.
+  - **Test (`WorkspaceControls.test.ts`):** Eine Quelltext-Prüfung, dass `run` `closeMenu()` ohne `false` aufruft, genügt nicht. Stattdessen deckt run-app das ab (siehe Abnahme).
+- **Abnahme (run-app, Block `workspaces`):** Nach „Workspaces verwalten …“ und Escape oder „Schließen“ gilt `document.activeElement.matches('summary.workspace-save') === true`.
+
+### Minor
+
+**M1: Der Verwaltungsdialog ordnet Zeilen unterschiedlich an (Screenshot `workspace-manage.png`).**
+- **Ort:** `navigation-ui.css:72-73`.
+- **Szenario:** `li` ist ein umbrechendes Flex mit `.workspace-manage-main { flex: 1; min-width: 160px }`. Zeilen mit Badge brechen die Knöpfe in eine zweite Zeile um, Zeilen ohne Badge („ws-dev Kopie“) behalten sie rechts daneben. Die Liste wirkt dadurch unruhig.
+- **Fix:**
+  - Zeile 72 ersetzen durch `.workspace-manage-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-8); align-items: start; padding: var(--space-8) var(--space-10); border: 1px solid var(--color-border); border-radius: var(--radius-md); }`.
+  - Zeile 73 ersetzen durch `.workspace-manage-main { display: grid; gap: var(--space-2); min-width: 0; }`.
+  - Neu: `.workspace-manage-actions { grid-column: 1 / -1; flex-wrap: wrap; }`. Die bestehende Regel für `.workspace-manage-badges, .workspace-manage-actions` (`:76`) bleibt.
+  - Damit stehen in jeder Zeile Name und Zusammenfassung links, die Badges rechts und die Knöpfe immer in der zweiten Zeile.
+
+**M2: Im Schutzdialog mit drei Knöpfen steht „Speichern und wechseln“ allein in einer zweiten Reihe (Screenshot `workspace-switch.png`).**
+- **Ort:** `src/renderer/src/components/editor-ui.css:34` (`.compact-confirm` mit `width: min(420px, …)`).
+- **Szenario:** Die drei Knöpfe brauchen zusammen etwa 480–490 px, im Dialog sind 380 px frei. Der Primärknopf rutscht dadurch allein nach unten rechts. Er funktioniert, steht aber unruhig.
+- **Fix:**
+  - Neuer Token in `tokens.css` (Block der Breiten, nach `--width-search-status`): `/* Confirm dialog with a third (alternate) button: all three stay on one row */ --width-confirm-wide: 560px;`
+  - In `editor-ui.css` nach Zeile 34: `.confirm-dialog.compact-confirm:has(.form-actions > :nth-child(3)) { width: min(var(--width-confirm-wide), calc(100vw - 2 * var(--space-16))); }`
+  - In der Token-Tabelle von `docs/design-system.md` (neben `--width-search-status`) die Zeile ergänzen: `| `--width-confirm-wide` | `560px` (Bestätigungsdialog mit drittem Knopf, alle Knöpfe in einer Reihe; kein Farbwert, deshalb nicht im hellen Block) |`.
+  - `ConfirmDialog.tsx` bleibt unverändert (K10). `alternateLabel` nutzen bisher nur die Workspace-Dialoge, andere Dialoge sind also nicht betroffen.
+
+**M3: Eine Sync-Übernahme bei offenem Wechseldialog lässt einen leeren Titel stehen.**
+- **Ort:** `App.tsx:1119` (`openTarget`) und `adoptVault` (`App.tsx:871`).
+- **Szenario:** Der Dialog „Zu „X“ wechseln?“ ist offen, und ein Sync löscht X auf einem anderen Gerät. Der Titel wird dann zu „Zu „“ wechseln?“. Beide Bestätigungswege tun still nichts (`applyOpenWorkspace(undefined)`), „Speichern und wechseln“ speichert allerdings vorher noch.
+- **Fix:** In `adoptVault` direkt nach `dropMissingWorkspace(vault, info.vault);` einfügen: `setPendingSshAction(current => current?.type === 'openWorkspace' && !info.vault.workspaces.some(item => item.id === current.workspaceId) ? null : current);`. Eine Meldung ist nicht nötig, die Liste im Menü zeigt den Stand.
+
+**M4: Gesperrte Menüeinträge nennen ihren Grund nicht für Screenreader.**
+- **Ort:** `WorkspaceControls.tsx:145-146`, `:32`.
+- **Szenario:** Einträge mit `disabled` sind nicht fokussierbar und werden bei den Pfeiltasten übersprungen. Den Grund „Öffne zuerst Verbindungen.“ sieht man, aber der Screenreader liest ihn nie vor. Der Kopf (`role="presentation"` innerhalb von `role="menu"`) wird beim Navigieren ebenfalls nicht angesagt.
+- **Bewertung:** Das ist vertragskonform (3.6: `disabled` wie `ContextMenu`). **Nicht in der Fix-Welle.** Folgearbeit für alle Menüs gemeinsam: `aria-disabled="true"` statt `disabled`, mit fokussierbaren, aber wirkungslosen Einträgen.
+
+**M5: Unbenannte Anordnungen sind nicht geschützt, wenn die Sitzungsrückfrage aus ist.**
+- **Ort:** `App.tsx:740-747`, `:765-772`.
+- **Szenario:** Bei „Kein Workspace“ mit offenen Tabs und `confirmBeforeClosingSession = false` ersetzt ein Klick auf „Wechseln zu …“ oder auf „Workspace schließen“ die Anordnung ohne Rückfrage.
+- **Bewertung:** Das ist vertragskonform (3.1/K4/K9: „geändert“ gibt es nur mit aktivem Workspace). Das Verhalten bestand schon vor dem Umbau. **ACCEPTED** für 0.43, in der nächsten Stufe als „ungespeicherte Anordnung“ prüfen.
+
+---
+
+## 4. Abdeckung der Spec
+
+| Abnahme | Stand |
+|---|---|
+| 1 Kopf „Kein Workspace“, Name, „geändert“ | erfüllt (`workspace-none.png`, `workspace-switch.png`) |
+| 2 Speichern, Kollision „DEV“/„dev“ mit Überschreiben | erfüllt (`workspace-name-exists.png`) |
+| 3 Wechsel mit drei Knöpfen | erfüllt. Die Anordnung der Knöpfe behebt M2 |
+| 4 Verwalten mit Umbenennen, Duplizieren, Löschen und Duplikat-Markierung | erfüllt (`workspace-manage.png`). Die Zeilenanordnung behebt M1 |
+| 5 „Zuletzt benutzt“ ohne automatisches Öffnen | erfüllt (`welcome-workspaces.png`, K1) |
+| 6 Typecheck, vitest, run-app, 0 CSP | erfüllt laut Lauf |
+| Vertrag 3.2, 3.3, 3.5, 3.7, 3.8 | erfüllt |
+| Vertrag 3.4 | erfüllt. Die Abweichung zum aktiven Workspace ist ACCEPTED (siehe Abschnitt 2) |
+| Vertrag 3.6 | Struktur, Rollen und Pfeil/Pos1/Ende/Escape/Tab sind erfüllt. Den Fokus nach Aktionen behebt I2 |
+| K18 und Doku (`design-system.md`, Handbuch, Manual, CHANGELOG, Version 0.43.0) | erfüllt |
+
+---
+
+## 5. Fix-Welle (eine Welle, 2 Umsetzer parallel, exklusive Dateien)
+
+| Task | Dateien (exklusiv) | Inhalt |
+|---|---|---|
+| **F1 Menü und Verwalten** | `src/renderer/src/components/navigation-ui.css`, `src/renderer/src/components/WorkspaceControls.tsx` | I1 (CSS wörtlich wie oben), I2 (`run` und Effekt), M1 (CSS wie oben) |
+| **F2 Dialogbreite und Sync-Rest** | `src/renderer/src/tokens.css`, `src/renderer/src/components/editor-ui.css`, `docs/design-system.md`, `src/renderer/src/App.tsx` | M2 (Token, Regel, Doku-Zeile), M3 (eine Zeile in `adoptVault`) |
+
+- Kein Task fasst Locale-Dateien an, es gibt keine neuen Texte.
+- Danach: `npm run typecheck` und `npx vitest run` grün, `design-tokens.test.ts` eingeschlossen. Erneut laufen der run-app-Block `workspaces` (Screenshots `workspace-none.png`, `workspace-switch.png`, `workspace-manage.png` neu ansehen), dazu die Fokusprüfung aus I2 im Block `workspaces` (`.claude/skills/run-app/screens.mjs`; macht der Orchestrator nach der Welle, nicht F1/F2), sowie die Blöcke `views` und `settings`, weil sie `.compact-confirm` und das Menü berühren. 0 CSP.
+- M4 und M5 bleiben offen (ACCEPTED) und kommen als Ruling ins Ledger.
