@@ -2176,8 +2176,9 @@ const blocks = {
         if (menuState.menus !== 1 || menuState.title !== 'web-01' || menuState.bar < 1) fail(`Schritt 6: Menü nach Loslassen der Taste ${chord}`, 'Menü von web-01 mit Leiste', J(menuState));
         await key('Escape');
         await waitFor('Menü nach Esc geschlossen', `!document.querySelector('.context-menu')`, { timeout: 5000 });
-        const focusBack = await evaluate(`document.activeElement === ${nodeButton('web-01')}`);
-        if (!focusBack) fail(`Schritt 6: Fokus nach Esc (${chord})`, 'Namensknopf von web-01', await evaluate(`document.activeElement?.className + ' ' + (document.activeElement?.title ?? '')`));
+        // The focus return runs in a frame after the menu unmounts, so wait instead of taking a snapshot.
+        try { await waitFor(`Fokus nach Esc (${chord})`, `document.activeElement === ${nodeButton('web-01')}`, { timeout: 2000 }); }
+        catch { fail(`Schritt 6: Fokus nach Esc (${chord})`, 'Namensknopf von web-01', await evaluate(`document.activeElement?.className + ' ' + (document.activeElement?.title ?? '')`)); }
       }
       // A host that was never checked (ops-01) and one that failed (legacy-app) offer no Docker entry.
       // A right-click within 500 ms of a menu key counts as that key's contextmenu (kube-menu-trigger DEDUPE_MS).
@@ -2474,6 +2475,9 @@ const blocks = {
       // 5-7. Three running connections, one prompt with the count, confirm.
       await openView(3);
       const viewsBefore = await viewCount();
+      // The view left of the active one must become active afterwards, not a third view.
+      const neighbourId = await evaluate(`(() => { const tabs = [...document.querySelectorAll('.view-tab')]; const i = tabs.findIndex(el => el.classList.contains('is-active')); return i > 0 ? tabs[i - 1].dataset.viewId : null; })()`);
+      if (!neighbourId) fail('Nachbaransicht', 'eine Ansicht links der aktiven', 'keine');
       await rclick('.view-tab.is-active');
       await menuItem('Ansicht mit Verbindungen schließen');
       await waitFor('Nachfrage', `document.querySelector('${CONFIRM}')`);
@@ -2486,6 +2490,7 @@ const blocks = {
       await click(`${CONFIRM} .danger-button`);
       await waitFor('Nachfrage zu', `!document.querySelector('dialog[open]')`);
       await waitFor('Ansicht weg', `${count('.view-tab')} === ${viewsBefore - 1}`);
+      await waitFor('linke Nachbarin aktiv', `document.querySelector('.view-tab.is-active')?.dataset.viewId === ${JSON.stringify(neighbourId)}`, { timeout: 3000 });
       await waitFor('Tabs weg', `${count('.terminal-tab:not([data-fixed])')} === 0`);
       // 8. Counter-check: "Ansicht schließen" moves the tab on, without a prompt.
       await openView(1);
