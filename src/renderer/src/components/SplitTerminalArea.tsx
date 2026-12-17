@@ -53,6 +53,8 @@ interface Props {
   onTearOff?: (tabId: string, x: number, y: number) => void;
   /** Top-level views of this window; omitted hides the view bar. */
   viewControls?: ViewControls;
+  /** "Close view with connections"; omitted windows (secondary) do not offer it. */
+  onCloseViewWithTabs?: (viewId: string) => void;
   /** Pod logs or shell detached from a cluster tab, opened as a tab of its own; omitted windows cannot detach. */
   onPopout?: (connection: TerminalConnection) => void;
   /** Current view of a cluster tab, saved with the workspace; omitted windows do not save it. */
@@ -84,7 +86,7 @@ interface DockTarget {
   marker?: { left: number; top: number };
 }
 export function SplitTerminalArea({ nodes, onConnect, tabs, selected, layout, focused, busy, onLayout, onFocus, onSelect, onStatus, onClose, onRename, draggedTabId, onDrag, visible = true,
-  externalHover = null, pendingDock = null, onDockHandled, onTearOff, viewControls, onPopout, onSnapshot, onSaveAutoUpload, welcomePanel, onWelcome, viewColors }: Props) {
+  externalHover = null, pendingDock = null, onDockHandled, onTearOff, viewControls, onCloseViewWithTabs, onPopout, onSnapshot, onSaveAutoUpload, welcomePanel, onWelcome, viewColors }: Props) {
   const { t } = useT();
   const [viewDrop, setViewDrop] = useState<string | null>(null);
   const viewDropRef = useRef<string | null>(null);
@@ -529,6 +531,8 @@ export function SplitTerminalArea({ nodes, onConnect, tabs, selected, layout, fo
           { kind: 'item', label: t('common:actions.rename'), hint: 'F2', onSelect: () => setRenamingView({ id: view.id, name: view.name }) },
           { kind: 'separator' },
           { kind: 'item', label: t('terminal:views.close'), hint: t('terminal:viewMenu.closeHint'), disabled: viewControls.views.length < 2, onSelect: () => viewControls.close(view.id) },
+          ...(onCloseViewWithTabs ? [{ kind: 'item' as const, label: t('terminal:viewMenu.closeWithTabs'), hint: t('terminal:viewMenu.closeWithTabsHint'),
+            disabled: view.tabCount === 0, onSelect: () => onCloseViewWithTabs(view.id) }] : []),
         ]} />;
       })()}
       {tabMenu && (() => {

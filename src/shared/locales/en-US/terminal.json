@@ -92,7 +92,9 @@
   "viewMenu": {
     "label": "Actions for {{name}}",
     "moveToWindow": "Move to new window",
-    "closeHint": "Tabs are kept"
+    "closeHint": "Tabs are kept",
+    "closeWithTabs": "Close view with connections",
+    "closeWithTabsHint": "Ends the sessions"
   },
   "keysMenu": {
     "label": "Send key combination",

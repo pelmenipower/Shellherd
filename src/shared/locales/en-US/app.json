@@ -115,6 +115,10 @@
       "fallbackName": "Terminal",
       "description": "This connection will be ended. Programs running in the session may be terminated."
     },
+    "closeView": {
+      "title": "Close view “{{name}}” with its connections?",
+      "confirm": "End connections"
+    },
     "endConnections_one": "{{count}} active connection will be ended. Programs running in the sessions may be terminated.",
     "endConnections_other": "{{count}} active connections will be ended. Programs running in the sessions may be terminated.",
     "confirmReplace": "Replace and open",
@@ -247,8 +251,8 @@
     },
     "locked": "Vault settings and AI providers appear after unlocking.",
     "confirmClose": {
-      "label": "Ask before disconnecting running sessions",
-      "hint": "Applies to this vault and is saved with it."
+      "label": "Ask before closing running connections",
+      "hint": "Applies to closing tabs, views and windows and to switching workspaces. Saved with this vault."
     },
     "autoLock": {
       "label": "Lock automatically after",
