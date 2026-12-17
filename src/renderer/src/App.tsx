@@ -24,6 +24,7 @@ import type {
   Workspace,
 } from '../../shared/vault/types';
 
+import { isHexColor } from '../../shared/vault/appearance';
 import { addNode, moveNode, removeNode, removeNodeFromVault, removeWorkspace, updateNode, upsertWorkspace } from '../../shared/vault/mutations';
 import type { NodeDropTarget } from '../../shared/vault/mutations';
 import { VaultTree } from './components/VaultTree';
@@ -716,6 +717,17 @@ export default function App() {
     return persistVault({ ...vault, workspaces: upsertWorkspace(vault.workspaces, { ...existing, name: check.name }) }, t('app:notices.workspaceNotSaved'));
   }
 
+  /** Sets ('#rrggbb') or removes ('') the colour; decoration only, the workspace never becomes dirty. */
+  async function setWorkspaceColor(id: string, color: string): Promise<boolean> {
+    if (!vault || busy || lockedRef.current) return false;
+    const existing = vault.workspaces.find(item => item.id === id);
+    if (!existing || (color !== '' && !isHexColor(color))) return false;
+    const next = color.toLowerCase();
+    if ((existing.color ?? '').toLowerCase() === next) return true;
+    const { color: _old, ...rest } = existing;
+    return persistVault({ ...vault, workspaces: upsertWorkspace(vault.workspaces, next ? { ...rest, color: next } : rest) }, t('app:notices.workspaceNotSaved'));
+  }
+
   async function duplicateWorkspace(id: string, name: string): Promise<boolean> {
     if (!vault || busy || lockedRef.current) return false;
     const source = vault.workspaces.find(item => item.id === id);
@@ -1252,8 +1264,8 @@ export default function App() {
         onSave={settings => persistVault({ ...vault, ai: settings })} />}
       {appDialog?.kind === 'hostKeys' && <KnownHostsDialog busy={busy}
         onClose={() => setAppDialog({ kind: 'settings', instant: true, focus: 'manageHostKeys' })} />}
-      {appDialog?.kind === 'workspaces' && <WorkspaceManageDialog workspaces={vault.workspaces} activeId={activeWorkspace ? activeWorkspaceId : null} busy={busy}
-        onOpen={id => navigateEditor(() => requestOpenWorkspace(id))} onRename={renameWorkspace} onDuplicate={duplicateWorkspace} onDelete={deleteWorkspace} onClose={closeDialogs} />}
+      {appDialog?.kind === 'workspaces' && <WorkspaceManageDialog workspaces={vault.workspaces} activeId={activeWorkspace ? activeWorkspaceId : null} busy={busy} nodes={vault.nodes}
+        onOpen={id => navigateEditor(() => requestOpenWorkspace(id))} onRename={renameWorkspace} onDuplicate={duplicateWorkspace} onDelete={deleteWorkspace} onSetColor={setWorkspaceColor} onClose={closeDialogs} />}
       {appDialog?.kind === 'import' && <ImportDialog source={appDialog.source} nodes={vault.nodes} busy={busy} onClose={closeDialogs}
         onImport={async (list, parentId, passwords) => {
           let next = vault.nodes;

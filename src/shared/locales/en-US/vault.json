@@ -127,6 +127,12 @@
     "confirmDescription": "All contents of this folder will be permanently removed. Connections are also removed from saved workspaces. Active SSH sessions in this folder will be ended."
   },
   "workspaces": {
+    "colorLabel": "Color of “{{name}}”",
+    "colorTitle": "Choose workspace color",
+    "connectionsLabel": "Connections in “{{name}}”",
+    "deletedConnection": "deleted connection",
+    "moreConnections": "+ {{count}} more",
+    "showFewer": "Show fewer",
     "menu": "Workspace menu",
     "fallbackName": "Workspace",
     "copyName": "{{name}} copy",

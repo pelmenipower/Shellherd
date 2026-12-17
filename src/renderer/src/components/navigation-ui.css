@@ -79,7 +79,15 @@
 .workspace-duplicate-hint { margin: 0; padding: var(--space-8) var(--space-10); border: 1px solid var(--color-warn-border); border-radius: var(--radius-md); background: var(--color-warn-bg); color: var(--color-warn); font-size: var(--fs-sm); line-height: 1.5; }
 .confirm-dialog.workspace-manage-dialog .workspace-duplicate-hint { color: var(--color-warn); }
 .workspace-manage-list { display: grid; gap: var(--space-4); max-height: 50vh; margin: 0; padding: 0; overflow: auto; list-style: none; }
-.workspace-manage-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-8); align-items: start; padding: var(--space-8) var(--space-10); border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+.workspace-manage-list > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-8); align-items: start; padding: var(--space-8) var(--space-10); border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+/* Connections of a saved workspace: plain text, no actions (no connecting from here). */
+.workspace-manage-connections { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-10); margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); color: var(--color-text); }
+.workspace-manage-connections li { min-width: 0; overflow-wrap: anywhere; }
+.workspace-manage-connections .is-missing { color: var(--color-text-muted); font-style: italic; }
+.workspace-manage-more { justify-self: start; font-size: var(--fs-sm); }
+/* Colour row: picker, readable value, reset; separate from the action buttons. */
+.workspace-manage-color { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-8); align-items: center; }
+.workspace-manage-color input[type='color'] { width: var(--control-lg); height: var(--control-sm); padding: var(--space-2); border-radius: var(--radius-md); cursor: pointer; }
 .workspace-manage-main { display: grid; gap: var(--space-2); min-width: 0; }
 .workspace-manage-actions { grid-column: 1 / -1; flex-wrap: wrap; }
 .workspace-manage-main small { color: var(--color-text-muted); font-size: var(--fs-xs); }

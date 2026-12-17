@@ -127,6 +127,12 @@
     "confirmDescription": "Der gesamte Inhalt dieses Ordners wird unwiderruflich entfernt. Verbindungen werden auch aus gespeicherten Workspaces entfernt. Aktive SSH-Sessions in diesem Ordner werden beendet."
   },
   "workspaces": {
+    "colorLabel": "Farbe von „{{name}}“",
+    "colorTitle": "Workspace-Farbe wählen",
+    "connectionsLabel": "Verbindungen in „{{name}}“",
+    "deletedConnection": "gelöschte Verbindung",
+    "moreConnections": "+ {{count}} weitere",
+    "showFewer": "Weniger anzeigen",
     "menu": "Workspace-Menü",
     "fallbackName": "Workspace",
     "copyName": "{{name}} Kopie",
