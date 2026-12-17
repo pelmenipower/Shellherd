@@ -182,3 +182,105 @@ Geprüft: Fix-Commit `313d5b2` (`git show HEAD`, 6 Dateien, +24/−7). Neu anges
 - **Szenario:** `.workspace-menu-entry` hat die Spezifität (0,1,0), `.workspace-menu-list [role="menuitem"]` hat (0,2,0) und setzt `display: flex; justify-content: space-between; padding: …`. Darum gewinnen Flex und Padding, und `display: grid`, `grid-template-columns`, `padding-block` und `grid-column` bleiben tote Regeln. Folge im Screenshot `workspace-none.png`: Das Badge „doppelt“ steht je nach Namenslänge an anderer Stelle (`space-between` verteilt drei Kinder), die Zusammenfassung rechtsbündig in Zeile 1. Abnahme I1 („Zusammenfassung in der zweiten Zeile linksbündig, Badge direkt hinter dem Namen“) ist damit nicht erfüllt. Den Fehler enthielt bereits der wörtliche Fix im Review, der Umsetzer hat ihn korrekt übernommen.
 - **Fix:** In `:55` und `:56` den Selektor auf `.workspace-menu-list .workspace-menu-entry` (bzw. `.workspace-menu-list .workspace-menu-entry > small`) anheben. Beide Regeln stehen nach `:44`, gewinnen also bei gleicher Spezifität (0,2,0). Danach `workspace-none.png` erneut prüfen. Es ist eine reine CSS-Änderung ohne Auswirkung auf Tests.
 - **Einordnung:** Nicht blockierend. Das Menü bricht nicht mehr um, hat volle Breite und ist bedienbar. Der Fix kann mit dem Nachtrag zu I2 in einem kleinen Folge-Commit kommen.
+
+---
+
+## Review Nachtrag 1
+
+Geprüft: `git diff b9ab138 HEAD` (32 Dateien, +1172/−48) gegen `2026-12-17-workspace-rework-followup.md` und den bindenden Anhang `…-followup-validation.md` (B1–B5, Vertrag 3.1–3.8, Abschnitte 6–8), `CLAUDE.md`, `docs/design-system.md`. Laut Orchestrator: Typecheck grün, vitest 4665 grün, run-app `workspaces`, `welcome`, `recent`, `lock`, `folder-appearance`, `editor-tabs`, `tree-actions` grün, 0 CSP. Angesehen habe ich `workspace-color.png`, `workspace-manage.png`, `welcome-workspaces.png`, `workspace-unlocked.png`, dazu zum Vergleich `workspace-none.png` und `workspace-switch.png`.
+
+**Urteil: ready after corrections.** 0 Critical, 1 Important, 3 Minor. Die T5-Auffälligkeit (Fokus nach „Verwalten“) ist kein App-Fehler (siehe unten).
+
+### Sicherheit (bestanden)
+
+- **Main:** Die einzige Änderung im Main ist der reine Merge in `vault-merge.ts:92-93`, `:338-347`. Er hat weder IPC noch Dateizugriffe oder Secrets. `vault-sync.ts`, `preload`, die IPC-Kanäle und die kubeconfig sind unberührt.
+- **Exec nur per Klick:** Die Verbindungsnamen in `ul.workspace-manage-connections` sind reiner Text, ohne Handler und ohne `title`. „+ N weitere“ klappt nur auf. Der Farbwähler persistiert nur den Vault (`App.tsx:721-729`, mit Wächter für `lockedRef` und `busy`).
+- **Sync-Freitext:** `color` wirkt nur nach `isHexColor` und nur als React-Style-Objekt `{ color }` (`WorkspaceDot.tsx:6-7`). Workspace-IDs kommen nicht in DOM-IDs (`${id}-c${index}`, `${id}-conn-${index}`). Das belegt der Test „uses distinct colour ids without the workspace id“.
+- **Nur lesen, Secrets, localStorage:** keine Änderung. Die Farbe steht nur im verschlüsselten Vault.
+
+### Geprüfte Schwerpunkte (bestanden)
+
+- **Feldweiser Merge nur für `color` (B1, 3.2):**
+  - `vault-merge.ts:338-347` entspricht dem Vertrag wörtlich. Hinzufügen und Löschen laufen weiter über `pick` am ganzen Objekt. Löschen hier und Farbe dort ergibt `{ scope: 'workspace', id }` (Test vorhanden).
+  - Der Kern ohne `color` bleibt atomar. Der bestehende Test „handles workspace units atomically …“ ist unverändert und grün.
+  - `pick` liefert Kopien (`:301-303`). Das Schreiben in `record` verändert also keine Eingabe.
+  - Kein Datenverlust:
+    - Eine Seite entfernt die Farbe → der Schlüssel fehlt (Test).
+    - Beide setzen verschiedene Farben → Konflikt `field: 'color'`, `portable` ist `null` (Test).
+    - Unbekannte Felder lehnt weiterhin `checkedVault` (`:139-146`) ab.
+  - `vault-sync.ts:425` ist unverändert. Ein Farbkonflikt lässt sich deshalb wie vorgesehen nicht per „Lokal behalten“ lösen.
+- **Speichern nur beim Schließen des Farbwählers (B4, 3.4):**
+  - `ColorField.tsx` hängt `onCommit` an das native `change` (`useEffect([])` mit Cleanup, `onCommitRef` je Render aktualisiert). React-`onChange` setzt nur den Entwurf.
+  - Der Dialog (`WorkspaceManageDialog.tsx:89-96`) speichert ausschließlich in `commitColor`. Bei gleichem Wert oder gesperrtem Dialog verwirft er nur den Entwurf.
+  - Der Zeilen-Key ist `workspace.id`. Der Listener bleibt also am selben Input, auch wenn sich der Index im `idPrefix` durch Umbenennen ändert.
+  - `AppearanceFields` ist byte-gleich: Die Attributreihenfolge ist gleich, `isHexColor` hat dieselbe Regex wie vorher (`appearance.ts:10`). Die drei Bestands-Tests sind unverändert.
+- **Verbindungsliste (3.3, 3.7):**
+  - Reihenfolge: zuerst Views (oder Layout), dann Fenster. Im Split kommt `first` vor `second`.
+  - Dedupe nach dem ersten Vorkommen, auch für fehlende IDs.
+  - Sondertabs werden nur übersprungen, wenn sie keine Verbindung sind. Eine Ordner-ID ergibt `null`. `VaultNode` ist `FolderNode | ConnectionNode`, `collectNames` erfasst also nur Verbindungen.
+  - Nach 6 Namen folgt „+ N weitere“. Der Knopf ist nie `disabled`, `aria-expanded` und `aria-controls` sind gesetzt. Bei 0 Einträgen gibt es keine Liste.
+  - Die Pflicht-Tests aus 3.3 und 3.7 sind alle vorhanden. run-app 8d belegt Auf- und Zuklappen samt Fokus. `workspace-manage.png` zeigt die aufgeklappte Liste mit 9 Namen.
+- **B2, B3, B5:**
+  - Inline-Farbe steht nur in `WorkspaceDot.tsx`, mit Ausnahme-Eintrag in `design-system.md`.
+  - Der Selektor lautet `.workspace-manage-list > li`. Der Busy-Test schneidet bis `</div></li>` und verlangt mindestens 5 Knöpfe.
+  - `screens.mjs` nutzt `> li` und `input:not([type=color])` für das Umbenennen-Feld.
+  - T3 hielt Dialog, App und Locales zusammen.
+- **Anzeige (3.6):**
+  - Umschalter: Punkt ohne Platzhalter. Menü: Punkt im Namens-Span (K3). Willkommensseite: Punkt bzw. `is-empty`, die Spezifität (0,2,1) schlägt die Badge-Regel.
+  - Screenshots: `ws-dev Kopie` hat einen blauen Punkt, die Namen fluchten mit `ws-prod` und `dev`. Auf der Willkommensseite fluchten `ws-dev` und `ws-prod`. Der Punkt im Umschalter ist nach dem Entsperren noch da.
+- **Doku (3.8):**
+  - CHANGELOG de und en, Handbuch, Manual und design-system stehen wörtlich wie vorgegeben. Beide CHANGELOGs haben 8 Punkte (die Willkommensseite zeigt „Alle 8 Neuerungen“).
+  - Der Sync-Hinweis ist inhaltlich korrekt. 0.42 lehnt das unbekannte Feld als „Unsupported or normalized sync fields“ ab, überspringt das Objekt, übernimmt nichts mehr und scheitert nach der Verdichtung an der Historie. Das gilt erst, wenn eine Farbe gesetzt ist.
+  - „Speichern und Überschreiben behalten die Farbe des Ziels“ und „Als neuen … beginnt ohne Farbe“ decken sich mit `storeWorkspace` und `duplicateWorkspace` (Spread, Befund 1 des Anhangs).
+
+### Klärung der T5-Auffälligkeit (Fokus nach dem Schließen von „Verwalten“)
+
+**Kein App-Fehler, keine Änderung an `App.tsx` oder am Dialog.** Belege:
+- `openWorkspaceManager` (`App.tsx:815-818`) merkt sich den Summary als Rückkehrziel. `run()` in `WorkspaceControls.tsx:147` schließt vorher das Menü und fokussiert den Summary.
+- `closeDialogs` (`App.tsx:309-321`) gibt den Fokus absichtlich in `requestAnimationFrame` zurück (`:313`), also erst nachdem das modale `<dialog>` aus dem DOM entfernt ist. In der Zwischenzeit liegt der Fokus kurz auf `body`. Dieses Muster nutzen alle App-Dialoge, auch die Einstellungen.
+- Die Rückgabe kommt damit frühestens einen Frame nach dem Unmount. Ist das Fenster im run-app-Lauf verdeckt oder im Hintergrund, drosselt Chromium `requestAnimationFrame`. Das ist der Electron-Standard `backgroundThrottling`, nur `media-window.ts:82` schaltet ihn ab. So entsteht die gelegentliche Verzögerung.
+- Die frühere Direktprüfung direkt nach `!document.querySelector(DLG)` war deshalb ein Wettlauf im Prüfskript. Andere Blöcke warten ebenfalls per `waitFor` auf den Fokus (`screens.mjs:397`, `:1037`, `:1702`).
+- Das `waitFor` mit 3 s in `closeManage` (`screens.mjs:2476-2481`) ist richtig und bleibt. Es bekommt nur einen Kommentar (M3).
+- Der neue Code verursacht die Verzögerung nicht: `ColorField` und die Liste haben keine Fokuslogik beim Schließen, und ein noch laufender Commit fasst den Fokus nicht an.
+
+### Important
+
+**I1: Das Workspace-Menü läuft waagerecht über (Bildlaufleiste im Popover).**
+- **Ort:** `src/renderer/src/components/navigation-ui.css:41` (`.workspace-menu-list { display: grid }`) und `:48` (`[role="group"] { display: grid }`), dazu `:40` (`width: 290px; overflow: auto`) und `WorkspaceControls.tsx:191`.
+- **Szenario:**
+  - In `workspace-color.png` und `workspace-none.png` steht unten im Menü eine waagerechte Bildlaufleiste. „1 Ansicht · 1 Tab“ und „Strg+Umschalt+S“ stoßen an den rechten Rand.
+  - Die Grid-Spur ist `auto`, und Grid-Items haben `min-width: auto`. Die Spur wird darum so breit wie der Min-Content der breitesten Zeile. Bei „WS-LEGACY“ sind das Name, Badge „doppelt“, die nicht umbrechende Zusammenfassung und zwei Gaps, zusammen breiter als die 266 px Inhaltsbreite. `.workspace-menu-entry-name` (`:57`, `overflow: hidden; text-overflow: ellipsis`) kann deshalb nie kürzen.
+  - Der neue Punkt bzw. Platzhalter (`--size-dot` + `--space-6`) macht jeden Eintrag 14 px breiter und verstärkt den Überlauf.
+  - Ob die Leiste schon vor dem Nachtrag knapp auftrat, lässt sich ohne Altscreenshot nicht belegen. Jetzt erscheint sie in jedem Menü mit Duplikaten oder längeren Namen, auf einer Fläche, die man viele Male am Tag öffnet.
+- **Fix (nur CSS, keine neuen Werte):**
+  - An `:41` und `:48` jeweils `grid-template-columns: minmax(0, 1fr);` ergänzen. Die Spur darf dann schmaler als der Min-Content werden.
+  - Die Einträge behalten `width: 100%`. Der Namens-Span (`min-width: 0`) kürzt mit „…“. Badge (`flex-shrink: 0`) und Zusammenfassung bleiben ganz.
+- **Absicherung in run-app:** In „Punkt im Umschalter und Menü“ direkt vor `shot('workspace-color')` prüfen: `const m = document.querySelector('.workspace-menu-content'); m.scrollWidth <= m.clientWidth`. Sonst `fail('Schritt 8: Menü ohne waagerechten Überlauf', 'scrollWidth <= clientWidth', …)`.
+- **Abnahme:** `workspace-color.png` und `workspace-none.png` ohne Leiste. Lange Namen enden mit Auslassungszeichen, die Zusammenfassungen sind vollständig sichtbar.
+
+### Minor
+
+**M1: Die run-app-Prüfung „Zurücksetzen“ belegt nur den Entwurf, nicht das Speichern.**
+- **Ort:** `.claude/skills/run-app/screens.mjs:2817`.
+- **Szenario:** „Standardfarbe“ ruft zuerst `onColor('')` auf. `.connection-color-value` zeigt also sofort „Standard“, auch wenn `onSetColor` noch läuft. Danach folgen `pause(300)` und `closeManage()`, möglicherweise mitten im Commit. Die Schlussprüfung „kein Punkt im Umschalter“ fängt einen gescheiterten Commit ab, ist aber zeitabhängig. Ein langsamer Commit ergibt sporadisch Rot mit unklarer Ursache.
+- **Fix:** Wie in Schritt 8 zusätzlich warten, bis die Zeile keinen gesperrten Knopf mehr hat: `&& ![...${ROW('ws-dev')}.querySelectorAll('button')].some(b => b.disabled)`.
+
+**M2: Pflicht-Test 3.2 Nr. 7 ist nur halb umgesetzt.**
+- **Ort:** `src/main/sync-prototype/vault-merge.test.ts:175-178`.
+- **Szenario:** Der Anhang verlangt, dass `portable(v)` **und** `validatePortableVault(...)` mit `/Unsupported/` scheitern. Geprüft wird nur `portable(v)`. Ändert sich der Lesepfad, sichert kein Test die Aussage im CHANGELOG ab.
+- **Fix:** Im selben `it` zusätzlich die Prüfung über `validatePortableVault` ergänzen (Helfer wie im Test „rejects unknown fields …“). Nicht in der Fix-Welle: Folgearbeit oder mit der nächsten Merge-Änderung (ACCEPTED möglich).
+
+**M3: Kommentar zur Fokus-Wartezeit fehlt.**
+- **Ort:** `.claude/skills/run-app/screens.mjs:2479`.
+- **Szenario:** Ohne Begründung sieht das `waitFor` mit 3 s aus, als würde es einen App-Fehler verdecken. Baut es später jemand auf die Direktprüfung zurück, wird der Lauf wieder sporadisch rot.
+- **Fix:** Darüber einzeilig `// closeDialogs returns focus in requestAnimationFrame; rAF is throttled while the window is occluded.` ergänzen.
+
+### Fix-Welle (eine Task)
+
+| Task | Dateien (exklusiv) | Inhalt |
+|---|---|---|
+| **F1 Menübreite und run-app** | `src/renderer/src/components/navigation-ui.css`, `.claude/skills/run-app/screens.mjs` | I1 (zweimal `grid-template-columns: minmax(0, 1fr);` und die Überlaufprüfung vor `shot('workspace-color')`), M1, M3 |
+
+- Keine Locale-Datei, kein neuer Text, kein neuer Token.
+- M2 bleibt offen, weil dafür eine zweite Task auf `vault-merge.test.ts` nötig wäre, ohne dass sich Verhalten ändert.
+- Danach `npm run typecheck` und `npx vitest run` grün, `design-tokens.test.ts` eingeschlossen. run-app `workspaces` erneut laufen lassen und `workspace-color.png`, `workspace-none.png` und `workspace-manage.png` ansehen. 0 CSP.
