@@ -55,9 +55,9 @@ Maße stehen seit Stufe 2 nur noch als Token im CSS. Erlaubte Literale: 0, 1 px,
 | `--color-match-current-bg` | aktueller Suchtreffer in der Liste „Logs aller Pods“ (im Terminal liegt die Auswahl `--color-selection-bg` darüber) | `#7a5c08` | Suche in Logs |
 | `--color-match-current-border` | Rand des aktuellen Treffers (xterm `activeMatchBorder`, `outline` der Liste) | `#facc15` | Suche in Logs |
 | `--color-ok` | Zustand gut | `#4ade80` | Status-Punkt |
-| `--color-warn` | Zustand Warnung | `#facc15` | Status-Punkt |
+| `--color-warn` | Zustand Warnung (auch Badge „doppelt“) | `#facc15` | Status-Punkt, `.workspace-badge-duplicate` |
 | `--color-warn-border` | Rand einer Warnung | `#6b5a12` | Banner |
-| `--color-warn-bg` | Warn-Fläche (Cluster-Leiste beim Neuverbinden) | `#2a2614` | `.kube-connbar-warn` |
+| `--color-warn-bg` | Warn-Fläche (Cluster-Leiste beim Neuverbinden, Duplikat-Hinweis der Workspaces) | `#2a2614` | `.kube-connbar-warn`, `.workspace-duplicate-hint` |
 | `--color-ok-bg` | Erfolgs-Fläche (Cluster-Leiste „Wieder verbunden“) | `#16261f` | `.kube-connbar-ok` |
 | `--color-danger` | Gefahr (Text) | `#fda4af` | Fehlertext |
 | `--color-danger-strong` | Gefahr (Punkte, Icons) | `#fb7185` | Status-Punkt |
@@ -150,7 +150,7 @@ Main setzt `nativeTheme.themeSource` aus `settings.json`. Der Renderer liest das
 
 | Name | Rolle | Wert | Beispiel |
 |---|---|---|---|
-| `--size-dot` | das eine Statuspunkt-Maß | `8px` | `.toast-dot`, `.connect-error-dot`, `.kube-dot`, Terminal-Tab-Punkt |
+| `--size-dot` | das eine Statuspunkt-Maß | `8px` | `.toast-dot`, `.connect-error-dot`, `.kube-dot`, Terminal-Tab-Punkt, `.workspace-dot` |
 | `--toast-text-min` | Mindestbreite des Meldungstexts, bevor die Knöpfe in eine zweite Zeile rücken | `200px` | `.toast-text` |
 | `--input-number` | Breite kurzer Zahlenfelder in den Einstellungen | `calc(6ch + 2 * var(--space-8) + 2px)` | `.settings-number input` |
 | `--notice-ttl-info` | Anzeigedauer einer Info-Meldung (Ablaufbalken) | `5000ms` | `.toast[data-tone='info'] .toast-bar` |
@@ -192,6 +192,7 @@ Die Meldungsdauern heißen bewusst nicht `--dur-*`, denn R4 begrenzt jedes `--du
 | `--bar-md` | `32px` |
 | `--bar-lg` | `44px` |
 | `--width-search-status` | `12ch` (Breite des Trefferzählers der Suchleiste, kein Farbwert, deshalb nicht im hellen Block) |
+| `--width-confirm-wide` | `560px` (Bestätigungsdialog mit drittem Knopf, alle Knöpfe in einer Reihe; kein Farbwert, deshalb nicht im hellen Block) |
 | `--import-list-max` | `320px` (Höhe der Vorschauliste im Import, danach scrollt sie) |
 | `--import-name-min` | `200px` (Basisbreite der Namensspalte in einer Import-Zeile, darunter bricht die Zeile um) |
 
@@ -287,7 +288,7 @@ Neue Bewegung braucht einen Eintrag in dieser Tabelle. Maßstab sind Häufigkeit
 | Hilfe-Overlay Kube/Container (`.kube-modal`) | Taste `?` | nicht | Tastatur | liegt auf `--layer-modal`, über dem App-Kopf | – |
 | Kontextmenü (`.context-menu`) | zig/Tag, Shift+F10 und Menütaste | nicht | Tastatur-erreichbar, hoher Takt | Schatten `--shadow-overlay` | – |
 | Verbindungs-Picker (`.connection-picker`) | gelegentlich, nur Klick | animieren, nur Enter | Herkunft zeigen | `@starting-style` mit `opacity` und `scale(.97)`, `--ease-out`, `--dur-popover`. Der Origin ist der Auslöser: Mitte des „+“-Knopfes auf der zugewandten Kante, nach unten `top`, nach oben `bottom`. Kein Exit, kein `overlay`, kein `display`-Übergang (K3, K4). Das native RDP-Fenster würde den Fade-out abschneiden | nur `opacity` |
-| Workspace-Menü (`.workspace-menu-content`) | gelegentlich, Klick | animieren | harten Wechsel vermeiden | Keyframes `workspace-menu-in` (`opacity`, `translateY(-4px)`), `--ease-out`, `--dur-popover`. Der Inhalt bleibt im `<details>` gemountet, deshalb startet ein Keyframe bei jedem `[open]` verlässlich, `@starting-style` nicht (B1). Kein Exit | Keyframe `workspace-menu-fade`, nur `opacity` |
+| Workspace-Menü (`.workspace-menu-content`) | gelegentlich, Klick | animieren | harten Wechsel vermeiden | Keyframes `workspace-menu-in` (`opacity`, `translateY(-4px)`), `--ease-out`, `--dur-popover`. Der Inhalt bleibt im `<details>` gemountet, deshalb startet ein Keyframe bei jedem `[open]` verlässlich, `@starting-style` nicht (B1). Kein Exit. `role="menu"` sitzt im Inhalt, der Umschalter bleibt `<details>` | Keyframe `workspace-menu-fade`, nur `opacity` |
 | Layout-Menü (`.pane-layout-menu`) | gelegentlich, Button | animieren | wie oben | `@starting-style` mit `opacity` und `scale(.97)`, `--ease-out`, `--dur-popover`, Origin `top right` | nur `opacity` |
 | Datei-Drop-Hinweis (`.file-drop-hint`) | selten | animieren | harten Wechsel vermeiden | `@starting-style` mit `opacity` und `translate(-50%, -8px)`, `--ease-out`, `--dur-hint` | nur `opacity` |
 | Meldung ein/aus (`.toast`, alle drei Stufen) | gelegentlich, Ereignisse, nie per Taste | animieren, Herkunft von unten | `opacity`, `translateY(100%)→0`, `--ease-out`, Eintritt per `@starting-style` mit `--dur-toast` (220 ms), Austritt über `.is-closing` mit `--dur-fade` (150 ms) | nur `opacity` |
@@ -329,7 +330,7 @@ Neue Bewegung braucht einen Eintrag in dieser Tabelle. Maßstab sind Häufigkeit
 
 ### Ausnahmeliste für das Druck-Feedback
 
-Das Druck-Feedback steht als eine einzige Regel am Ende von `styles.css`. Sie nimmt diese flachen Elemente per `:not()` aus: `:disabled`, `[role='tab']` (Terminal-Tab, View-Tab, Kube-Art, Dock-Tab), `[role='menuitem']`, `.tree-toggle`, `.tree-node-button`, `.root-row`, `.welcome-list button`, `.kube-crumb`, `.kube-link`, `.kube-filter-chip`, `.kube-logs-chip`, `.kube-node`, `.kube-dock-format button`, `.link-button`, `.version-button`, `.update-button`, `.connection-picker-option`, `.workspace-definition-actions button`, `.workspace-current-actions button`, `.pane-layout-menu button`, `.file-row-head button` , `.file-path nav button` und `.recent-vault-open`. Es gibt keine Override-Regel und damit keinen Spezifitätswettlauf, denn `styles.css` steht im Bundle zuletzt. Neue flache Druckelemente kommen in diese Liste.
+Das Druck-Feedback steht als eine einzige Regel am Ende von `styles.css`. Sie nimmt diese flachen Elemente per `:not()` aus: `:disabled`, `[role='tab']` (Terminal-Tab, View-Tab, Kube-Art, Dock-Tab), `[role='menuitem']`, `.tree-toggle`, `.tree-node-button`, `.root-row`, `.welcome-list button`, `.kube-crumb`, `.kube-link`, `.kube-filter-chip`, `.kube-logs-chip`, `.kube-node`, `.kube-dock-format button`, `.link-button`, `.version-button`, `.update-button`, `.connection-picker-option`, `.pane-layout-menu button`, `.file-row-head button` , `.file-path nav button` und `.recent-vault-open`. Es gibt keine Override-Regel und damit keinen Spezifitätswettlauf, denn `styles.css` steht im Bundle zuletzt. Neue flache Druckelemente kommen in diese Liste.
 
 ## Meldungen
 
@@ -359,11 +360,11 @@ Die Suchleiste (`.terminal-search`) sitzt oben im Terminal-Panel, auch in Dock-T
 - Die Bühnenflächen `.terminal-panel`, `.terminal-container`, `.split-terminal-stage`, `.rdp-surface` und `.kube-dock-terminal` bekommen weder `transform` noch `transition`, `animation`, `filter` oder `will-change`.
 - Warteanzeigen erscheinen erst nach 400 ms; was schneller fertig ist, flackert nicht.
 - Kupfer ist nie ein Zustand, Gelb ist nie ein Akzent.
-- Ein Statuspunkt-Maß: `--size-dot`. Punkte sind Kreise aus `currentColor` oder einer Zustandsfarbe, nie ein Textglyph „●“.
+- Ein Statuspunkt-Maß: `--size-dot`. Punkte sind Kreise aus `currentColor` oder einer Zustandsfarbe, nie ein Textglyph „●“. Einzige Ausnahme ist der Workspace-Punkt (`.workspace-dot`): Schmuck in der Nutzerfarbe, nie Zustand; ohne Farbe hält `.workspace-dot.is-empty` den Platz (`visibility: hidden`), damit Namen fluchten.
 - Chevrons sind SVG (`<path d="m5 9 7 7 7-7"/>`, 12 px, `aria-hidden`); die Richtung kippt die Klasse `.chevron.is-up` (`rotate(180deg)`) ohne Transition. Sortier- und Gruppen-Glyphen in Tabellen bleiben Text.
 - Erlaubte Farbausnahmen außerhalb von CSS:
-  - `ConnectionIcon.tsx`, `FolderIcon.tsx`: die vom Nutzer gewählte Verbindungs- bzw. Ordnerfarbe (Daten, nur gültiges `#RRGGBB` bei Ordnern).
-  - `AppearanceFields.tsx` (`APPEARANCE_PICKER_FALLBACK`): der Startwert `#aeb3bc` für `input[type=color]`, der Hex braucht und `--color-text-muted` entspricht.
+  - `ConnectionIcon.tsx`, `FolderIcon.tsx`, `WorkspaceDot.tsx`: die vom Nutzer gewählte Verbindungs-, Ordner- bzw. Workspace-Farbe (Daten, nur gültiges `#RRGGBB` bei Ordnern und Workspaces; der Workspace-Punkt bekommt sie als `color` und malt mit `currentColor`).
+  - `ColorField.tsx` (`APPEARANCE_PICKER_FALLBACK`, von `AppearanceFields.tsx` weiter exportiert): der Startwert `#aeb3bc` für `input[type=color]`, der Hex braucht und `--color-text-muted` entspricht.
   - `terminal-theme.ts`: die xterm-Farben kommen aus den Tokens; die Fallbacks sind die Tokenwerte und werden vom Test geprüft.
   - `src/main/index.ts`: `backgroundColor` des Fensters vor dem ersten Frame (`#0e141e` dunkel = `--color-bg-app`, `#f1eee9` hell).
 - Benannte Farben (`red`, `white` und so weiter) prüft der Lint nicht, sie sind trotzdem verboten.

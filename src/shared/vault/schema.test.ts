@@ -9,6 +9,7 @@ import {
   VaultSchema,
   VaultSettingsSchema,
   WorkspacePaneSchema,
+  WorkspaceSchema,
 } from './schema';
 import { DEFAULT_TERMINAL_SETTINGS } from './terminal-settings';
 import { exampleVault } from './example';
@@ -409,5 +410,20 @@ describe('FolderNodeSchema appearance', () => {
     const nodes = [{ id: 'a', type: 'folder', name: 'A', children: [{ ...folder, icon: 'archive', color: '#60a5fa' }] }];
     const input = { ...exampleVault, nodes };
     expect(VaultSchema.parse(input)).toEqual(input);
+  });
+});
+
+describe('WorkspaceSchema color', () => {
+  const base = exampleVault.workspaces[0];
+  it('keeps color and parses a workspace without the key', () => {
+    expect(WorkspaceSchema.parse({ ...base, color: '#60a5fa' })).toMatchObject({ color: '#60a5fa' });
+    expect(WorkspaceSchema.parse(base)).not.toHaveProperty('color');
+  });
+  it('round-trips a coloured workspace through VaultSchema', () => {
+    const input = { ...exampleVault, workspaces: [{ ...base, color: '#60a5fa' }, ...exampleVault.workspaces.slice(1)] };
+    expect(VaultSchema.parse(input)).toEqual(input);
+  });
+  it('does not validate the colour format (the renderer filters)', () => {
+    expect(WorkspaceSchema.safeParse({ ...base, color: 'red' }).success).toBe(true);
   });
 });

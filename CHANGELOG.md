@@ -4,6 +4,17 @@ Alle nennenswerten Änderungen an Shellherd (bis 0.9.0 unter dem Namen Terminus)
 MAJOR für inkompatible Änderungen (z. B. am Vault-Format), MINOR für neue Funktionen, PATCH für Fehlerbehebungen.
 Jede Version braucht hier einen Abschnitt `## [x.y.z] – JJJJ-MM-TT`; der Build bricht sonst ab.
 
+## [0.43.0] – 2026-12-17
+
+- Neu: Der Workspace-Umschalter in der Kopfzeile zeigt den aktiven Workspace oder „Kein Workspace“ und markiert Änderungen mit „geändert“. Das Menü bietet Speichern, „Als neuen Workspace speichern …“, Schließen, „Wechseln zu“ und „Workspaces verwalten …“. Workspace-Namen sind höchstens 60 Zeichen lang und ohne Rücksicht auf Groß- und Kleinschreibung eindeutig; ein vorhandener Name lässt sich gezielt überschreiben.
+- Neu: Beim Wechseln und Schließen schützt ein Dialog mit drei Knöpfen („Abbrechen“, „Ohne Speichern …“, „Speichern und …“) vor verlorenen Änderungen. Scheitert das Speichern, wechselt Shellherd nicht.
+- Neu: „Workspaces verwalten …“ zum Umbenennen, Duplizieren (ohne Fenster), Öffnen und Löschen. Gleich benannte Workspaces aus älteren Vaults sind mit „doppelt“ markiert und mit einem Hinweis versehen.
+- Neu: Die Willkommensseite zeigt unter „Workspaces“ zuerst „Zuletzt benutzt“ (bis zu drei, lokal je Gerät und Vault, nur als IDs) und danach „Alle Workspaces“. Nichts öffnet sich ohne Klick.
+- Neu: Strg+Umschalt+S speichert den aktiven Workspace; ohne aktiven öffnet es „Als neuen Workspace speichern …“.
+- Neu: Workspaces haben eine eigene Farbe. Unter „Workspaces verwalten …“ wählst du sie je Workspace mit dem Farbwähler oder setzt sie mit „Standardfarbe“ zurück. Ein farbiger Punkt steht dann vor dem Namen im Umschalter, unter „Wechseln zu“ und auf der Willkommensseite. Duplizieren übernimmt die Farbe.
+- Neu: Jede Zeile unter „Workspaces verwalten …“ zeigt die Verbindungen des Workspace in der Reihenfolge seiner Tabs, gelöschte als „gelöschte Verbindung“. Ab sieben Namen kürzt „+ N weitere“ die Liste; ein Klick klappt sie auf.
+- Hinweis zum Sync: Sobald ein Workspace eine eigene Farbe hat, übernehmen Geräte mit Shellherd 0.42 oder älter keine neuen Stände mehr. Sie melden übersprungene, nicht lesbare Objekte und später einen Fehler zur verschlüsselten Historie. Bring alle Geräte auf 0.43.
+
 ## [0.42.0] – 2026-12-16
 
 - Neu: Ordner haben ein eigenes Symbol und eine eigene Farbe. Unter Rechtsklick → „Bearbeiten…“ zeigt der Ordner-Editor den Block „Symbol und Farbe“ mit 20 Symbolen (alle Verbindungssymbole und zwölf weitere wie Firma, Stern oder Archiv) und dem Farbwähler. Die Farbe färbt nur das Ordnersymbol im Baum; Verbindungen im Ordner behalten ihr eigenes Aussehen.

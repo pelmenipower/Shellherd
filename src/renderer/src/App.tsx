@@ -21,8 +21,10 @@ import type {
   FolderNode,
   Vault,
   VaultNode,
+  Workspace,
 } from '../../shared/vault/types';
 
+import { isHexColor } from '../../shared/vault/appearance';
 import { addNode, moveNode, removeNode, removeNodeFromVault, removeWorkspace, updateNode, upsertWorkspace } from '../../shared/vault/mutations';
 import type { NodeDropTarget } from '../../shared/vault/mutations';
 import { VaultTree } from './components/VaultTree';
@@ -60,6 +62,11 @@ import { LocalContainers } from './components/LocalContainers';
 import { MAX_SSH_SESSIONS } from '../../shared/ssh';
 import { SplitTerminalArea } from './components/SplitTerminalArea';
 import { WorkspaceControls } from './components/WorkspaceControls';
+import { isWorkspaceDirty, savableTabCount } from './workspace-state';
+import type { WorkspaceSaveResult } from './workspace-state';
+import { useRecentWorkspaces } from './hooks/useRecentWorkspaces';
+import { WorkspaceManageDialog } from './components/WorkspaceManageDialog';
+import { checkWorkspaceName } from '../../shared/vault/workspace-names';
 import { useTerminalLayout } from './hooks/useTerminalLayout';
 import { useTabTransfer } from './hooks/useTabTransfer';
 import { useViewControls } from './hooks/useViewControls';
@@ -69,7 +76,7 @@ import { ReleaseNotesDialog } from './components/ReleaseNotes';
 import { AssistantPanel } from './components/AssistantPanel';
 import { AiSettingsDialog } from './components/AiSettingsDialog';
 import { useAssistantToggle } from './hooks/useAssistantToggle';
-import { useCtrlShortcut } from './hooks/useShortcut';
+import { useCtrlShiftShortcut, useCtrlShortcut } from './hooks/useShortcut';
 import { ConnectionForm } from './components/ConnectionForm';
 import { keepAutoUpload, parentFolderId } from './connection-form';
 import { findNode } from './vault-selection';
@@ -110,7 +117,8 @@ type AppDialog =
   | { kind: 'treeActions'; group: TreeActionGroup; backToSettings: boolean }
   | { kind: 'ai'; backToSettings: boolean }
   | { kind: 'hostKeys' }
-  | { kind: 'import'; source: ImportSource };
+  | { kind: 'import'; source: ImportSource }
+  | { kind: 'workspaces' };
 
 function createEmptyVault(name: string): Vault {
   const now = new Date().toISOString();
@@ -266,8 +274,11 @@ export default function App() {
   // Local discovery once per unlocked vault.
   useEffect(() => { if (vaultId) void loadContainers(LOCAL_CONTAINER_HOST); }, [vaultId, loadContainers]);
   const [pendingSshAction, setPendingSshAction] = useState<
-    { type: 'closeTab'; tabId: string } | { type: 'openWorkspace'; workspaceId: string } | { type: 'closeWorkspace' } | null
+    { type: 'closeTab'; tabId: string } | { type: 'openWorkspace'; workspaceId: string; dirty: boolean } | { type: 'closeWorkspace'; dirty: boolean } | null
   >(null);
+  const recentWorkspaces = useRecentWorkspaces(vaultId);
+  // Each increment opens the workspace menu with the name form (Ctrl+Shift+S without an active workspace).
+  const [workspaceNameRequest, setWorkspaceNameRequest] = useState(0);
   const pendingTab = pendingSshAction?.type === 'closeTab' ? terminals.tabs.find(tab => tab.id === pendingSshAction.tabId) : undefined;
   const [showConnectionForm, setShowConnectionForm] = useState(false);
   const [newMenu, setNewMenu] = useState<{ x: number; y: number; parentId?: string } | null>(null);
@@ -313,6 +324,16 @@ export default function App() {
     const action = settingsShortcutAction(appDialog?.kind === 'settings', busy, open);
     if (action === 'open') openSettings(true); else if (action === 'close') closeDialogs();
   });
+  // Ctrl+Shift+S: update the active workspace, or ask for a name when there is none. Never opens a session.
+  useCtrlShiftShortcut('KeyS', () => {
+    if (screenRef.current !== 'vault' || !vault || lockedRef.current || busy) return;
+    if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
+    const focus = document.activeElement;
+    if (focus?.matches('input, textarea, select, [contenteditable]') && !focus.matches('textarea.xterm-helper-textarea')) return;
+    if (savableTabCount(liveViews()) === 0) return;
+    if (vault.workspaces.some(item => item.id === activeWorkspaceId)) void saveActiveWorkspace();
+    else setWorkspaceNameRequest(count => count + 1);
+  }, false);
   // Explorer and drag and drop: an open vault is locked first, after a confirmation.
   const [pendingVaultFile, setPendingVaultFile] = useState<string | null>(null);
   const [fileDragActive, setFileDragActive] = useState(false);
@@ -645,52 +666,107 @@ export default function App() {
     else terminals.close(tabId);
   }
 
-  async function saveWorkspace(name: string, id?: string): Promise<string | null> {
-    if (!vault || busy || !name.trim()) return null;
-    const existing = vault.workspaces.find(workspace => workspace.id === id);
+  /** Current arrangement in saved form; the live cluster views come from the ref. */
+  function liveViews(): ReturnType<typeof toWorkspaceViews> {
+    return toWorkspaceViews(terminalLayout.viewsState, tabsWithKubeViews());
+  }
+
+  /** Writes the current arrangement over `base` (or as a new workspace) and makes it the active one. */
+  async function storeWorkspace(base: Workspace | undefined, id: string, name: string): Promise<boolean> {
+    if (!vault) return false;
     const windows = await window.desktopApi.workspaceWindows().catch(() => []);
-    const { windows: _windows, views: _views, ...rest } = existing ?? {};
-    const workspace = { ...rest, id: existing?.id ?? crypto.randomUUID(), name: name.trim(),
-      ...toWorkspaceViews(terminalLayout.viewsState, tabsWithKubeViews()), ...(windows.length ? { windows } : {}) };
-    const workspaces = upsertWorkspace(vault.workspaces, workspace);
-    if (!await persistVault({ ...vault, workspaces }, t('app:notices.workspaceNotSaved'))) return null;
-    setActiveWorkspaceId(workspace.id);
-    notify.ok(t('app:notices.workspaceSaved', { name: workspace.name }), { body: workspaceSummary(workspace) });
-    return workspace.id;
+    const { windows: _windows, views: _views, ...rest } = base ?? {};
+    const workspace = { ...rest, id, name, ...liveViews(), ...(windows.length ? { windows } : {}) };
+    if (!await persistVault({ ...vault, workspaces: upsertWorkspace(vault.workspaces, workspace) }, t('app:notices.workspaceNotSaved'))) return false;
+    setActiveWorkspaceId(id);
+    recentWorkspaces.remember(id);
+    notify.ok(t('app:notices.workspaceSaved', { name }), { body: workspaceSummary(workspace) });
+    return true;
+  }
+
+  /** Update the active workspace in place; the name is never checked here (legacy names stay). */
+  async function saveActiveWorkspace(): Promise<boolean> {
+    if (!vault || busy || lockedRef.current) return false;
+    const existing = vault.workspaces.find(item => item.id === activeWorkspaceId);
+    if (!existing) { if (activeWorkspaceId) setActiveWorkspaceId(null); return false; }   // deleted elsewhere: never re-create
+    if (savableTabCount(liveViews()) === 0) return false;
+    return storeWorkspace(existing, existing.id, existing.name);
+  }
+
+  /** A new workspace, or (with overwriteId) the current arrangement over an existing one that keeps its name and place. */
+  async function saveNewWorkspace(name: string, overwriteId?: string): Promise<WorkspaceSaveResult> {
+    if (!vault || busy || lockedRef.current) return { ok: false, reason: 'failed' };
+    if (savableTabCount(liveViews()) === 0) return { ok: false, reason: 'empty' };
+    if (overwriteId) {
+      const target = vault.workspaces.find(item => item.id === overwriteId);
+      if (!target) return { ok: false, reason: 'failed' };
+      return await storeWorkspace(target, target.id, target.name) ? { ok: true, id: target.id } : { ok: false, reason: 'failed' };
+    }
+    const check = checkWorkspaceName(vault.workspaces, name);
+    if (!check.ok) return check.error === 'exists' ? { ok: false, reason: 'exists', matches: check.matches } : { ok: false, reason: 'invalid', error: check.error };
+    const id = crypto.randomUUID();
+    return await storeWorkspace(undefined, id, check.name) ? { ok: true, id } : { ok: false, reason: 'failed' };
   }
 
   async function renameWorkspace(id: string, name: string): Promise<boolean> {
-    if (!vault || busy || !name.trim()) return false;
+    if (!vault || busy || lockedRef.current) return false;
     const existing = vault.workspaces.find(item => item.id === id);
     if (!existing) return false;
-    return persistVault({ ...vault, workspaces: upsertWorkspace(vault.workspaces, { ...existing, name: name.trim() }) }, t('app:notices.workspaceNotSaved'));
+    const check = checkWorkspaceName(vault.workspaces, name, id);
+    if (!check.ok) return false;
+    return persistVault({ ...vault, workspaces: upsertWorkspace(vault.workspaces, { ...existing, name: check.name }) }, t('app:notices.workspaceNotSaved'));
+  }
+
+  /** Sets ('#rrggbb') or removes ('') the colour; decoration only, the workspace never becomes dirty. */
+  async function setWorkspaceColor(id: string, color: string): Promise<boolean> {
+    if (!vault || busy || lockedRef.current) return false;
+    const existing = vault.workspaces.find(item => item.id === id);
+    if (!existing || (color !== '' && !isHexColor(color))) return false;
+    const next = color.toLowerCase();
+    if ((existing.color ?? '').toLowerCase() === next) return true;
+    const { color: _old, ...rest } = existing;
+    return persistVault({ ...vault, workspaces: upsertWorkspace(vault.workspaces, next ? { ...rest, color: next } : rest) }, t('app:notices.workspaceNotSaved'));
+  }
+
+  async function duplicateWorkspace(id: string, name: string): Promise<boolean> {
+    if (!vault || busy || lockedRef.current) return false;
+    const source = vault.workspaces.find(item => item.id === id);
+    if (!source) return false;
+    const { windows: _windows, ...rest } = source;
+    return persistVault({ ...vault, workspaces: upsertWorkspace(vault.workspaces, { ...rest, id: crypto.randomUUID(), name }) }, t('app:notices.workspaceNotSaved'));
   }
 
   async function deleteWorkspace(id: string): Promise<boolean> {
-    if (!vault || busy) return false;
+    if (!vault || busy || lockedRef.current) return false;
     const saved = await persistVault({ ...vault, workspaces: removeWorkspace(vault.workspaces, id) }, t('app:notices.workspaceNotDeleted'));
-    if (saved && id === activeWorkspaceId) setActiveWorkspaceId(null);
+    if (saved) { if (id === activeWorkspaceId) setActiveWorkspaceId(null); recentWorkspaces.forget(id); }
     return saved;
   }
 
-  function openWorkspace(id: string, confirmed = false): void {
-    if (!vault || busy) return;
-    const workspace = vault.workspaces.find(item => item.id === id);
-    if (!workspace) return;
+  /** Checks and asks; the replacement itself is applyOpenWorkspace. */
+  function requestOpenWorkspace(id: string): void {
+    if (!vault || busy || lockedRef.current) return;
+    const target = vault.workspaces.find(item => item.id === id);
+    if (!target) return;
+    const dirty = isWorkspaceDirty(vault.workspaces.find(item => item.id === activeWorkspaceId), liveViews());
+    if (dirty || (terminals.hasRunning && vault.settings.confirmBeforeClosingSession)) setPendingSshAction({ type: 'openWorkspace', workspaceId: id, dirty });
+    else applyOpenWorkspace(target, vault.nodes);
+  }
+
+  /** Does not look at busy or at the vault of this render: it also runs right after a save that is still finishing. */
+  function applyOpenWorkspace(workspace: Workspace | undefined, nodes: VaultNode[]): void {
+    if (!workspace || lockedRef.current) return;
     try {
       const restored = fromWorkspaceViews(workspace, connectionId => {
-        const node = findNode(vault.nodes, connectionId);
+        const node = findNode(nodes, connectionId);
         return node?.type === 'connection' ? node : undefined;
       }, () => crypto.randomUUID());
-      if (!confirmed && terminals.hasRunning && vault.settings.confirmBeforeClosingSession) {
-        setPendingSshAction({ type: 'openWorkspace', workspaceId: id });
-        return;
-      }
       void window.desktopApi.closeSecondaryWindows().then(() => window.desktopApi.openWorkspaceWindows(workspace.windows ?? []))
         .catch(() => notify.error(t('app:notices.windowNotRestored'), { body: t('app:errors.workspaceWindows') }));
       terminalLayout.replaceViews(restored.state);
       terminals.restore(restored.tabs, restored.activeTabId);
-      setActiveWorkspaceId(id);
+      setActiveWorkspaceId(workspace.id);
+      recentWorkspaces.remember(workspace.id);
       setEditorOpen(false);
       if (restored.skipped) notify.info(t('app:notices.skippedTitle'), { body: skippedNotice(restored.skipped) });
     } catch (caughtError) {
@@ -698,16 +774,46 @@ export default function App() {
     }
   }
 
-  function closeWorkspace(confirmed = false): void {
-    if (busy) return;
-    if (!confirmed && terminals.hasRunning && vault?.settings.confirmBeforeClosingSession) {
-      setPendingSshAction({ type: 'closeWorkspace' });
-      return;
-    }
+  function requestCloseWorkspace(): void {
+    if (!vault || busy || lockedRef.current) return;
+    const active = vault.workspaces.find(item => item.id === activeWorkspaceId);
+    if (!(active || terminals.tabs.some(tab => !isWelcomeTab(tab)))) return;
+    const dirty = isWorkspaceDirty(active, liveViews());
+    if (dirty || (terminals.hasRunning && vault.settings.confirmBeforeClosingSession)) setPendingSshAction({ type: 'closeWorkspace', dirty });
+    else applyCloseWorkspace();
+  }
+
+  function applyCloseWorkspace(): void {
+    if (lockedRef.current) return;
     terminals.reset();
     terminalLayout.reset();
+    terminals.open(welcomeConnection());
     void window.desktopApi.closeSecondaryWindows().catch(() => {});
     setActiveWorkspaceId(null);
+  }
+
+  /** The active workspace vanished from the vault (sync or unlock): drop it and say so; the arrangement stays open. */
+  function dropMissingWorkspace(before: Vault, after: Vault): void {
+    if (!activeWorkspaceId || after.workspaces.some(item => item.id === activeWorkspaceId)) return;
+    setActiveWorkspaceId(null);
+    const name = before.workspaces.find(item => item.id === activeWorkspaceId)?.name ?? t('vault:workspaces.fallbackName');
+    notify.info(t('app:notices.workspaceGone', { name }), { body: t('app:notices.workspaceGoneBody') });
+  }
+
+  /** Third button of the dialogs with unsaved changes: save, and only then switch or close. */
+  async function saveThen(action: { type: 'openWorkspace'; workspaceId: string } | { type: 'closeWorkspace' }): Promise<void> {
+    if (!vault) return;
+    const target = action.type === 'openWorkspace' ? vault.workspaces.find(item => item.id === action.workspaceId) : undefined;   // resolved before the save
+    const nodes = vault.nodes;
+    setPendingSshAction(null);
+    if (!await saveActiveWorkspace()) return;
+    if (action.type === 'closeWorkspace') applyCloseWorkspace();
+    else if (target && target.id !== activeWorkspaceId) applyOpenWorkspace(target, nodes);   // same workspace: the save already is the current state
+  }
+
+  function openWorkspaceManager(): void {
+    settingsReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setAppDialog({ kind: 'workspaces' });
   }
 
   async function lockVault(): Promise<void> {
@@ -727,6 +833,7 @@ export default function App() {
     lockReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setLocked({ minutes, vaultId: vault.id });
     setVault(current => current && redactVault(current));
+    setPendingSshAction(current => current && (current.type === 'openWorkspace' || current.type === 'closeWorkspace') ? null : current);
     setAppDialog(null); setSyncLabOpen(false); setRemoteLabOpen(false); settingsReturnFocus.current = null; treeReturnNodeId.current = null;
     // A clean editor holds the connection's stored secret in its draft; a dirty one is the user's unsaved input and stays.
     if (!editorDirty) setEditorOpen(false);
@@ -745,7 +852,7 @@ export default function App() {
     // Tabs of connections deleted elsewhere close, the same filter as deleteSelectedNode.
     terminals.retainConnections(terminals.tabs.filter(tab => findNode(result.vault.nodes, tab.connection.id)?.type === 'connection').map(tab => tab.connection.id));
     if (selectedNodeId && !findNode(result.vault.nodes, selectedNodeId)) { setSelectedNodeId(null); setEditorOpen(false); setEditorDirty(false); }
-    if (activeWorkspaceId && !result.vault.workspaces.some(item => item.id === activeWorkspaceId)) setActiveWorkspaceId(null);
+    if (vault) dropMissingWorkspace(vault, result.vault);
     setLocked(null);
     requestAnimationFrame(() => { const target = lockReturnFocus.current; lockReturnFocus.current = null; if (target?.isConnected) target.focus(); });
   }
@@ -773,7 +880,8 @@ export default function App() {
         if (info.applied.changed.includes(selectedNodeId)) notify.info(t(SYNC_NOTICE_KEYS.editorChanged, { name }));
       } else setEditorRevision(value => value + 1);   // the clean form shows the new values
     }
-    if (activeWorkspaceId && !info.vault.workspaces.some(item => item.id === activeWorkspaceId)) setActiveWorkspaceId(null);
+    dropMissingWorkspace(vault, info.vault);
+    setPendingSshAction(current => current?.type === 'openWorkspace' && !info.vault.workspaces.some(item => item.id === current.workspaceId) ? null : current);
     const count = info.applied.changed.length + info.applied.removed.length;
     if (count > 0) notify.info(t(SYNC_NOTICE_KEYS.connectionsChanged, { count }), { body: t(SYNC_NOTICE_KEYS.connectionsChangedBody) });
     if (info.droppedToolbarItems > 0) notify.info(t(SYNC_NOTICE_KEYS.toolbarDropped, { count: info.droppedToolbarItems }));
@@ -1015,11 +1123,15 @@ export default function App() {
   if (screen === 'vault' && vault) {
     const connectionCount = countConnections(vault.nodes);
     const activeWorkspace = vault.workspaces.find(item => item.id === activeWorkspaceId);
-    const currentViews = toWorkspaceViews(terminalLayout.viewsState, tabsWithKubeViews());
-    const workspaceDirty = activeWorkspace
-      ? JSON.stringify([activeWorkspace.layout, activeWorkspace.views]) !== JSON.stringify([currentViews.layout, currentViews.views])
-      : terminals.tabs.some(tab => !isWelcomeTab(tab));
+    const currentViews = liveViews();
+    const canSaveWorkspace = savableTabCount(currentViews) > 0;
+    const workspaceDirty = isWorkspaceDirty(activeWorkspace, currentViews);
+    const hasTabs = terminals.tabs.some(tab => !isWelcomeTab(tab));
     const runningCount = terminals.tabs.filter(isRunning).length;
+    const sessionsEnd = terminals.hasRunning && vault.settings.confirmBeforeClosingSession;
+    const openTarget = pendingSshAction?.type === 'openWorkspace' ? vault.workspaces.find(item => item.id === pendingSshAction.workspaceId) : undefined;
+    const endNote = t('app:dialogs.endConnections', { count: runningCount });
+    const unsavedNote = t('app:dialogs.switchWorkspace.unsaved', { name: activeWorkspace?.name ?? '' }) + (sessionsEnd ? ' ' + endNote : '');
     const closeEditor = () => navigateEditor(() => { setEditorOpen(false); setEditorDirty(false); });
     return <ToolbarContext.Provider value={{ config: vault.toolbar ?? DEFAULT_TOOLBAR, active: !locked, saving: busy, save: locked ? undefined : toolbar => persistVault({ ...vault, toolbar }) }}>
     <main className="vault-shell" inert={locked !== null}>
@@ -1035,10 +1147,11 @@ export default function App() {
         </button>
         <div className="header-vault" title={vaultPath ?? undefined}><img className="brand-icon" src={mark} alt="" /><span className="brand-word">Shellherd</span><strong>{vault.name}</strong></div>
         <SyncBadge status={syncStatus} onOpen={() => openSyncLab(true)} />
-        <WorkspaceControls workspaces={vault.workspaces} busy={busy} hasTabs={terminals.tabs.some(tab => !isWelcomeTab(tab))}
-          activeId={activeWorkspaceId} dirty={workspaceDirty} onSave={saveWorkspace}
-          onOpen={id => navigateEditor(() => openWorkspace(id))} onRename={renameWorkspace} onDelete={deleteWorkspace}
-          onClose={() => navigateEditor(() => closeWorkspace())} />
+        <WorkspaceControls workspaces={vault.workspaces} activeId={activeWorkspace ? activeWorkspaceId : null} dirty={workspaceDirty} busy={busy}
+          hasTabs={hasTabs} canSave={canSaveWorkspace} nameRequest={workspaceNameRequest}
+          onSave={saveActiveWorkspace} onSaveNew={saveNewWorkspace}
+          onOpen={id => navigateEditor(() => requestOpenWorkspace(id))} onClose={() => navigateEditor(requestCloseWorkspace)}
+          onManage={openWorkspaceManager} />
         <button className="secondary-button assistant-toggle" type="button" aria-pressed={assistant.open} title={t('app:header.assistantTitle', { shortcut: t('common:shortcuts.assistant') })}
           onClick={assistant.toggle}>{t('app:header.assistant')}</button>
         <button className="secondary-button lock-button" type="button" disabled={busy} onClick={() => void lockVault()}>{t('app:header.lock')}</button>
@@ -1054,14 +1167,20 @@ export default function App() {
           const action = pendingNavigation; setPendingNavigation(null); setEditorDirty(false); setEditorRevision(value => value + 1); action();
         }} />}
       {pendingSshAction && <ConfirmDialog
-        title={pendingSshAction.type === 'openWorkspace' ? t('app:dialogs.replaceWorkspace') : pendingSshAction.type === 'closeWorkspace' ? t('app:dialogs.closeWorkspace')
+        title={pendingSshAction.type === 'openWorkspace' ? t('app:dialogs.switchWorkspace.title', { name: openTarget?.name ?? '' }) : pendingSshAction.type === 'closeWorkspace' ? t('app:dialogs.closeWorkspace')
           : t('app:dialogs.closeTab.title', { name: pendingTab ? tabLabel(pendingTab, terminals.tabs) : t('app:dialogs.closeTab.fallbackName') })}
-        description={pendingSshAction.type === 'closeTab' ? t('app:dialogs.closeTab.description') : t('app:dialogs.endConnections', { count: runningCount })}
-        confirmLabel={pendingSshAction.type === 'openWorkspace' ? t('app:dialogs.confirmReplace') : t('app:dialogs.confirmDisconnect')}
+        description={pendingSshAction.type === 'closeTab' ? t('app:dialogs.closeTab.description')
+          : pendingSshAction.dirty ? unsavedNote
+          : pendingSshAction.type === 'openWorkspace' ? t('app:dialogs.switchWorkspace.tabsReplaced') + ' ' + endNote : endNote}
+        confirmLabel={pendingSshAction.type === 'openWorkspace' ? (pendingSshAction.dirty ? t('app:dialogs.switchWorkspace.switchWithoutSaving') : t('app:dialogs.confirmReplace'))
+          : pendingSshAction.type === 'closeWorkspace' ? (pendingSshAction.dirty ? t('app:dialogs.switchWorkspace.closeWithoutSaving') : t('app:dialogs.confirmDisconnect'))
+          : t('app:dialogs.confirmDisconnect')}
+        alternateLabel={pendingSshAction.type !== 'closeTab' && pendingSshAction.dirty ? (pendingSshAction.type === 'openWorkspace' ? t('app:dialogs.switchWorkspace.saveAndSwitch') : t('app:dialogs.switchWorkspace.saveAndClose')) : undefined}
+        onAlternate={pendingSshAction.type !== 'closeTab' ? () => void saveThen(pendingSshAction) : undefined}
         busy={busy} onCancel={() => setPendingSshAction(null)} onConfirm={() => {
           const action = pendingSshAction; setPendingSshAction(null);
-          if (action.type === 'openWorkspace') openWorkspace(action.workspaceId, true);
-          else if (action.type === 'closeWorkspace') closeWorkspace(true);
+          if (action.type === 'openWorkspace') applyOpenWorkspace(vault.workspaces.find(item => item.id === action.workspaceId), vault.nodes);
+          else if (action.type === 'closeWorkspace') applyCloseWorkspace();
           else terminals.close(action.tabId);
         }} />}
       <div className="vault-content">
@@ -1112,7 +1231,8 @@ export default function App() {
               viewControls={viewControls} onPopout={openPopout} onSnapshot={saveKubeView} onSaveAutoUpload={saveAutoUpload} onWelcome={openWelcome}
               welcomePanel={<WelcomePage vaultName={vault.name} version={version} onShowReleaseNotes={() => setShowReleaseNotes(true)} connectionCount={connectionCount}
                 workspaces={vault.workspaces} busy={busy} onNewConnection={protocol => newConnection(protocol)}
-                onImport={source => setAppDialog({ kind: 'import', source })} onOpenWorkspace={id => navigateEditor(() => openWorkspace(id))} />} />
+                onImport={source => setAppDialog({ kind: 'import', source })} onOpenWorkspace={id => navigateEditor(() => requestOpenWorkspace(id))}
+                activeWorkspaceId={activeWorkspace ? activeWorkspaceId : null} recentWorkspaceIds={recentWorkspaces.ids} onManageWorkspaces={openWorkspaceManager} />} />
           </div>
           {editorOpen && <aside className="properties-panel" aria-label={t('app:properties.aria')}>
             <div className="properties-heading"><span>{editorDirty ? t('app:dialogs.unsaved.title') : t('app:properties.title')}</span>
@@ -1144,6 +1264,8 @@ export default function App() {
         onSave={settings => persistVault({ ...vault, ai: settings })} />}
       {appDialog?.kind === 'hostKeys' && <KnownHostsDialog busy={busy}
         onClose={() => setAppDialog({ kind: 'settings', instant: true, focus: 'manageHostKeys' })} />}
+      {appDialog?.kind === 'workspaces' && <WorkspaceManageDialog workspaces={vault.workspaces} activeId={activeWorkspace ? activeWorkspaceId : null} busy={busy} nodes={vault.nodes}
+        onOpen={id => navigateEditor(() => requestOpenWorkspace(id))} onRename={renameWorkspace} onDuplicate={duplicateWorkspace} onDelete={deleteWorkspace} onSetColor={setWorkspaceColor} onClose={closeDialogs} />}
       {appDialog?.kind === 'import' && <ImportDialog source={appDialog.source} nodes={vault.nodes} busy={busy} onClose={closeDialogs}
         onImport={async (list, parentId, passwords) => {
           let next = vault.nodes;

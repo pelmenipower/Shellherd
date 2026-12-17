@@ -234,6 +234,7 @@ export const WorkspaceSchema: z.ZodType<Workspace> = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   comment: z.string().optional(),
+  color: z.string().optional(),   // like folders (0.42 R10): the renderer applies only isHexColor
   layout: WorkspaceLayoutSchema,
   views: WorkspaceViewsSchema.optional(),
   windows: z.array(z.object({

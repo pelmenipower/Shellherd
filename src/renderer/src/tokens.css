@@ -81,6 +81,8 @@
   --width-search: 240px;
   /* Width of the result counter in the search bar ("1 von 100"), so the bar does not jump while typing */
   --width-search-status: 12ch;
+  /* Confirm dialog with a third (alternate) button: all three stay on one row */
+  --width-confirm-wide: 560px;
 
   /* Radii */
   --radius-sm: 4px; --radius-md: 5px; --radius-lg: 8px; --radius-pill: 999px;

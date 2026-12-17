@@ -120,6 +120,7 @@ Settings → Vault → `Unlock with Windows Hello (PIN, face or fingerprint)` tu
 | `Ctrl+Shift+Tab` | Previous tab in the focused pane |
 | `Ctrl+Shift+T` | Open the connection picker of the focused pane |
 | `Ctrl+Shift+W` | Close the active tab of the focused pane (with confirmation) |
+| `Ctrl+Shift+S` | Save the active workspace (without one: save as a new workspace) |
 
 `Ctrl+F`, `Ctrl+T` and `Ctrl+W` stay with the shell (one character forward, swap characters, delete word), which is why the Shift variants are used. The tab shortcuts do nothing while a dialog is open or while you type in a text field; in the terminal itself they work. `Ctrl+Shift+T` and `Ctrl+Shift+W` do not repeat when you hold the keys down.
 
@@ -282,17 +283,71 @@ The maximize icon temporarily enlarges a pane. These actions
 keep running sessions and their terminal output. In a small window, the
 editor fills the work area while the terminals keep running in the background.
 
-`Save` in the header updates the active workspace or asks for a name the
-first time you save. Changes are marked there with `changed`.
-The workspace menu contains Open, Rename, Delete and `Save as…`.
-What is saved: the layout, size ratios, connection references
-and the active connection per pane, in the encrypted vault. Terminal output
-is not saved. `Save as…` creates another definition;
-selecting an entry in the menu only changes the active workspace once you open it.
+The header shows the switcher on the left with the name of the active workspace
+or `No workspace`. At most one workspace is active at any time. After opening a
+vault, after starting the app and after switching vaults none is active; a
+workspace never opens by itself. If the active workspace has been changed (other
+tabs, arrangement or sizes), `changed` appears next to it. Changes to secondary
+windows are not detected by the marker.
+
+The switcher menu contains:
+
+- `Save` (only with an active workspace, `Ctrl+Shift+S`) updates the active
+  workspace. It is available even without `changed`, so changes to secondary
+  windows can be saved too.
+- `Save as new workspace…` asks for a name. Without an active workspace,
+  `Ctrl+Shift+S` opens this form. A name has at most 60 characters and is
+  unique regardless of case (`dev` and `DEV` are the same name). If the name
+  exists, the form offers `Overwrite “dev”`; the target keeps its name, position
+  and comment, only the arrangement, views and windows are replaced.
+- `Close workspace`.
+- `Switch to` lists the other workspaces, sorted by name.
+- `Manage workspaces…` opens the management dialog.
+
+Saving is disabled while no savable connection is open (the welcome tab, local
+container tabs and pod popouts do not count). What is saved: the layout, size
+ratios, connection references, views, the active connection per pane and
+secondary windows, in the encrypted vault. Terminal output is not saved.
 `Open workspace` replaces the current tabs and starts at most 16 sessions.
-If sessions are running, a confirmation appears according to the vault setting.
-`Close workspace` ends all tabs but keeps the saved
-layout. `Delete workspace` only removes the saved definition.
+
+When switching and when closing, Shellherd protects your changes: if the active
+workspace is `changed`, a dialog with three buttons asks: `Cancel`,
+`Switch without saving` (or `Close without saving`) and `Save and switch` (or
+`Save and close`). If saving fails, Shellherd does not switch. Without changes, a
+confirmation appears only if sessions are running, according to the vault
+setting. `Close workspace` ends all tabs, keeps the saved layout and shows the
+welcome tab; the header shows `No workspace` again. If you pick the active
+workspace again, Shellherd reloads its saved state.
+
+`Manage workspaces…` lists all workspaces with a summary. There you rename (Enter
+confirms, Escape cancels), duplicate (`<name> copy`, without windows, the copy
+does not become active), open and delete (with confirmation; tabs and sessions
+stay open). If several workspaces share a name, for example from older vaults,
+each carries a `duplicate` badge and a hint tells you to rename them or delete
+one. New duplicates can no longer be created.
+
+Every row in `Manage workspaces…` lists the workspace’s connections below the
+summary, in the order of its tabs, each only once, including those in detached
+windows. If a connection is missing from the vault, the row shows
+`deleted connection`. From seven names on, the row shows the first six and
+`+ N more`; a click expands the list, `Show fewer` collapses it again. The names
+are display only; nothing connects from here.
+
+Below that you pick the workspace’s color with the color picker; next to it are
+the value and `Default color` to reset it. The color applies as soon as you
+close the picker. A colored dot then appears before the name in the switcher,
+under `Switch to` and on the welcome page. Workspaces without a color have no
+dot, and their names still line up. The color is pure decoration and does not
+mark a workspace `changed`. Duplicating keeps it, `Save as new workspace…`
+starts without a color, saving and overwriting keep the target’s color. Once a
+workspace has a color, devices running Shellherd 0.42 or older no longer take
+over new states through sync; update all devices to 0.43.
+
+Under `Workspaces`, the welcome page shows `Recently used` first (up to three,
+remembered locally per device and vault, as IDs only and never with names) and
+then `All workspaces`. A click opens the workspace and starts its sessions;
+nothing opens without a click.
+
 Several tabs of the same connection are restored; their active instance
 within a pane is set to the first instance of that connection.
 
