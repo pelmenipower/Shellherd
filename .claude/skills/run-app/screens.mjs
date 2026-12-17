@@ -1,5 +1,5 @@
 // Scenario script: takes the component screenshots (SFTP, containers, Kubernetes, settings, AI assistant, lock screen, secondary-window lock, login commands, welcome tab, import sources, update hint) through the running driver.
-// Usage: node .claude/skills/run-app/screens.mjs [sftp|containers|kubernetes|kube-forward|kube-logs|container-logs|kube-ai|kube-links|kube-direct|settings|assistant|masking|lock|lock-secondary|login-commands|welcome|auth-prompt|jump-form|editor-tabs|folder-appearance|forwards|file-drop|files-entry|container-shell-tab|terminal-search|terminal-link|terminal-link-osc8|settings-terminal|files-cwd|views|workspaces|tree-actions|tab-activity|broadcast|import|update|recent|theme-light|vault-path|host-keys|hello …] [--readme]   (no argument = all)
+// Usage: node .claude/skills/run-app/screens.mjs [sftp|containers|kubernetes|kube-forward|kube-logs|container-logs|kube-ai|kube-links|kube-direct|settings|assistant|masking|lock|lock-secondary|login-commands|welcome|auth-prompt|jump-form|editor-tabs|folder-appearance|forwards|file-drop|files-entry|container-shell-tab|terminal-search|terminal-link|terminal-link-osc8|settings-terminal|files-cwd|views|close-view|workspaces|tree-actions|tab-activity|broadcast|import|update|recent|theme-light|vault-path|host-keys|hello …] [--readme]   (no argument = all)
 // --readme copies sftp, containers, kubernetes, settings and assistant to docs/images/screenshot-<name>.png
 // Needs the driver, the test server (`npm run drive:sshd`) and the unlocked demo vault (`demo-setup.mjs`).
 import fs from 'node:fs';
@@ -2413,6 +2413,126 @@ const blocks = {
       await cleanup('Hosts zuklappen', () => collapseHosts(opened));
       await cleanup('Tabs schließen', closeTabs);
     }
+  },
+  // Close a view together with its tabs (0.44): setting under Verbindungen, one prompt with the count, "Ansicht schließen" still moves tabs.
+  // Idempotent: the setting is switched back on in the finally.
+  async 'close-view'() {
+    const CHECK = 'dialog.settings-dialog .settings-check input[type=checkbox]';
+    const CONFIRM = 'dialog.compact-confirm[open]';
+    const LABEL = 'Vor dem Schließen laufender Verbindungen nachfragen';
+    const fail = (step, expected, seen) => { throw new Error(`${step}: erwartet ${expected}, beobachtet ${typeof seen === 'string' ? seen : JSON.stringify(seen)}`); };
+    const viewCount = () => evaluate(count('.view-tab'));
+    const tabCount = () => evaluate(count('.terminal-tab:not([data-fixed])'));
+    const openSettings = async tab => {
+      await click('.settings-button');
+      await waitFor('Einstellungsdialog', `document.querySelector('dialog.settings-dialog[open]')`);
+      await settingsTab(tab);
+    };
+    const closeSettings = async () => {
+      await key('Escape');
+      await waitFor('Einstellungen schließen', `!document.querySelector('dialog.settings-dialog[open]')`);
+    };
+    const setCheck = async on => {
+      await openSettings('Verbindungen');
+      await waitFor('Haken', `!!document.querySelector(${JSON.stringify(CHECK)})`);
+      if (await evaluate(`document.querySelector(${JSON.stringify(CHECK)}).checked`) !== on) {
+        await click(CHECK);
+        await waitFor('Haken gespeichert', `document.querySelector(${JSON.stringify(CHECK)}).checked === ${on}`);
+        await pause(500);
+      }
+      await closeSettings();
+    };
+    // New view with a terminal, a file view and a second terminal of web-01, all connected.
+    const openView = async connections => {
+      await click('.view-add');
+      await pause(300);
+      await click(web01);
+      await key('Enter');
+      await waitFor('Terminal web-01 verbunden', `${web01Connected} >= 1`);
+      if (connections >= 2) {
+        await click('.pane-action[aria-label*="Dateien"]');
+        await waitFor('Dateien-Tab verbunden', tabConnected('web-01 · Dateien'));
+      }
+      if (connections >= 3) {
+        await click(web01);
+        await key('Enter');
+        await waitFor('zweites Terminal verbunden', `${web01Connected} >= 2`);
+      }
+    };
+    const viewsInitial = await viewCount();
+    try {
+      // 1-4. The setting sits first under Verbindungen, not under Vault.
+      await openSettings('Verbindungen');
+      await waitFor('Text unter Verbindungen', `document.querySelector('dialog.settings-dialog').textContent.includes(${JSON.stringify(LABEL)})`);
+      if (await evaluate(`document.querySelector(${JSON.stringify(CHECK)}).checked`) !== true) fail('Haken unter Verbindungen', 'gesetzt', 'nicht gesetzt');
+      await settingsTab('Vault');
+      if (await evaluate(`document.querySelector('dialog.settings-dialog').textContent.includes(${JSON.stringify(LABEL)})`)) fail('Vault-Tab', 'ohne den Text', 'Text vorhanden');
+      await settingsTab('Verbindungen');
+      await pause(300);
+      await shot('settings-close-confirm');
+      await closeSettings();
+      // 5-7. Three running connections, one prompt with the count, confirm.
+      await openView(3);
+      const viewsBefore = await viewCount();
+      await rclick('.view-tab.is-active');
+      await menuItem('Ansicht mit Verbindungen schließen');
+      await waitFor('Nachfrage', `document.querySelector('${CONFIRM}')`);
+      const dialogs = await evaluate(count('dialog[open]'));
+      if (dialogs !== 1) fail('Nachfragen', 'genau 1 offener Dialog', String(dialogs));
+      const text = await evaluate(`document.querySelector('${CONFIRM}').textContent`);
+      if (!text.includes('mit Verbindungen schließen?') || !text.includes('3 aktive Verbindungen werden beendet.')) fail('Nachfrage-Text', '„mit Verbindungen schließen?“ und „3 aktive Verbindungen werden beendet.“', text);
+      await pause(300);
+      await shot('close-view-confirm');
+      await click(`${CONFIRM} .danger-button`);
+      await waitFor('Nachfrage zu', `!document.querySelector('dialog[open]')`);
+      await waitFor('Ansicht weg', `${count('.view-tab')} === ${viewsBefore - 1}`);
+      await waitFor('Tabs weg', `${count('.terminal-tab:not([data-fixed])')} === 0`);
+      // 8. Counter-check: "Ansicht schließen" moves the tab on, without a prompt.
+      await openView(1);
+      const tabsBefore = await tabCount();
+      const viewsMid = await viewCount();
+      await rclick('.view-tab.is-active');
+      await menuItem('Ansicht schließen');
+      await waitFor('Ansicht geschlossen', `${count('.view-tab')} === ${viewsMid - 1}`);
+      if (await evaluate(`!!document.querySelector('dialog[open]')`)) fail('Ansicht schließen', 'kein Dialog', 'Dialog offen');
+      if (await tabCount() !== tabsBefore) fail('Ansicht schließen', `${tabsBefore} Tabs bleiben`, String(await tabCount()));
+      await closeTabs();
+      // 9. Setting off: no prompt for either action.
+      await setCheck(false);
+      await openView(1);
+      const viewsOff = await viewCount();
+      await rclick('.view-tab.is-active');
+      await menuItem('Ansicht mit Verbindungen schließen');
+      await pause(800);
+      if (await evaluate(`!!document.querySelector('dialog[open]')`)) fail('Einstellung aus', 'kein Dialog', 'Dialog offen');
+      await waitFor('Ansicht weg (ohne Nachfrage)', `${count('.view-tab')} === ${viewsOff - 1}`);
+      await click('.view-add');
+      await pause(300);
+      await click(web01);
+      await key('Enter');
+      await waitFor('Terminal verbunden', `${web01Connected} >= 1`);
+      await click('.terminal-tab-close');
+      await pause(800);
+      if (await evaluate(`!!document.querySelector('dialog[open]')`)) fail('Tab schließen bei ausgeschalteter Einstellung', 'kein Dialog', 'Dialog offen');
+      await waitFor('Tab weg', `${count('.terminal-tab:not([data-fixed])')} === 0`);
+    } finally {
+      const cleanup = async (what, action) => { try { await action(); } catch (error) { console.error(`Aufräumen (${what}): ${error.message}`); } };
+      await cleanup('Dialoge', async () => {
+        for (let i = 0; i < 3 && await evaluate(`!!document.querySelector('dialog[open], .context-menu')`); i++) { await key('Escape'); await pause(300); }
+      });
+      await cleanup('Tabs schließen', closeTabs);
+      // The scene's last view stays behind empty; "Ansicht schließen" removes it (no tabs, so no prompt).
+      await cleanup('Ansichten', async () => {
+        for (let i = 0; i < 6 && await viewCount() > viewsInitial; i++) {
+          await rclick('.view-tab.is-active');
+          await menuItem('Ansicht schließen');
+          await pause(500);
+        }
+      });
+      await cleanup('Einstellung wieder an', () => setCheck(true));
+    }
+    const violation = (await call('console')).find(message => message.text.includes('Content Security Policy'));
+    if (violation) throw new Error(`CSP-Meldung in der Konsole: ${violation.text}`);
   },
   // Workspace switcher (0.43): menu and keyboard, save/dirty/Ctrl+Shift+S, name collision, three-way protection dialog,
   // manage dialog, welcome list, lock/unlock. Idempotent: the demo profile keeps vault and localStorage between runs.

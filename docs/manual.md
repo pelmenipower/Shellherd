@@ -154,8 +154,6 @@ The AI assistant answers in the selected language. kubectl-like output and raw s
 
 ### Vault
 
-`Ask before disconnecting running sessions` (default: on) asks before closing a tab or window or switching workspaces ends running sessions. The setting belongs to the vault and is saved encrypted with it; it appears only after unlocking.
-
 `Lock automatically after … minutes without input (0: never)` locks the vault when neither mouse nor keyboard was used in any Shellherd window (range 0 to 1,440, default 15). Open sessions and tabs are kept. The value is taken over on blur or `Enter` and applies immediately.
 
 - **What counts:** Only mouse and keyboard in Shellherd windows. Terminal output does not count: if you only watch a long run, the vault locks. Work in other programs does not count either.
@@ -167,6 +165,8 @@ The AI assistant answers in the selected language. kubectl-like output and raw s
 `Unlock with Windows Hello (PIN, face or fingerprint)` applies only to this vault on this device and is not stored in the vault. If Windows Hello is not set up, a hint appears here instead. See “Windows Hello”.
 
 ### Connections
+
+`Ask before closing running connections` (default: on) asks before closing a tab, a view or a window, or switching workspaces, ends running connections. At most one prompt appears per action. The setting belongs to the vault and is saved encrypted with it; it appears only after unlocking.
 
 Settings → Connections (after unlocking only) holds four values for SSH and SFTP of this vault. They also apply to container and cluster access over SSH and are saved with the vault. Each field takes its value on blur or `Enter`; a number outside the limits appears as an error below the field.
 
@@ -282,6 +282,8 @@ focused and adjusted with the arrow keys; double-clicking resets to equal sizes.
 The maximize icon temporarily enlarges a pane. These actions
 keep running sessions and their terminal output. In a small window, the
 editor fills the work area while the terminals keep running in the background.
+
+Right-clicking a view in the view bar offers `Move to new window`, `Rename`, `Close view` (its tabs move to the neighboring view) and `Close view with connections`. The latter closes all tabs of the view and ends their sessions; if it is the only view, it stays behind empty. If `Ask before closing running connections` is on and at least one connection is running, Shellherd asks once for the whole view and states the number. The detached window does not have this entry.
 
 The header shows the switcher on the left with the name of the active workspace
 or `No workspace`. At most one workspace is active at any time. After opening a
