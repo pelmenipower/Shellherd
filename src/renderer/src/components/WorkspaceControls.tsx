@@ -3,6 +3,7 @@ import type { KeyboardEvent } from 'react';
 import type { Workspace } from '../../../shared/vault/types';
 import { checkWorkspaceName, duplicateWorkspaceIds, normalizeWorkspaceName, sortWorkspaces, uniqueCopyName, WORKSPACE_NAME_MAX } from '../../../shared/vault/workspace-names';
 import type { WorkspaceSaveResult } from '../workspace-state';
+import { WorkspaceDot } from './WorkspaceDot';
 import { BusyButton } from './BusyButton';
 import { workspaceSummary } from '../terminal-views';
 import { useT } from '../i18n';
@@ -158,6 +159,7 @@ export function WorkspaceControls({ workspaces, activeId, dirty, hasTabs, canSav
         if (!menuRef.current?.open) { setMode('list'); setFormError(null); setListError(false); }
       }}>
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="3" y="4" width="18" height="16" rx="1" /><path d="M12 4v16M12 12h9" /></svg>
+        {active && <WorkspaceDot color={active.color} reserve={false} />}
         <span className={active ? 'workspace-current-name' : 'workspace-current-name is-none'}>{active?.name ?? t('vault:workspaces.none')}</span>
         {active && dirty && <span className="workspace-dirty">{t('vault:workspaces.dirtyBadge')}</span>}
         <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="m5 9 7 7 7-7" /></svg>
@@ -186,7 +188,7 @@ export function WorkspaceControls({ workspaces, activeId, dirty, hasTabs, canSav
           {others.length > 0 && <div role="group" aria-labelledby={groupId}>
             <div id={groupId} className="workspace-menu-heading" role="presentation">{t('vault:workspaces.switchTo')}</div>
             {others.map(workspace => <button key={workspace.id} type="button" role="menuitem" className="workspace-menu-entry" disabled={unavailable} onClick={run(() => onOpen(workspace.id))}>
-              <span className="workspace-menu-entry-name">{workspace.name}</span>
+              <span className="workspace-menu-entry-name"><WorkspaceDot color={workspace.color} />{workspace.name}</span>
               {duplicates.has(workspace.id) && <span className="workspace-badge-duplicate">{t('vault:workspaces.duplicateBadge')}</span>}
               <small>{workspaceSummary(workspace)}</small>
             </button>)}

@@ -7,6 +7,7 @@ import { duplicateWorkspaceIds, sortWorkspaces } from '../../../shared/vault/wor
 import { recentWorkspaces } from '../workspace-state';
 import { protocolLabel } from '../connection-labels';
 import { Trans, useT } from '../i18n';
+import { WorkspaceDot } from './WorkspaceDot';
 import { WhatsNew } from './ReleaseNotes';
 
 const IMPORT_SOURCES: ImportSource[] = ['openssh', 'putty', 'winscp', 'mremoteng'];
@@ -36,7 +37,7 @@ export function WelcomePage({ vaultName, version, onShowReleaseNotes, connection
   const workspaceList = (items: Workspace[]) => <ul className="welcome-list">
     {items.map(workspace => <li key={workspace.id}>
       <button type="button" disabled={busy} onClick={() => onOpenWorkspace(workspace.id)}>
-        <strong>{workspace.name}{workspace.id === activeWorkspaceId && <span className="workspace-badge-active">{t('vault:workspaces.activeBadge')}</span>}
+        <strong><WorkspaceDot color={workspace.color} />{workspace.name}{workspace.id === activeWorkspaceId && <span className="workspace-badge-active">{t('vault:workspaces.activeBadge')}</span>}
           {duplicates.has(workspace.id) && <span className="workspace-badge-duplicate">{t('vault:workspaces.duplicateBadge')}</span>}</strong>
         <small>{workspaceSummary(workspace)}</small>
       </button>

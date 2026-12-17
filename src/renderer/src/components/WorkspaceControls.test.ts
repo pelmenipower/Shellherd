@@ -63,4 +63,18 @@ describe('WorkspaceControls markup', () => {
     const busy = render({ workspaces: [ws('1', 'dev'), ws('2', 'prod')], activeId: '1', busy: true });
     for (const button of busy.match(/<button\b[^>]*>/g) ?? []) expect(button).toContain('disabled=""');
   });
+  it('shows the workspace colour dot in the summary and in the switch list', () => {
+    const coloured = { ...ws('1', 'dev'), color: '#60a5fa' };
+    const summary = (markup: string) => markup.match(/<summary[^]*?<\/summary>/)?.[0] ?? '';
+    expect(summary(render({ workspaces: [coloured], activeId: '1' }))).toContain('style="color:#60a5fa"');
+    expect(summary(render({ workspaces: [ws('1', 'dev')], activeId: '1' }))).not.toContain('workspace-dot');
+    expect(summary(render())).not.toContain('workspace-dot');
+    const markup = render({ workspaces: [{ ...ws('1', 'a'), color: '#60a5fa' }, ws('2', 'b')] });
+    expect(markup.match(/class="workspace-dot"/g)).toHaveLength(1);
+    expect(markup.match(/class="workspace-dot is-empty"/g)).toHaveLength(1);
+    const names = markup.match(/<span class="workspace-menu-entry-name">[^]*?<\/span>[^]*?<\/span>/g) ?? [];
+    expect(names).toHaveLength(2);
+    expect(names[0]).toContain('style="color:#60a5fa"');
+    expect(names[1]).toContain('workspace-dot is-empty');
+  });
 });
