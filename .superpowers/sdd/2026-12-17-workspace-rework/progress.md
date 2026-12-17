@@ -15,3 +15,5 @@ Branch: `claude/feature/workspace-rework` (Basis: staging 0.42.0; PR direkt gege
 - Review: 0 Critical, I1 Menü-Layout, I2 Fokus, 5 Minor. Fix 313d5b2. Nachprüfung: ready, N1 (Grid-Regel griff nicht, Spezifität) + I2-Szenenprüfung fehlte.
 - Ruling: N1 durch Entfernen der toten Grid-Regel gelöst statt Spezifität anzuheben — der einzeilige Look (Name, Badge, Zusammenfassung rechts) ist im Screenshot sauber und kompakter — Kosten: Menü weicht leicht von Willkommensseite/Verwalten ab.
 - I2-Fokusprüfung in `closeManage` (screens.mjs) ergänzt; Block `workspaces` grün, 0 CSP.
+- Nachtrag 1 (Farbe, Verbindungsliste): Spec e29a2f0, Validierung 0052e0a (B1 Merge feldweise nur color). W1 04d0a72, dd0197c; W2 24288ed, 5f4d64b; W3 7a0db89. Review: I1 Menü-Bildlauf, M1–M3; Fix b3837a5. Nachprüfung: ready, N1 (Namen mit Badge auf ~55 px gekürzt).
+- N1 direkt behoben: Menübreite 290 → 340 px, `title` mit vollem Namen je Eintrag (Test). Ruling: kein neues Token, bestehender Einzelwert angepasst — Kosten: Wert bleibt hart kodiert wie zuvor.

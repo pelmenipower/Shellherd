@@ -37,7 +37,7 @@
 .workspace-menu summary > svg { flex-shrink: 0; }
 .workspace-current-name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-dirty { color: var(--color-accent); font-size: var(--fs-xs); }
-.workspace-menu-content { position: absolute; top: calc(var(--control-md) + var(--space-4)); left: 0; z-index: var(--layer-popover); width: 290px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 80px); overflow: auto; padding: var(--space-12); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-bg-panel); box-shadow: var(--shadow-overlay); }
+.workspace-menu-content { position: absolute; top: calc(var(--control-md) + var(--space-4)); left: 0; z-index: var(--layer-popover); width: 340px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 80px); overflow: auto; padding: var(--space-12); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-bg-panel); box-shadow: var(--shadow-overlay); }
 .workspace-menu-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
 .workspace-menu-head { display: grid; gap: var(--space-2); padding: var(--space-4) var(--space-10) var(--space-8); }
 .workspace-menu-head small, .workspace-menu-list [role="menuitem"] small { color: var(--color-text-muted); font-size: var(--fs-xs); }

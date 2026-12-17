@@ -187,7 +187,7 @@ export function WorkspaceControls({ workspaces, activeId, dirty, hasTabs, canSav
           <div role="separator" className="workspace-menu-separator" />
           {others.length > 0 && <div role="group" aria-labelledby={groupId}>
             <div id={groupId} className="workspace-menu-heading" role="presentation">{t('vault:workspaces.switchTo')}</div>
-            {others.map(workspace => <button key={workspace.id} type="button" role="menuitem" className="workspace-menu-entry" disabled={unavailable} onClick={run(() => onOpen(workspace.id))}>
+            {others.map(workspace => <button key={workspace.id} type="button" role="menuitem" className="workspace-menu-entry" title={workspace.name} disabled={unavailable} onClick={run(() => onOpen(workspace.id))}>
               <span className="workspace-menu-entry-name"><WorkspaceDot color={workspace.color} />{workspace.name}</span>
               {duplicates.has(workspace.id) && <span className="workspace-badge-duplicate">{t('vault:workspaces.duplicateBadge')}</span>}
               <small>{workspaceSummary(workspace)}</small>

@@ -77,4 +77,9 @@ describe('WorkspaceControls markup', () => {
     expect(names[0]).toContain('style="color:#60a5fa"');
     expect(names[1]).toContain('workspace-dot is-empty');
   });
+  it('gives every switch entry its full name as a tooltip, so truncated names stay readable', () => {
+    const markup = render({ workspaces: [ws('1', 'ws-legacy'), ws('2', 'WS-LEGACY')] });
+    expect(markup).toContain('title="ws-legacy"');
+    expect(markup).toContain('title="WS-LEGACY"');
+  });
 });

@@ -284,3 +284,30 @@ Geprüft: `git diff b9ab138 HEAD` (32 Dateien, +1172/−48) gegen `2026-12-17-wo
 - Keine Locale-Datei, kein neuer Text, kein neuer Token.
 - M2 bleibt offen, weil dafür eine zweite Task auf `vault-merge.test.ts` nötig wäre, ohne dass sich Verhalten ändert.
 - Danach `npm run typecheck` und `npx vitest run` grün, `design-tokens.test.ts` eingeschlossen. run-app `workspaces` erneut laufen lassen und `workspace-color.png`, `workspace-none.png` und `workspace-manage.png` ansehen. 0 CSP.
+
+## Nachprüfung Nachtrag 1
+
+Geprüft: `git show b3837a5` (2 Dateien, +8/−4), Screenshot `workspace-color.png`. `design-tokens.test.ts` habe ich selbst laufen lassen: 37/37 grün. Typecheck, vitest gesamt, run-app `workspaces` und 0 CSP stammen laut Orchestrator aus dem Lauf.
+
+**Urteil: ready.** 3 ADDRESSED, 1 ACCEPTED, 1 NEW ISSUE (Minor, kein Blocker).
+
+| Befund | Status | Beleg |
+|---|---|---|
+| I1 Waagerechter Überlauf | ADDRESSED | `navigation-ui.css:41` und `:48` haben jetzt `grid-template-columns: minmax(0, 1fr)`. Es gibt keinen neuen Wert und kein neues Token. `screens.mjs:2730-2731` prüft vor `shot('workspace-color')`, ob `scrollWidth <= clientWidth`, und schlägt fehl, wenn das Element fehlt. Im Screenshot ist die Leiste weg, die Zusammenfassungen und „Strg+Umschalt+S“ stehen vollständig mit Abstand zum Rand, lange Namen enden mit „…“. |
+| M1 Zurücksetzen nur als Entwurf geprüft | ADDRESSED (mit Abweichung) | `screens.mjs:2820-2821` wartet zusätzlich darauf, dass die Zeile keine gesperrten Knöpfe mehr hat. Die Abweichung `button:not(.workspace-manage-color button)` ist richtig, weil „Standardfarbe“ bei Standardfarbe dauerhaft gesperrt ist und die Wartebedingung sonst nie wahr würde. Die Zeilenaktionen (`WorkspaceManageDialog.tsx:147-150`, `disabled={locked}`) zeigen das Ende des Commits weiterhin zuverlässig an. Chromium unterstützt komplexe Selektoren in `:not()`. Dasselbe Muster in Schritt 8 (`:2706`) ist konsistent und ändert die Aussage dort nicht. |
+| M2 Test 3.2 Nr. 7 halb umgesetzt | ACCEPTED | Wie vorgesehen nicht Teil der Fix-Welle und als Folgearbeit offen. Das Verhalten ist unverändert. |
+| M3 Kommentar zur Fokus-Wartezeit | ADDRESSED | `screens.mjs:2479` enthält den Kommentar wörtlich. |
+
+### Neuer Befund aus dem Fix-Diff
+
+**N1 (Minor): Die Kürzung trifft gerade die Namen, die das Badge „doppelt“ unterscheiden soll.**
+- **Ort:** `navigation-ui.css:44` (`[role="menuitem"]`: `justify-content: space-between; gap: var(--space-16)`) zusammen mit `WorkspaceControls.tsx:197-201` (Name, Badge und Zusammenfassung sind drei Flex-Kinder). Ausgelöst wurde das durch den I1-Fix, der das Kürzen erst möglich macht. Die Ursache ist das bestehende Zeilenlayout.
+- **Szenario:** Die 290 px Menübreite lassen nach Padding etwa 246 px pro Zeile. Abzüglich Zusammenfassung (ca. 92 px), Badge (ca. 54 px), zwei Gaps zu je 16 px und Punkt mit Abstand (14 px) bleiben für den Namen rund 55 px. Im Screenshot werden „ws-legacy“ und „WS-LEGACY“ deshalb zu „ws-leg…“ und „WS-LE…“. Das ist genau das Paar, das das Badge als Duplikat kennzeichnet, und man kann die beiden kaum noch auseinanderhalten. Die Einträge haben keinen `title`. Ohne Badge reicht der Platz („ws-legacy-viele“ ist vollständig). Außerdem fluchten die Badges nicht, weil `space-between` den Rest zwischen die drei Kinder verteilt. Das ist für sich vertretbar, aber zu aggressiv für einen Fall, den das Menü ausdrücklich unterscheiden will.
+- **Bewertung:** Kein Blocker. Gegenüber vorher (waagerechter Bildlauf in jedem Menü mit Duplikaten) ist das klar besser, und der volle Name steht im Verwalten-Dialog.
+- **Fix-Richtung (Folgearbeit, nur CSS und Markup, kein neuer Text):**
+  - Name und Badge in einen gemeinsamen Span legen (`display: flex; gap: var(--space-6); min-width: 0`). Die Zusammenfassung bleibt rechts. Das spart 10 px Gap, und das Badge steht direkt hinter dem Namen.
+  - Alternativ oder zusätzlich die Zusammenfassung unter den Namen setzen, wie bei den gesperrten Befehlen (`flex-direction: column`). Der Name hätte dann etwa 170 px.
+  - Optional `title={workspace.name}` an den Eintrag. Das ist Nutzerdatum, kein UI-Literal, und braucht keinen i18n-Eintrag.
+  - Eine breitere Menübreite nur als Token mit Rolle in `tokens.css`, nicht als Einzelwert. Die bestehenden `290px` sind älter als dieser Diff und kein neuer Verstoß.
+
+Sicherheit: Der Fix-Diff berührt nur Renderer-CSS und das Prüfskript. Main, IPC, Secrets, kubeconfig und Exec-Pfade sind unberührt.
