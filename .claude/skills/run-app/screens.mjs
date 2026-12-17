@@ -1,5 +1,5 @@
 // Scenario script: takes the component screenshots (SFTP, containers, Kubernetes, settings, AI assistant, lock screen, secondary-window lock, login commands, welcome tab, import sources, update hint) through the running driver.
-// Usage: node .claude/skills/run-app/screens.mjs [sftp|containers|kubernetes|kube-forward|kube-logs|container-logs|kube-ai|kube-links|kube-direct|settings|assistant|masking|lock|lock-secondary|login-commands|welcome|auth-prompt|jump-form|editor-tabs|forwards|file-drop|files-entry|container-shell-tab|terminal-search|terminal-link|terminal-link-osc8|settings-terminal|files-cwd|views|tree-actions|tab-activity|broadcast|import|update|recent|theme-light|vault-path|host-keys|hello …] [--readme]   (no argument = all)
+// Usage: node .claude/skills/run-app/screens.mjs [sftp|containers|kubernetes|kube-forward|kube-logs|container-logs|kube-ai|kube-links|kube-direct|settings|assistant|masking|lock|lock-secondary|login-commands|welcome|auth-prompt|jump-form|editor-tabs|folder-appearance|forwards|file-drop|files-entry|container-shell-tab|terminal-search|terminal-link|terminal-link-osc8|settings-terminal|files-cwd|views|close-view|workspaces|tree-actions|tab-activity|broadcast|import|update|recent|theme-light|vault-path|host-keys|hello …] [--readme]   (no argument = all)
 // --readme copies sftp, containers, kubernetes, settings and assistant to docs/images/screenshot-<name>.png
 // Needs the driver, the test server (`npm run drive:sshd`) and the unlocked demo vault (`demo-setup.mjs`).
 import fs from 'node:fs';
@@ -1198,6 +1198,91 @@ const blocks = {
     } else console.log('editor-tabs: Ordner Staging fehlt im Baum, Ordner-Schritt übersprungen.');
     // The last picked tab stays; the following blocks choose their own.
   },
+  // Folder icon and colour (0.42.0): folder editor block, tree icon in both themes, persistence over lock/unlock, reset.
+  async 'folder-appearance'() {
+    const fail = (step, expected, seen) => { throw new Error(`${step}: erwartet ${expected}, beobachtet ${typeof seen === 'string' ? seen : JSON.stringify(seen)}`); };
+    const setTheme = setting => call('eval', `await window.desktopApi.setTheme('${setting}'); return true;`);
+    const STAR = '.vault-tree-row [data-icon="star"]';
+    const starColor = `getComputedStyle(document.querySelector('${STAR}')).color === 'rgb(96, 165, 250)'`;
+    const openEdit = async () => {
+      await rclick('.vault-tree-row >> text=Staging >> nth=0');
+      await menuItem('Bearbeiten');
+      await waitFor('Ordner-Editor', `document.querySelector('section.node-editor .connection-appearance')`);
+    };
+    const closeEditor = async () => {
+      await click('section.node-editor button.secondary-button:has-text("Abbrechen")');
+      await waitFor('Ordner-Editor geschlossen', `!document.querySelector('section.node-editor')`, { timeout: 8000 });
+    };
+    // React tracks the input value: the native setter plus an input event is what triggers onChange (B4).
+    const setColor = value => call('eval', `const el = document.querySelector('section.node-editor input[type=color]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(value)});
+      el.dispatchEvent(new Event('input', { bubbles: true })); return true;`);
+    const save = async () => {
+      await click('section.node-editor button.primary-button:has-text("Änderungen speichern")');
+      await pause(500);
+    };
+
+    // 1. The folder must exist: this block is an acceptance test, never skipped.
+    if (!await evaluate(`document.body.innerText.includes('Staging')`)) fail('Schritt 1: Ordner Staging', 'im Baum', 'fehlt');
+    try {
+      // 2./3. Editor block with 20 icons, default pressed, no tabs, no details, delete first.
+      await openEdit();
+      const initial = await evaluate(`(() => { const e = document.querySelector('section.node-editor'); const b = e.querySelector('.editor-action-bar')?.firstElementChild;
+        return { icons: e.querySelectorAll('.connection-icon-options button').length, pressed: [...e.querySelectorAll('.connection-icon-options button[aria-pressed=true]')].map(x => x.title),
+          value: e.querySelector('.connection-color-value')?.textContent.trim(), colors: e.querySelectorAll('input[type=color]').length,
+          tabs: e.querySelectorAll('[role=tablist]').length, details: e.querySelectorAll('details').length, first: b?.matches('.danger-button') ?? false }; })()`);
+      if (initial.icons !== 20 || JSON.stringify(initial.pressed) !== '["Ordner"]' || initial.value !== 'Standard' || initial.colors !== 1 || initial.tabs !== 0 || initial.details !== 0 || !initial.first)
+        fail('Schritt 3: Ordner-Editor', '20 Symbole, „Ordner“ gedrückt, „Standard“, 1 Farbwähler, keine Tabs/details, Löschen zuerst', initial);
+
+      // 4. Star and blue.
+      await click('section.node-editor .connection-icon-options button[title="Stern"]');
+      await setColor('#60a5fa');
+      await waitFor('Farbwert #60a5fa', `document.querySelector('section.node-editor .connection-color-value')?.textContent.trim() === '#60a5fa'`, { timeout: 5000 });
+      const picked = await evaluate(`document.querySelector('section.node-editor input[type=color]').value`);
+      if (picked !== '#60a5fa') fail('Schritt 4: Farbwähler', '#60a5fa', String(picked));
+      await pause(300);
+      await shot('folder-appearance-editor');
+
+      // 5. Save: the tree shows the star in blue.
+      await save();
+      await waitFor('Stern in Blau im Baum', `document.querySelector('${STAR}') && ${starColor}`, { timeout: 8000 });
+
+      // 6. Tree shots in dark and light.
+      await closeEditor();
+      await pause(300);
+      await shot('folder-appearance-tree');
+      await setTheme('light');
+      try {
+        await waitFor('prefers-color-scheme: light', `matchMedia('(prefers-color-scheme: light)').matches`, { timeout: 5000 });
+        await pause(400);
+        if (!await evaluate(starColor)) fail('Schritt 6: Farbe im hellen Thema', 'rgb(96, 165, 250)', 'abweichend');
+        await shot('folder-appearance-tree-light');
+      } finally { await setTheme('dark'); }
+
+      // 7. Lock and unlock: the colour survives.
+      await click('.lock-button');
+      await waitFor('Sperrbildschirm', `document.querySelector('dialog.lock-screen[open]')`);
+      await fill('.lock-screen input[type=password]', 'synthetic-vault-demo');
+      await click('.lock-screen .primary-button');
+      await waitFor('Entsperren', `!document.querySelector('dialog.lock-screen[open]') && document.querySelector('.vault-tree')`, { timeout: 30000 });
+      await waitFor('Stern nach Entsperren', `document.querySelector('${STAR}') && ${starColor}`, { timeout: 8000 });
+    } finally {
+      // 8. Reset so that the following blocks see the original vault.
+      try {
+        await setTheme('dark');
+        if (await evaluate(`!!document.querySelector('section.node-editor')`)) await closeEditor().catch(() => {});
+        if (await evaluate(`!!document.querySelector('${STAR}')`)) {
+          await openEdit();
+          await click('section.node-editor .connection-icon-options button[title="Ordner"]');
+          await click('section.node-editor button:has-text("Standardfarbe")');
+          await save();
+          await waitFor('Standardordner im Baum', `document.querySelector('.vault-tree-row [data-icon="folder"]') && !document.querySelector('${STAR}')`, { timeout: 8000 });
+          if (await evaluate(`!!document.querySelector('.vault-tree-row [data-icon="folder"]').getAttribute('style')`)) console.error('Aufräumen: Ordnersymbol trägt noch ein style-Attribut');
+          await closeEditor();
+        }
+      } catch (error) { console.error(`Aufräumen (Ordner zurücksetzen): ${error.message}`); }
+    }
+  },
   // app-intern through web-01: the bar shows the automatic local forward as active and the SOCKS forward as off.
   async forwards() {
     await click('text=app-intern >> nth=0');
@@ -2091,8 +2176,9 @@ const blocks = {
         if (menuState.menus !== 1 || menuState.title !== 'web-01' || menuState.bar < 1) fail(`Schritt 6: Menü nach Loslassen der Taste ${chord}`, 'Menü von web-01 mit Leiste', J(menuState));
         await key('Escape');
         await waitFor('Menü nach Esc geschlossen', `!document.querySelector('.context-menu')`, { timeout: 5000 });
-        const focusBack = await evaluate(`document.activeElement === ${nodeButton('web-01')}`);
-        if (!focusBack) fail(`Schritt 6: Fokus nach Esc (${chord})`, 'Namensknopf von web-01', await evaluate(`document.activeElement?.className + ' ' + (document.activeElement?.title ?? '')`));
+        // The focus return runs in a frame after the menu unmounts, so wait instead of taking a snapshot.
+        try { await waitFor(`Fokus nach Esc (${chord})`, `document.activeElement === ${nodeButton('web-01')}`, { timeout: 2000 }); }
+        catch { fail(`Schritt 6: Fokus nach Esc (${chord})`, 'Namensknopf von web-01', await evaluate(`document.activeElement?.className + ' ' + (document.activeElement?.title ?? '')`)); }
       }
       // A host that was never checked (ops-01) and one that failed (legacy-app) offer no Docker entry.
       // A right-click within 500 ms of a menu key counts as that key's contextmenu (kube-menu-trigger DEDUPE_MS).
@@ -2328,6 +2414,552 @@ const blocks = {
       await cleanup('Hosts zuklappen', () => collapseHosts(opened));
       await cleanup('Tabs schließen', closeTabs);
     }
+  },
+  // Close a view together with its tabs (0.44): setting under Verbindungen, one prompt with the count, "Ansicht schließen" still moves tabs.
+  // Idempotent: the setting is switched back on in the finally.
+  async 'close-view'() {
+    const CHECK = 'dialog.settings-dialog .settings-check input[type=checkbox]';
+    const CONFIRM = 'dialog.compact-confirm[open]';
+    const LABEL = 'Vor dem Schließen laufender Verbindungen nachfragen';
+    const fail = (step, expected, seen) => { throw new Error(`${step}: erwartet ${expected}, beobachtet ${typeof seen === 'string' ? seen : JSON.stringify(seen)}`); };
+    const viewCount = () => evaluate(count('.view-tab'));
+    const tabCount = () => evaluate(count('.terminal-tab:not([data-fixed])'));
+    const openSettings = async tab => {
+      await click('.settings-button');
+      await waitFor('Einstellungsdialog', `document.querySelector('dialog.settings-dialog[open]')`);
+      await settingsTab(tab);
+    };
+    const closeSettings = async () => {
+      await key('Escape');
+      await waitFor('Einstellungen schließen', `!document.querySelector('dialog.settings-dialog[open]')`);
+    };
+    const setCheck = async on => {
+      await openSettings('Verbindungen');
+      await waitFor('Haken', `!!document.querySelector(${JSON.stringify(CHECK)})`);
+      if (await evaluate(`document.querySelector(${JSON.stringify(CHECK)}).checked`) !== on) {
+        await click(CHECK);
+        await waitFor('Haken gespeichert', `document.querySelector(${JSON.stringify(CHECK)}).checked === ${on}`);
+        await pause(500);
+      }
+      await closeSettings();
+    };
+    // New view with a terminal, a file view and a second terminal of web-01, all connected.
+    const openView = async connections => {
+      await click('.view-add');
+      await pause(300);
+      await click(web01);
+      await key('Enter');
+      await waitFor('Terminal web-01 verbunden', `${web01Connected} >= 1`);
+      if (connections >= 2) {
+        await click('.pane-action[aria-label*="Dateien"]');
+        await waitFor('Dateien-Tab verbunden', tabConnected('web-01 · Dateien'));
+      }
+      if (connections >= 3) {
+        await click(web01);
+        await key('Enter');
+        await waitFor('zweites Terminal verbunden', `${web01Connected} >= 2`);
+      }
+    };
+    const viewsInitial = await viewCount();
+    try {
+      // 1-4. The setting sits first under Verbindungen, not under Vault.
+      await openSettings('Verbindungen');
+      await waitFor('Text unter Verbindungen', `document.querySelector('dialog.settings-dialog').textContent.includes(${JSON.stringify(LABEL)})`);
+      if (await evaluate(`document.querySelector(${JSON.stringify(CHECK)}).checked`) !== true) fail('Haken unter Verbindungen', 'gesetzt', 'nicht gesetzt');
+      await settingsTab('Vault');
+      if (await evaluate(`document.querySelector('dialog.settings-dialog').textContent.includes(${JSON.stringify(LABEL)})`)) fail('Vault-Tab', 'ohne den Text', 'Text vorhanden');
+      await settingsTab('Verbindungen');
+      await pause(300);
+      await shot('settings-close-confirm');
+      await closeSettings();
+      // 5-7. Three running connections, one prompt with the count, confirm.
+      await openView(3);
+      const viewsBefore = await viewCount();
+      // The view left of the active one must become active afterwards, not a third view.
+      const neighbourId = await evaluate(`(() => { const tabs = [...document.querySelectorAll('.view-tab')]; const i = tabs.findIndex(el => el.classList.contains('is-active')); return i > 0 ? tabs[i - 1].dataset.viewId : null; })()`);
+      if (!neighbourId) fail('Nachbaransicht', 'eine Ansicht links der aktiven', 'keine');
+      await rclick('.view-tab.is-active');
+      await menuItem('Ansicht mit Verbindungen schließen');
+      await waitFor('Nachfrage', `document.querySelector('${CONFIRM}')`);
+      const dialogs = await evaluate(count('dialog[open]'));
+      if (dialogs !== 1) fail('Nachfragen', 'genau 1 offener Dialog', String(dialogs));
+      const text = await evaluate(`document.querySelector('${CONFIRM}').textContent`);
+      if (!text.includes('mit Verbindungen schließen?') || !text.includes('3 aktive Verbindungen werden beendet.')) fail('Nachfrage-Text', '„mit Verbindungen schließen?“ und „3 aktive Verbindungen werden beendet.“', text);
+      await pause(300);
+      await shot('close-view-confirm');
+      await click(`${CONFIRM} .danger-button`);
+      await waitFor('Nachfrage zu', `!document.querySelector('dialog[open]')`);
+      await waitFor('Ansicht weg', `${count('.view-tab')} === ${viewsBefore - 1}`);
+      await waitFor('linke Nachbarin aktiv', `document.querySelector('.view-tab.is-active')?.dataset.viewId === ${JSON.stringify(neighbourId)}`, { timeout: 3000 });
+      await waitFor('Tabs weg', `${count('.terminal-tab:not([data-fixed])')} === 0`);
+      // 8. Counter-check: "Ansicht schließen" moves the tab on, without a prompt.
+      await openView(1);
+      const tabsBefore = await tabCount();
+      const viewsMid = await viewCount();
+      await rclick('.view-tab.is-active');
+      await menuItem('Ansicht schließen');
+      await waitFor('Ansicht geschlossen', `${count('.view-tab')} === ${viewsMid - 1}`);
+      if (await evaluate(`!!document.querySelector('dialog[open]')`)) fail('Ansicht schließen', 'kein Dialog', 'Dialog offen');
+      if (await tabCount() !== tabsBefore) fail('Ansicht schließen', `${tabsBefore} Tabs bleiben`, String(await tabCount()));
+      await closeTabs();
+      // 9. Setting off: no prompt for either action.
+      await setCheck(false);
+      await openView(1);
+      const viewsOff = await viewCount();
+      await rclick('.view-tab.is-active');
+      await menuItem('Ansicht mit Verbindungen schließen');
+      await pause(800);
+      if (await evaluate(`!!document.querySelector('dialog[open]')`)) fail('Einstellung aus', 'kein Dialog', 'Dialog offen');
+      await waitFor('Ansicht weg (ohne Nachfrage)', `${count('.view-tab')} === ${viewsOff - 1}`);
+      await click('.view-add');
+      await pause(300);
+      await click(web01);
+      await key('Enter');
+      await waitFor('Terminal verbunden', `${web01Connected} >= 1`);
+      await click('.terminal-tab-close');
+      await pause(800);
+      if (await evaluate(`!!document.querySelector('dialog[open]')`)) fail('Tab schließen bei ausgeschalteter Einstellung', 'kein Dialog', 'Dialog offen');
+      await waitFor('Tab weg', `${count('.terminal-tab:not([data-fixed])')} === 0`);
+    } finally {
+      const cleanup = async (what, action) => { try { await action(); } catch (error) { console.error(`Aufräumen (${what}): ${error.message}`); } };
+      await cleanup('Dialoge', async () => {
+        for (let i = 0; i < 3 && await evaluate(`!!document.querySelector('dialog[open], .context-menu')`); i++) { await key('Escape'); await pause(300); }
+      });
+      await cleanup('Tabs schließen', closeTabs);
+      // The scene's last view stays behind empty; "Ansicht schließen" removes it (no tabs, so no prompt).
+      await cleanup('Ansichten', async () => {
+        for (let i = 0; i < 6 && await viewCount() > viewsInitial; i++) {
+          await rclick('.view-tab.is-active');
+          await menuItem('Ansicht schließen');
+          await pause(500);
+        }
+      });
+      await cleanup('Einstellung wieder an', () => setCheck(true));
+    }
+    const violation = (await call('console')).find(message => message.text.includes('Content Security Policy'));
+    if (violation) throw new Error(`CSP-Meldung in der Konsole: ${violation.text}`);
+  },
+  // Workspace switcher (0.43): menu and keyboard, save/dirty/Ctrl+Shift+S, name collision, three-way protection dialog,
+  // manage dialog, welcome list, lock/unlock. Idempotent: the demo profile keeps vault and localStorage between runs.
+  async workspaces() {
+    const J = JSON.stringify;
+    const fail = (step, expected, seen) => { throw new Error(`${step}: erwartet ${expected}, beobachtet ${typeof seen === 'string' ? seen : J(seen)}`); };
+    const dblclick = selector => call('dblclick', selector);
+    const nameSel = name => `.tree-node-button[title=${J(name)}], .tree-node-button[title^=${J(`${name} —`)}]`;
+    const OWN = ['ws-dev', 'ws-prod', 'ws-legacy'];
+    const MENU = '.workspace-menu[open]';
+    const DLG = 'dialog.workspace-manage-dialog[open]';
+    const CONFIRM = 'dialog.compact-confirm[open]';
+    const FORM = '.workspace-name-form';
+    const WELCOME = 'section[aria-labelledby="welcome-workspaces"]';
+    const TABS = `[...document.querySelectorAll('.terminal-tab:not([data-fixed])')].map(b => b.querySelector('.tab-name')?.textContent ?? '')`;
+    const head = () => evaluate(`document.querySelector('.workspace-current-name')?.textContent.trim() ?? null`);
+    const tabList = () => evaluate(TABS);
+    const expectHead = async (step, expected) => {
+      try { await waitFor(step, `document.querySelector('.workspace-current-name')?.textContent.trim() === ${J(expected)}`, { timeout: 15000 }); }
+      catch { fail(step, `Kopf „${expected}“`, String(await head())); }
+    };
+    const expectTabs = async (step, expected) => {
+      try { await waitFor(step, `JSON.stringify(${TABS}) === ${J(J(expected))}`, { timeout: 20000 }); }
+      catch { fail(step, J(expected), await tabList()); }
+    };
+    const menuOpen = () => evaluate(`!!document.querySelector('${MENU}')`);
+    const openMenu = async () => {
+      if (!await menuOpen()) { await click('.workspace-save'); await waitFor('Workspace-Menü', `document.querySelector('${MENU}')`); }
+      await pause(250);
+    };
+    const closeMenu = async () => {
+      if (!await menuOpen()) return;
+      await key('Escape');
+      await waitFor('Workspace-Menü zu', `!document.querySelector('${MENU}')`);
+    };
+    // The two-button dialog (running sessions) is confirmed; the three-button one is only asked when the caller expects it.
+    const confirmIfAsked = async () => {
+      for (const end = Date.now() + 1500; Date.now() < end; await pause(150)) {
+        if (await evaluate(`!!document.querySelector('${CONFIRM}')`)) {
+          await click(`${CONFIRM} .danger-button, ${CONFIRM} .primary-button`);
+          await waitFor('Rückfrage zu', `!document.querySelector('${CONFIRM}')`);
+          return;
+        }
+      }
+    };
+    const entry = name => call('eval', `const item = [...document.querySelectorAll('.workspace-menu-entry')].find(e => e.querySelector('.workspace-menu-entry-name')?.textContent === ${J(name)});
+      if (!item) throw new Error('Menüeintrag „Wechseln zu“ fehlt: ' + ${J(name)}); item.click();`);
+    const saveNewForm = async name => {
+      await openMenu();
+      await menuItem('Als neuen Workspace speichern');
+      await waitFor('Namensformular', `document.querySelector('${MENU} ${FORM} input')`);
+      await fill(`${FORM} input`, name);
+      await click(`${FORM} button[type=submit]`);
+    };
+    const openManage = async () => {
+      await openMenu();
+      await menuItem('Workspaces verwalten');
+      await waitFor('Verwalten-Dialog', `document.querySelector('${DLG}')`);
+      await pause(300);
+    };
+    const closeManage = async () => {
+      await click(`${DLG} .workspace-manage-footer .primary-button`);
+      await waitFor('Verwalten-Dialog zu', `!document.querySelector('${DLG}')`);
+      // closeDialogs returns focus in requestAnimationFrame; rAF is throttled while the window is occluded.
+      try { await waitFor('Fokus auf dem Umschalter', `document.activeElement?.matches('summary.workspace-save')`, { timeout: 3000 }); }
+      catch { fail('Verwalten schließen', 'Fokus auf dem Umschalter', 'woanders'); }
+    };
+    const manageNames = () => evaluate(`[...document.querySelectorAll('${DLG} .workspace-manage-name')].map(e => e.textContent)`);
+    const rowSummary = name => evaluate(`[...document.querySelectorAll('${DLG} .workspace-manage-list > li')].find(l => l.querySelector('.workspace-manage-name')?.textContent === ${J(name)})?.querySelector('small')?.textContent ?? null`);
+    const rowButton = (name, label) => call('eval', `const li = [...document.querySelectorAll('${DLG} .workspace-manage-list > li')].find(l => l.querySelector('.workspace-manage-name')?.textContent === ${J(name)});
+      const b = li && [...li.querySelectorAll('.workspace-manage-actions button')].find(b => b.textContent.trim().startsWith(${J(label)}));
+      if (!b) throw new Error('Zeilenknopf fehlt: ' + ${J(name)} + ' / ' + ${J(label)}); b.click();`);
+    const ROW = name => `[...document.querySelectorAll('${DLG} .workspace-manage-list > li')].find(l => l.querySelector('.workspace-manage-name')?.textContent === ${J(name)})`;
+    const rowConnections = name => evaluate(`[...(${ROW(name)}?.querySelectorAll('ul.workspace-manage-connections li') ?? [])].map(l => ({ text: l.textContent, missing: l.classList.contains('is-missing') }))`);
+    const rowColorValue = name => evaluate(`${ROW(name)}?.querySelector('.workspace-manage-color .connection-color-value')?.textContent ?? null`);
+    const RGB_BLUE = 'rgb(96, 165, 250)';
+    const dotColor = selector => evaluate(`(() => { const d = document.querySelector(${J(selector)}); return d ? getComputedStyle(d).backgroundColor : null; })()`);
+    const deleteRow = async name => {
+      await rowButton(name, 'Löschen');
+      await waitFor(`Löschrückfrage ${name}`, `document.querySelector('${CONFIRM}')`);
+      await click(`${CONFIRM} .danger-button, ${CONFIRM} .primary-button`);
+      await waitFor(`${name} gelöscht`, `!document.querySelector('${CONFIRM}')`);
+    };
+    const manageItemEnabled = () => evaluate(`[...document.querySelectorAll('[role=menuitem]')].some(i => i.textContent.trim().startsWith('Workspaces verwalten') && !i.disabled)`);
+    const closeOneTab = async () => {
+      await click('.terminal-tab-close');
+      await confirmIfAsked();
+    };
+    const unlockUi = async () => {
+      await fill('.lock-screen input[type=password]', 'synthetic-vault-demo');
+      await click('.lock-screen .primary-button');
+      await waitFor('Entsperren', `!document.querySelector('dialog.lock-screen[open]') && document.querySelector('.workspace-save')?.offsetParent`, { timeout: 30000 });
+    };
+
+    // Deletes every scene workspace (case-insensitive prefix), closes an active one, closes all tabs.
+    const tidy = async () => {
+      await closeTabs();
+      await openMenu();
+      if (await manageItemEnabled()) {
+        await menuItem('Workspaces verwalten');
+        await waitFor('Verwalten-Dialog', `document.querySelector('${DLG}')`);
+        for (let guard = 0; guard < 20; guard++) {
+          const own = (await manageNames()).filter(n => OWN.some(p => n.toLowerCase().startsWith(p)));
+          if (!own.length) break;
+          await deleteRow(own[0]);
+          await pause(300);
+        }
+        await closeManage();
+      } else await closeMenu();
+      if (await head() !== 'Kein Workspace') {
+        await openMenu();
+        await menuItem('Workspace schließen');
+        await confirmIfAsked();
+        await expectHead('Aufräumen: Workspace schließen', 'Kein Workspace');
+      }
+      await closeTabs();
+    };
+
+    let seeded = false;
+    let manyTotal = 0;
+    try {
+      // 1. Tidy up the leftovers of earlier runs.
+      await tidy();
+
+      // 2. Legacy duplicates (the UI no longer creates them): seeded through the vault IPC while locked, then unlocked through the UI.
+      await click('.lock-button');
+      await waitFor('Sperrbildschirm', `document.querySelector('dialog.lock-screen[open]')`);
+      try {
+        manyTotal = await call('eval', `const r = await window.desktopApi.unlockVault({ filePath: ${J(VAULT_FILE)}, password: 'synthetic-vault-demo' });
+          const web = r.vault.nodes.find(n => n.name === 'web-01');
+          if (!web) throw new Error('web-01 fehlt im Demo-Vault');
+          const make = name => ({ id: crypto.randomUUID(), name, layout: { type: 'pane', connectionIds: [web.id] } });
+          const all = [];
+          const collect = list => { for (const n of list) { if (n.type === 'connection') all.push(n.id); else if (n.children) collect(n.children); } };
+          collect(r.vault.nodes);
+          if (all.length < 7) throw new Error('weniger als 7 Verbindungen im Demo-Vault');
+          const many = { id: crypto.randomUUID(), name: 'ws-legacy-viele', layout: { type: 'pane', connectionIds: all } };
+          await window.desktopApi.saveCurrentVault({ vault: { ...r.vault, workspaces: [...r.vault.workspaces, make('ws-legacy'), make('WS-LEGACY'), many] }, baseRevision: r.revision });
+          await window.desktopApi.lockVault();
+          return all.length;`);
+        seeded = true;
+      } catch (error) {
+        console.log(`Duplikat-Seed nicht möglich: ${error.message}`);
+      }
+      await unlockUi();
+      await expectHead('Schritt 2: Kopf nach dem Entsperren', 'Kein Workspace');
+
+      // 3. Start state: no workspace, no badge, no extra save button; keyboard in the menu.
+      if (await evaluate(`!!document.querySelector('.workspace-dirty')`)) fail('Schritt 3: Markierung „geändert“', 'keine', 'sichtbar');
+      if (await evaluate(`[...document.querySelectorAll('.app-header button')].some(b => b.textContent.trim() === 'Speichern')`)) fail('Schritt 3: Kopfzeile', 'kein eigener „Speichern“-Knopf', 'vorhanden');
+      if (await evaluate(`!!document.querySelector('.workspace-switcher select')`)) fail('Schritt 3: Umschalter', 'kein <select>', 'vorhanden');
+      if (await evaluate(`document.querySelector('.workspace-save')?.getAttribute('aria-haspopup')`) !== 'menu') fail('Schritt 3: Summary', 'aria-haspopup="menu"', 'fehlt');
+      await evaluate(`(document.querySelector('.workspace-save').focus(), true)`);
+      await key('Enter');
+      await waitFor('Menü per Enter', `document.querySelector('${MENU}')`);
+      await pause(300);
+      const focusedItem = () => evaluate(`(() => { const a = document.activeElement; return a?.getAttribute('role') === 'menuitem' ? a.textContent.trim() : null; })()`);
+      const first = await focusedItem();
+      if (!first) fail('Schritt 3: Fokus beim Öffnen', 'erster aktiver Menüeintrag', String(first));
+      if (await evaluate(`[...document.querySelectorAll('[role=menuitem]')].some(i => i.textContent.trim().startsWith('Speichern'))`)) fail('Schritt 3: Menü ohne aktiven Workspace', 'kein Eintrag „Speichern“', 'vorhanden');
+      await key('End');
+      const last = await focusedItem();
+      if (await manageItemEnabled() && !last?.startsWith('Workspaces verwalten')) fail('Schritt 3: Ende', 'Fokus auf „Workspaces verwalten …“', String(last));
+      await key('Home');
+      if (await focusedItem() !== first) fail('Schritt 3: Pos1', `Fokus auf „${first}“`, String(await focusedItem()));
+      await key('ArrowDown');
+      const second = await focusedItem();
+      if (!second || second === first) fail('Schritt 3: Pfeil ab', 'nächster Eintrag', String(second));
+      await key('ArrowUp');
+      if (await focusedItem() !== first) fail('Schritt 3: Pfeil auf', `zurück auf „${first}“`, String(await focusedItem()));
+      await key('ArrowUp');
+      if (await focusedItem() !== last) fail('Schritt 3: Pfeil auf am Anfang', `Umlauf auf „${last}“`, String(await focusedItem()));
+      await key('Tab');
+      await waitFor('Menü zu per Tab', `!document.querySelector('${MENU}')`);
+      if (!await evaluate(`document.activeElement === document.querySelector('.workspace-save')`)) fail('Schritt 3: Tab im Menü', 'Fokus auf dem Umschalter', 'woanders');
+      await key('Enter');
+      await waitFor('Menü erneut per Enter', `document.querySelector('${MENU}')`);
+      await key('Escape');
+      await waitFor('Menü zu per Escape', `!document.querySelector('${MENU}')`);
+      if (!await evaluate(`document.activeElement === document.querySelector('.workspace-save')`)) fail('Schritt 3: Escape', 'Fokus auf dem Umschalter', 'woanders');
+      if (await evaluate(`!!document.querySelector('dialog[open]')`)) fail('Schritt 3: Escape im Menü', 'kein Dialog offen', 'Dialog offen');
+      await openMenu();
+      if (seeded) {
+        const dup = await evaluate(`[...document.querySelectorAll('.workspace-menu-entry')].filter(e => /^ws-legacy$/i.test(e.querySelector('.workspace-menu-entry-name')?.textContent) && e.querySelector('.workspace-badge-duplicate')?.textContent === 'doppelt').length`);
+        if (dup !== 2) fail('Schritt 2: Menü', 'ws-legacy und WS-LEGACY, beide „doppelt“', `${dup} Einträge mit Badge`);
+      }
+      const disabledSave = await evaluate(`[...document.querySelectorAll('[role=menuitem]')].find(i => i.textContent.trim().startsWith('Als neuen Workspace speichern'))?.disabled`);
+      if (disabledSave !== true) fail('Schritt 3: „Als neuen Workspace speichern …“ ohne Tabs', 'gesperrt', String(disabledSave));
+      await pause(400);
+      await shot('workspace-none');
+      await closeMenu();
+
+      // 4. Create: web-01 and ops-01 connected, saved as ws-dev.
+      await dblclick(nameSel('web-01'));
+      await dblclick(nameSel('ops-01'));
+      await expectTabs('Schritt 4: Tabs web-01, ops-01', ['web-01', 'ops-01']);
+      await saveNewForm('ws-dev');
+      await expectHead('Schritt 4: Kopf nach dem Anlegen', 'ws-dev');
+      await waitFor('Hinweis „gespeichert“', `document.body.innerText.includes('Workspace „ws-dev“ gespeichert')`, { timeout: 8000 });
+      if (await evaluate(`!!document.querySelector('.workspace-dirty')`)) fail('Schritt 4: Markierung nach dem Speichern', 'keine', 'sichtbar');
+
+      // 5. Collision: WS-DEV offers to overwrite ws-dev; the name and the single entry stay.
+      await saveNewForm('WS-DEV');
+      await waitFor('Kollisionsmeldung', `document.querySelector('${FORM} .area-error')`);
+      const collision = await evaluate(`document.querySelector('${FORM} .area-error').textContent`);
+      if (!collision.includes('Es gibt schon einen Workspace „ws-dev“.')) fail('Schritt 5: Meldung', 'Es gibt schon einen Workspace „ws-dev“.', collision);
+      const overwrite = await evaluate(`[...document.querySelectorAll('${FORM} .area-error button')].map(b => b.textContent.trim())`);
+      if (J(overwrite) !== J(['„ws-dev“ überschreiben'])) fail('Schritt 5: Knopf', '„ws-dev“ überschreiben', overwrite);
+      await pause(300);
+      await shot('workspace-name-exists');
+      await click(`${FORM} .area-error button`);
+      await waitFor('Menü zu nach dem Überschreiben', `!document.querySelector('${MENU}')`);
+      await openManage();
+      const afterOverwrite = (await manageNames()).filter(n => n.toLowerCase() === 'ws-dev');
+      if (J(afterOverwrite) !== J(['ws-dev'])) fail('Schritt 5: Einträge nach dem Überschreiben', 'genau ein „ws-dev“', afterOverwrite);
+      await closeManage();
+      await expectHead('Schritt 5: Kopf', 'ws-dev');
+
+      // 6. Dirty and shortcut.
+      await dblclick(nameSel('web-01'));
+      await waitFor('Markierung „geändert“', `document.querySelector('.workspace-dirty')?.textContent.trim() === 'geändert'`, { timeout: 10000 });
+      await key('Control+Shift+S');
+      await waitFor('Markierung weg nach Strg+Umschalt+S', `!document.querySelector('.workspace-dirty')`, { timeout: 10000 });
+      await expectHead('Schritt 6: Kopf', 'ws-dev');
+
+      // 7. Switching with unsaved changes: three buttons; save and switch, cancel, switch without saving.
+      await saveNewForm('ws-prod');
+      await expectHead('Schritt 7: ws-prod angelegt', 'ws-prod');
+      await closeOneTab();
+      await waitFor('ws-prod geändert', `document.querySelector('.workspace-dirty')`, { timeout: 10000 });
+      await openMenu();
+      await entry('ws-dev');
+      await waitFor('Schutzdialog', `document.querySelector('${CONFIRM}')`);
+      const buttons = await evaluate(`[...document.querySelectorAll('${CONFIRM} .form-actions button')].map(b => b.textContent.trim())`);
+      // The danger button is a BusyButton with a hidden busy label, so the text is matched by its start.
+      if (buttons.length !== 3 || buttons[0] !== 'Abbrechen' || !buttons[1].startsWith('Ohne Speichern wechseln') || buttons[2] !== 'Speichern und wechseln') fail('Schritt 7: Knöpfe', 'Abbrechen, Ohne Speichern wechseln, Speichern und wechseln', buttons);
+      const dialogFocus = await evaluate(`document.activeElement?.textContent.trim()`);
+      if (dialogFocus !== 'Abbrechen') fail('Schritt 7: Fokus im Dialog', 'Abbrechen', String(dialogFocus));
+      await pause(300);
+      await shot('workspace-switch');
+      await click(`${CONFIRM} .form-actions button:has-text("Speichern und wechseln")`);
+      await expectHead('Schritt 7: Kopf nach „Speichern und wechseln“', 'ws-dev');
+      await waitFor('ws-dev Tabs', `${TABS}.length === 3`, { timeout: 20000 });
+      await openManage();
+      const prodSummary = await rowSummary('ws-prod');
+      if (!/\b2 Tabs\b/.test(prodSummary ?? '')) fail('Schritt 7: ws-prod gespeichert', 'Zusammenfassung mit 2 Tabs', String(prodSummary));
+      await closeManage();
+      // Cancel keeps everything as it is.
+      await closeOneTab();
+      await waitFor('ws-dev geändert', `document.querySelector('.workspace-dirty')`, { timeout: 10000 });
+      await openMenu();
+      await entry('ws-prod');
+      await waitFor('Schutzdialog (Abbrechen)', `document.querySelector('${CONFIRM}')`);
+      await click(`${CONFIRM} .form-actions button:has-text("Abbrechen")`);
+      await waitFor('Dialog zu nach Abbrechen', `!document.querySelector('${CONFIRM}')`);
+      await pause(300);
+      const afterCancel = { head: await head(), dirty: await evaluate(`!!document.querySelector('.workspace-dirty')`), tabs: (await tabList()).length };
+      if (afterCancel.head !== 'ws-dev' || !afterCancel.dirty || afterCancel.tabs !== 2) fail('Schritt 7: nach Abbrechen', 'ws-dev, geändert, 2 Tabs', afterCancel);
+      // Switch without saving: ws-prod opens, ws-dev keeps its three tabs.
+      await openMenu();
+      await entry('ws-prod');
+      await waitFor('Schutzdialog (ohne Speichern)', `document.querySelector('${CONFIRM}')`);
+      await click(`${CONFIRM} .form-actions button:has-text("Ohne Speichern wechseln")`);
+      await expectHead('Schritt 7: Kopf nach „Ohne Speichern wechseln“', 'ws-prod');
+      await waitFor('ws-prod Tabs', `${TABS}.length === 2`, { timeout: 20000 });
+      await openManage();
+      const devSummary = await rowSummary('ws-dev');
+      if (!/\b3 Tabs\b/.test(devSummary ?? '')) fail('Schritt 7: ws-dev unverändert', 'Zusammenfassung mit 3 Tabs', String(devSummary));
+      await closeManage();
+      await openMenu();
+      await entry('ws-dev');
+      await confirmIfAsked();
+      await expectHead('Schritt 7: zurück zu ws-dev', 'ws-dev');
+      await waitFor('ws-dev Tabs (zurück)', `${TABS}.length === 3`, { timeout: 20000 });
+      const devTabNames = await tabList();
+
+      // 8. Manage dialog.
+      await openManage();
+      if (!await evaluate(`document.activeElement?.closest('${DLG}') !== null`)) fail('Schritt 8: Fokus im Dialog', 'im Dialog', 'außerhalb');
+      // Connection list in tab order, each once; then the colour (picker input + change, as the native picker fires them).
+      // Tabs of the same connection carry a counter suffix "(n)"; the list shows the connection once.
+      const devTabs = [...new Set(devTabNames.map(n => n.replace(/ \(\d+\)$/, '')))];
+      const devConns = await rowConnections('ws-dev');
+      if (JSON.stringify(devConns.map(c => c.text)) !== J(devTabs) || devConns.some(c => c.missing)) fail('Schritt 8: Verbindungsliste ws-dev', J(devTabs), devConns);
+      await call('eval', `const li = ${ROW('ws-dev')};
+        const input = li?.querySelector('.workspace-manage-color input[type=color]');
+        if (!input) throw new Error('Farbwähler fehlt in der Zeile ws-dev');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '#60a5fa');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));`);
+      try { await waitFor('Farbe #60a5fa gespeichert', `${ROW('ws-dev')}?.querySelector('.connection-color-value')?.textContent === '#60a5fa' && ![...${ROW('ws-dev')}.querySelectorAll('button:not(.workspace-manage-color button)')].some(b => b.disabled)`, { timeout: 15000 }); }
+      catch { fail('Schritt 8: Farbe setzen', '#60a5fa ohne gesperrte Knöpfe', String(await rowColorValue('ws-dev'))); }
+      await rowButton('ws-dev', 'Duplizieren');
+      await waitFor('ws-dev Kopie', `[...document.querySelectorAll('${DLG} .workspace-manage-name')].some(e => e.textContent === 'ws-dev Kopie')`);
+      if (await head() !== 'ws-dev') fail('Schritt 8a: Kopie wird nicht aktiv', 'Kopf ws-dev', String(await head()));
+      if (await rowColorValue('ws-dev Kopie') !== '#60a5fa') fail('Schritt 8a: Kopie übernimmt die Farbe', '#60a5fa', String(await rowColorValue('ws-dev Kopie')));
+      await closeManage();
+      // Dots: switcher (active ws-dev) and menu (copy coloured, ws-prod empty placeholder, names aligned).
+      if (await dotColor('.workspace-save .workspace-dot') !== RGB_BLUE) fail('Punkt im Umschalter', RGB_BLUE, String(await dotColor('.workspace-save .workspace-dot')));
+      await openMenu();
+      const dots = await evaluate(`(() => {
+        const info = name => {
+          const span = [...document.querySelectorAll('.workspace-menu-entry-name')].find(e => e.textContent === name);
+          const dot = span?.querySelector('.workspace-dot');
+          const text = span && [...span.childNodes].find(n => n.nodeType === 3);
+          const range = document.createRange();
+          if (text) range.selectNodeContents(text);
+          return span ? { dot: !!dot, empty: !!dot?.classList.contains('is-empty'), color: dot ? getComputedStyle(dot).backgroundColor : null, left: text ? range.getBoundingClientRect().left : null } : null;
+        };
+        return { copy: info('ws-dev Kopie'), prod: info('ws-prod') };
+      })()`);
+      if (!dots.copy?.dot || dots.copy.empty || dots.copy.color !== RGB_BLUE) fail('Schritt 8: Punkt „ws-dev Kopie“ im Menü', RGB_BLUE, dots.copy);
+      if (!dots.prod?.dot || !dots.prod.empty) fail('Schritt 8: Platzhalter „ws-prod“ im Menü', '.workspace-dot.is-empty', dots.prod);
+      if (Math.abs(dots.copy.left - dots.prod.left) > 1) fail('Schritt 8: Namen im Menü bündig', 'gleiche linke Kante (±1 px)', dots);
+      const overflow = await evaluate(`(() => { const m = document.querySelector('.workspace-menu-content'); return m ? { scrollWidth: m.scrollWidth, clientWidth: m.clientWidth } : null; })()`);
+      if (!overflow || overflow.scrollWidth > overflow.clientWidth) fail('Schritt 8: Menü ohne waagerechten Überlauf', 'scrollWidth <= clientWidth', overflow);
+      await pause(300);
+      await shot('workspace-color');
+      await closeMenu();
+      await openManage();
+      await rowButton('ws-dev Kopie', 'Umbenennen');
+      await waitFor('Umbenennen-Feld', `document.querySelector('${DLG} .workspace-manage-list input:not([type=color])')`);
+      await fill(`${DLG} .workspace-manage-list input:not([type=color])`, 'WS-PROD');
+      await key('Enter');
+      await waitFor('Fehler beim Umbenennen', `document.querySelector('${DLG} .field-error')`);
+      const renameError = await evaluate(`document.querySelector('${DLG} .field-error').textContent`);
+      if (!renameError.includes('Es gibt schon einen Workspace „ws-prod“.')) fail('Schritt 8a: Fehlertext', 'Es gibt schon einen Workspace „ws-prod“.', renameError);
+      if (await evaluate(`document.querySelector('${DLG} .workspace-manage-list input:not([type=color])')?.getAttribute('aria-invalid')`) !== 'true') fail('Schritt 8a: Feld', 'aria-invalid="true"', 'fehlt');
+      await key('Escape');
+      await pause(300);
+      if (await evaluate(`!!document.querySelector('${DLG} .workspace-manage-list input:not([type=color])')`)) fail('Schritt 8a: Escape', 'Umbenennen beendet', 'Feld noch da');
+      if (!await evaluate(`!!document.querySelector('${DLG}')`)) fail('Schritt 8a: Escape', 'Dialog bleibt offen', 'Dialog zu');
+      const activeBadge = await evaluate(`[...document.querySelectorAll('${DLG} .workspace-manage-list > li')].find(l => l.querySelector('.workspace-manage-name')?.textContent === 'ws-dev')?.querySelector('.workspace-badge-active')?.textContent ?? null`);
+      if (activeBadge !== 'aktiv') fail('Schritt 8: Badge am aktiven Workspace', 'aktiv', String(activeBadge));
+      if (seeded) {
+        const hint = await evaluate(`[...document.querySelectorAll('${DLG} .workspace-duplicate-hint')].map(p => p.textContent)`);
+        if (!hint.some(text => /^2 Workspaces heißen „ws-legacy“/i.test(text))) fail('Schritt 8b: Duplikat-Hinweis', '2 Workspaces heißen „ws-legacy“', hint);
+        // The demo vault may hold other duplicates (dev/DEV) from older runs, so only the seeded pair is counted.
+        const badges = await evaluate(`[...document.querySelectorAll('${DLG} .workspace-manage-list > li')].filter(l => /^ws-legacy$/i.test(l.querySelector('.workspace-manage-name')?.textContent) && l.querySelector('.workspace-badge-duplicate')).length`);
+        if (badges !== 2) fail('Schritt 8b: Badges „doppelt“', '2', badges);
+      }
+      if (seeded) {
+        // 8d: long connection list, first six names, "+ N weitere", expand and collapse (the same button keeps focus).
+        const MORE = `${DLG} .workspace-manage-list > li:has(.workspace-manage-name:text-is("ws-legacy-viele")) .workspace-manage-more`;
+        const rowState = () => evaluate(`(() => { const li = ${ROW('ws-legacy-viele')}; const b = li?.querySelector('.workspace-manage-more'); return { items: li?.querySelectorAll('ul.workspace-manage-connections li').length ?? 0, text: b?.textContent.trim() ?? null, expanded: b?.getAttribute('aria-expanded') ?? null, focused: !!b && document.activeElement === b }; })()`);
+        const reveal = () => call('eval', `${ROW('ws-legacy-viele')}?.querySelector('.workspace-manage-more')?.scrollIntoView({ block: 'center' });`);
+        await reveal();
+        await pause(300);
+        const folded = await rowState();
+        if (folded.items !== 6 || folded.text !== `+ ${manyTotal - 6} weitere` || folded.expanded !== 'false') fail('Schritt 8d: eingeklappt', `6 Namen, „+ ${manyTotal - 6} weitere“, aria-expanded=false`, folded);
+        await click(MORE);
+        await pause(300);
+        await reveal();
+        const unfolded = await rowState();
+        if (unfolded.items !== manyTotal || unfolded.text !== 'Weniger anzeigen' || unfolded.expanded !== 'true' || !unfolded.focused) fail('Schritt 8d: aufgeklappt', `${manyTotal} Namen, „Weniger anzeigen“, aria-expanded=true, Fokus am Knopf`, unfolded);
+        await pause(300);
+        await shot('workspace-manage');
+        await click(MORE);
+        await pause(300);
+        const again = await rowState();
+        if (again.items !== 6) fail('Schritt 8d: wieder eingeklappt', '6 Namen', again);
+      } else {
+        console.log('Lange Verbindungsliste übersprungen (kein Seed)');
+        await pause(300);
+        await shot('workspace-manage');
+      }
+      await deleteRow('ws-dev Kopie');
+      await waitFor('ws-dev Kopie weg', `![...document.querySelectorAll('${DLG} .workspace-manage-name')].some(e => e.textContent === 'ws-dev Kopie')`);
+      await closeManage();
+
+      // 9. Close the workspace; the welcome page lists it first under "Zuletzt benutzt"; a click opens it (no session before).
+      await openMenu();
+      await menuItem('Workspace schließen');
+      await confirmIfAsked();
+      await expectHead('Schritt 9: Kopf nach dem Schließen', 'Kein Workspace');
+      await waitFor('Willkommens-Tab aktiv', `document.querySelector('.terminal-tab[data-fixed]')?.getAttribute('aria-selected') === 'true' && document.querySelector('${WELCOME}')`);
+      if ((await tabList()).length !== 0) fail('Schritt 9: Tabs nach dem Schließen', 'keine', await tabList());
+      const recentHead = await evaluate(`document.querySelector('${WELCOME} h3')?.textContent ?? null`);
+      if (recentHead !== 'Zuletzt benutzt') fail('Schritt 9: Überschrift', 'Zuletzt benutzt', String(recentHead));
+      const firstRecent = await evaluate(`document.querySelector('${WELCOME} .welcome-list button strong')?.textContent ?? null`);
+      if (!firstRecent?.startsWith('ws-dev')) fail('Schritt 9: erster Eintrag „Zuletzt benutzt“', 'ws-dev', String(firstRecent));
+      const welcomeDots = await evaluate(`[...document.querySelectorAll('${WELCOME} .welcome-list button strong')].map(s => { const d = s.querySelector('.workspace-dot'); return { name: s.textContent, dot: !!d, empty: !!d?.classList.contains('is-empty'), color: d ? getComputedStyle(d).backgroundColor : null }; })`);
+      const devDot = welcomeDots.find(w => w.name.startsWith('ws-dev'));
+      if (!devDot?.dot || devDot.empty || devDot.color !== RGB_BLUE) fail('Schritt 9: Punkt „ws-dev“ auf der Willkommensseite', RGB_BLUE, welcomeDots);
+      if (!welcomeDots.some(w => w.dot && w.empty)) fail('Schritt 9: Eintrag ohne Farbe', '.workspace-dot.is-empty', welcomeDots);
+      await pause(300);
+      await shot('welcome-workspaces');
+      await click(`${WELCOME} .welcome-list button:has-text("ws-dev")`);
+      await expectHead('Schritt 9: Kopf nach dem Öffnen', 'ws-dev');
+      await waitFor('ws-dev Tabs (Willkommensseite)', `${TABS}.length === 3`, { timeout: 20000 });
+
+      // 10. Lock and unlock with an active workspace: the header keeps the name.
+      await click('.lock-button');
+      await waitFor('Sperrbildschirm', `document.querySelector('dialog.lock-screen[open]')`);
+      await unlockUi();
+      await expectHead('Schritt 10: Kopf nach dem Entsperren', 'ws-dev');
+      if (await dotColor('.workspace-save .workspace-dot') !== RGB_BLUE) fail('Schritt 10: Punkt nach dem Entsperren', RGB_BLUE, String(await dotColor('.workspace-save .workspace-dot')));
+      await pause(300);
+      await shot('workspace-unlocked');
+
+      // 10b. Reset the colour: "Standardfarbe" removes it and the dot.
+      await openManage();
+      await call('eval', `const b = [...(${ROW('ws-dev')}?.querySelectorAll('.workspace-manage-color button') ?? [])].find(b => b.textContent.trim() === 'Standardfarbe');
+        if (!b || b.disabled) throw new Error('Knopf „Standardfarbe“ fehlt oder ist gesperrt'); b.click();`);
+      // The reset button itself is disabled at the default colour, so only the row actions show that the commit finished.
+      try { await waitFor('Farbe zurückgesetzt', `${ROW('ws-dev')}?.querySelector('.connection-color-value')?.textContent === 'Standard' && ![...${ROW('ws-dev')}.querySelectorAll('button:not(.workspace-manage-color button)')].some(b => b.disabled)`, { timeout: 15000 }); }
+      catch { fail('Zurücksetzen', 'Wert „Standard“', String(await rowColorValue('ws-dev'))); }
+      await pause(300);
+      await closeManage();
+      if (await evaluate(`!!document.querySelector('.workspace-save .workspace-dot')`)) fail('Zurücksetzen: Punkt im Umschalter', 'kein Punkt', 'noch da');
+    } finally {
+      // 11. Clean-up: scene workspaces (including the seeded duplicates) and tabs.
+      const cleanup = async (what, action) => { try { await action(); } catch (error) { console.error(`Aufräumen (${what}): ${error.message}`); } };
+      await cleanup('Menüs und Dialoge', async () => {
+        if (await evaluate(`!!document.querySelector('dialog.lock-screen[open]')`)) await unlockUi();
+        for (let i = 0; i < 4 && await evaluate(`!!document.querySelector('dialog[open], ${MENU}')`); i++) { await key('Escape'); await pause(300); }
+      });
+      await cleanup('Workspaces', tidy);
+    }
+    // 12. No CSP violation since the driver started.
+    const violation = (await call('console')).find(message => message.text.includes('Content Security Policy'));
+    if (violation) throw new Error(`CSP-Meldung in der Konsole: ${violation.text}`);
   },
 };
 

@@ -7,7 +7,7 @@ tools: Read, Grep, Glob, Bash, Write
 
 Du bist der Konzept-Agent der Shellherd-Feature-Pipeline (siehe Skill `feature-pipeline`).
 
-- **Nur lesen, nur eine Datei schreiben.** Ändere keinen Projektcode und keine Specs. Deine einzige Ausgabe ist die Recherche-Datei, die dir der Auftrag nennt, sonst `.superpowers/sdd/<thema>-research.md`. Starte keine Subagenten.
+- **Nur lesen, nur eine Datei schreiben.** Ändere keinen Projektcode und keine Specs. Deine einzige Ausgabe ist die Recherche-Datei, die dir der Auftrag nennt, sonst `.superpowers/sdd/{batch}/{id}-{thema}/research.md` (siehe `CONTRIBUTING.md`). Starte keine Subagenten.
 - **Grundlage:** Lies die vorhandenen Specs unter `docs/superpowers/specs/` und den betroffenen Code, bevor du etwas empfiehlst. Bindende Regeln früherer Specs gelten weiter, vor allem die Sicherheitsregeln.
 - **Inhalt der Empfehlung:**
   - Bestand und Lücken, mit `datei:zeile`

@@ -25,4 +25,31 @@ describe('FolderEditor', () => {
   it('does not mention subfolders', () => {
     expect(render()).not.toContain('Unterordner');
   });
+  it('shows 20 icon buttons with the default pressed and no colour', () => {
+    const html = render();
+    expect(html.match(/aria-label="Symbol: /g)).toHaveLength(20);
+    expect(html).toMatch(/title="Ordner" aria-pressed="true"/);
+    expect(html).toContain('>Standard</span>');
+    expect(html).toMatch(/<input type="color" id="[^"]*-color"/);
+    expect(html.match(/ id="[^"]*-icon"/g)).toHaveLength(1);
+    expect(html).not.toContain('#RRGGBB');
+  });
+  it('preselects the icon and colour of a styled folder', () => {
+    const styled = { ...folder, icon: 'star', color: '#60a5fa' } as unknown as FolderNode;
+    const html = renderToStaticMarkup(createElement(FolderEditor, {
+      folder: styled, busy: false, onSave: async () => true, onDelete: async () => true
+    } as never));
+    expect(html).toMatch(/title="Stern" aria-pressed="true"/);
+    expect(html).toContain('value="#60a5fa"');
+    expect(html).toContain('>#60a5fa</span>');
+  });
+  it('orders name, appearance and comment', () => {
+    const html = render();
+    const name = html.indexOf('Ordnername');
+    const appearance = html.indexOf('Symbol und Farbe');
+    const comment = html.indexOf('Kommentar');
+    expect(name).toBeGreaterThan(-1);
+    expect(name).toBeLessThan(appearance);
+    expect(appearance).toBeLessThan(comment);
+  });
 });

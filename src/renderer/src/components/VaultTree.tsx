@@ -6,6 +6,7 @@ import type { ConnectionProtocol, TreeActionGroup, VaultNode, VaultSettings } fr
 import { searchVaultNodes } from '../vault-search';
 import './navigation-ui.css';
 import { ConnectionIcon } from './ConnectionIcon';
+import { FolderIcon } from './FolderIcon';
 import { NEW_CONNECTION_KINDS } from '../../../shared/vault/connections';
 import { connectionAddress, protocolLabel } from '../connection-labels';
 import { useT } from '../i18n';
@@ -72,8 +73,8 @@ function findTreeNode(nodes: VaultNode[], id: string): VaultNode | undefined {
   return undefined;
 }
 const within = (node: VaultNode, id: string): boolean => node.id === id || (node.type === 'folder' && node.children.some(child => within(child, id)));
-function Icon({ kind }: { kind: 'folder' | 'chevron' }) {
-  const paths = { folder: 'M3 7V5h7l2 2h9v13H3V7Z', chevron: 'm9 5 7 7-7 7' };
+function Icon({ kind }: { kind: 'chevron' }) {
+  const paths = { chevron: 'm9 5 7 7-7 7' };
   return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d={paths[kind]} /></svg>;
 }
 export function VaultTree({ nodes, selectedNodeId, disabled, onSelect, onConnect, onEdit, onRename, onNewConnection, onNewFolder, onOpenFiles, onConnectAll, onToggleDisabled, onDelete, onMove, containers, onSetupCluster, onOpenContainerView, viewColors, settings, onOpenSettings, onNewIn }: VaultTreeProps) {
@@ -248,7 +249,7 @@ export function VaultTree({ nodes, selectedNodeId, disabled, onSelect, onConnect
               if ((event.key === 'ArrowRight') !== expandedHosts.has(node.id)) toggleHost(node.id);
             }
           }}>
-          <span className="tree-node-icon">{node.type === 'folder' ? <Icon kind="folder" /> : <ConnectionIcon icon={node.icon} color={node.color} />}</span>
+          <span className="tree-node-icon">{node.type === 'folder' ? <FolderIcon icon={node.icon} color={node.color} /> : <ConnectionIcon icon={node.icon} color={node.color} />}</span>
           <span className="tree-node-text"><span>{node.name}{node.type === 'connection' && node.disabled && <em className="tree-node-badge">{t('vault:disabled')}</em>}</span>{path && <small>{path}</small>}</span>
         </button>
       </>}

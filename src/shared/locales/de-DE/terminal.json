@@ -92,7 +92,9 @@
   "viewMenu": {
     "label": "Aktionen für {{name}}",
     "moveToWindow": "In neues Fenster verschieben",
-    "closeHint": "Tabs bleiben erhalten"
+    "closeHint": "Tabs bleiben erhalten",
+    "closeWithTabs": "Ansicht mit Verbindungen schließen",
+    "closeWithTabsHint": "Beendet die Sitzungen"
   },
   "keysMenu": {
     "label": "Tastenkombination senden",

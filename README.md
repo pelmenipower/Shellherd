@@ -30,11 +30,11 @@ All windows now run under a Content Security Policy with deny-by-default permiss
 ## Features
 
 - **SSH terminals** – up to 16 sessions as tabs, password, private key (with passphrase) or SSH agent, verified host keys. Two-factor sign-in prompts and one jump host per connection are supported.
-- **Connection tree** – a grouped right-click menu with a configurable bar and double-click per connection type, settings in tabs.
+- **Connection tree** – a grouped right-click menu with a configurable bar and double-click per connection type, settings in tabs. Folders get their own icon (20 to choose from) and color.
 - **Tabbed connection editor** – name on top, then tabs for connection, session, forwards, cluster and general, each type showing only what it needs; errors jump to the field in its tab, and Delete sits in the bar.
 - **Port forwards** – local, remote and SOCKS forwards per SSH connection, started and stopped from the terminal tab.
 - **Root shell and start commands** – per SSH connection, become root with `sudo -i` after login and type start commands, one line each.
-- **Split views and workspaces** – drag tabs into up to four panes, rename tabs and views, and save the layout as a named workspace.
+- **Split views and workspaces** – drag tabs into up to four panes, rename tabs and views, save the layout as a named workspace, switch between workspaces and manage them in one place.
 - **Remote Desktop (RDP, Windows)** – embedded in a tab, no extra install, including shortcuts like Ctrl+Alt+Del.
 - **SFTP file browser** – two-pane, WinSCP style (go to path, filter, hide dotfiles), with a transfer queue, edit-and-upload for remote files and Auto-Upload that mirrors a local folder to the server while the view is open. Every SSH host in the sidebar has an **SFTP** entry that opens it without a terminal session. Transfers keep many requests in flight, resume where they stopped and can be verified by SHA-256 checksum. Edit remote files in a local text editor; remote scripts are opened as text.
 - **Docker and Podman** – a container view per SSH host or for the local machine: containers, images, volumes and networks with filters, logs, shell and inspect; logs and shell also open as tabs of their own.

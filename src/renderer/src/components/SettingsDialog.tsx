@@ -215,11 +215,6 @@ export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus =
           {!vault && <p className="settings-hint">{t('app:settings.locked')}</p>}
         </>}
         {section === 'vault' && vault && <>
-          <label className="settings-check">
-            <input type="checkbox" checked={vault.settings.confirmBeforeClosingSession} disabled={busy} aria-describedby={`${id}-confirm-hint`}
-              onChange={event => void onSaveSettings(withConfirmBeforeClosing(vault.settings, event.target.checked))} />
-            {t('app:settings.confirmClose.label')}</label>
-          <p className="settings-hint" id={`${id}-confirm-hint`}>{t('app:settings.confirmClose.hint')}</p>
           <div className="settings-numbers">
           <NumberSetting id={`${id}-autolock`} label={t('app:settings.autoLock.label')} unit={t('app:settings.autoLock.unit')}
             value={vault.settings.autoLockMinutes} limits={AUTO_LOCK_LIMITS} busy={busy} hintId={`${id}-autolock-hint`}
@@ -260,6 +255,11 @@ export function SettingsDialog({ vault, vaultPath, busy, instant, initialFocus =
             onConfirm={() => { setConfirmUnlink(false); setSyncFailure(null); window.desktopApi.syncUnlink().then(sync.onStatus).catch((error: unknown) => setSyncFailure(errorText(error))); }} />}
         </>}
         {section === 'connections' && vault && <>
+          <label className="settings-check">
+            <input type="checkbox" checked={vault.settings.confirmBeforeClosingSession} disabled={busy} aria-describedby={`${id}-confirm-hint`}
+              onChange={event => void onSaveSettings(withConfirmBeforeClosing(vault.settings, event.target.checked))} />
+            {t('app:settings.confirmClose.label')}</label>
+          <p className="settings-hint" id={`${id}-confirm-hint`}>{t('app:settings.confirmClose.hint')}</p>
           <div className="settings-numbers">
           <NumberSetting id={`${id}-idle`} label={t('app:settings.timeouts.idle.label')} unit={t('app:settings.timeouts.idle.unit')}
             value={effectiveTimeouts(vault.settings).idleMinutes} limits={TIMEOUT_LIMITS.idleMinutes} busy={busy} hintId={`${id}-timeouts-hint`}

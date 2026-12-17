@@ -45,10 +45,13 @@ einklappbar; die Verbindungsliste lässt sich verstellen und ausblenden.
 
 `Neu` → `Neue Verbindung` öffnet das kompakte Formular; `Neu` legt Verbindungen und Ordner im Ordner der Auswahl an (bei einer ausgewählten Verbindung im selben Ordner, ohne Auswahl auf oberster Ebene). `Speichern und verbinden`
 speichert verschlüsselt und startet anschließend SSH. Der Name steht oben, darunter gliedern Tabs den Editor: `Verbindung` (Host, Anmeldung, Sprunghost; bei Clustern Zugang und Context), bei SSH und SFTP `Sitzung` (sudo, Startbefehle, Zeitlimits), bei SSH `Weiterleitungen`, bei Clustern `Cluster` (Namespace, Produktion, Nur lesen, Weboberflächen) und zuletzt `Allgemein` (Symbol und Farbe, Zielordner, Kommentar, Tags). Pfeiltasten, Pos1 und Ende wechseln den Tab; ein Fehler beim Speichern oder Testen springt in den passenden Tab. Schlüsseldateien lassen sich auswählen.
-Unter `Symbol und Farbe` sind sechs Symbole und eine frei wählbare Farbe pro
+Unter `Symbol und Farbe` sind sieben Symbole und eine frei wählbare Farbe pro
 Verbindung verfügbar. Die Farbe wählst du mit dem Farbwähler, der Wert steht lesbar daneben; `Standardfarbe` setzt sie zurück. Sie erscheinen in Verbindungsliste, Terminal-Tabs und
 Verbindungsauswahl. Änderungen gelten auch für bereits laufende Tabs und werden
 im verschlüsselten Vault gespeichert; bestehende Vaults verwenden das Terminalsymbol.
+
+Ordner bekommen über Rechtsklick → „Bearbeiten…“ zwischen Name und Kommentar denselben Block `Symbol und Farbe` mit 20 Symbolen: Ordner (Standard), die sieben Verbindungssymbole sowie Firma, Zuhause, Stern, Test, Produktion, Entwicklung, Sicherheit, Welt, Team, Werkzeug, Schloss und Archiv. Die Farbe färbt nur das Ordnersymbol im Baum; Verbindungen im Ordner behalten ihr eigenes Aussehen. Ordner ohne eigene Wahl sehen aus wie bisher. Im Sync übernehmen Geräte mit Shellherd 0.41 oder älter keine neuen Stände mehr, sobald ein Ordner gestaltet ist; bring dann alle Geräte auf 0.42.
+
 Die Eigenschaften öffnest du über Rechtsklick → „Bearbeiten…“ (oder per Doppelklick, wenn du ihn so eingestellt hast). Ungespeicherte
 Eingaben sind beim Wechsel geschützt. Ordner lassen sich über F2 direkt umbenennen. Verbindungen und Ordner löschst du per Rechtsklick → „Löschen…“ oder mit Entf; vorher fragt ein Dialog nach. Im Editor steht `Löschen…` links in der Leiste.
 Rechtsklick → `Deaktivieren` graut eine Verbindung aus: Sie lässt sich nicht mehr
@@ -117,6 +120,7 @@ Einstellungen → Vault → `Mit Windows Hello entsperren (PIN, Gesicht oder Fin
 | `Strg+Umschalt+Tab` | Vorherigen Tab im fokussierten Bereich wählen |
 | `Strg+Umschalt+T` | Verbindungsauswahl des fokussierten Bereichs öffnen |
 | `Strg+Umschalt+W` | Aktiven Tab des fokussierten Bereichs schließen (mit Rückfrage) |
+| `Strg+Umschalt+S` | Aktiven Workspace speichern (ohne aktiven: als neuen speichern) |
 
 `Strg+F`, `Strg+T` und `Strg+W` bleiben der Shell (ein Zeichen vor, Zeichen tauschen, Wort löschen), deshalb die Umschalt-Varianten. Die Tab-Kürzel wirken nicht, solange ein Dialog offen ist oder du in einem Textfeld tippst; im Terminal selbst funktionieren sie. `Strg+Umschalt+T` und `Strg+Umschalt+W` wiederholen sich nicht, wenn du die Taste gedrückt hältst.
 
@@ -152,8 +156,6 @@ Fehlermeldungen, Dialoge und Fenstertitel folgen der Sprache, ebenso Datum, Zahl
 
 ### Vault
 
-`Vor dem Trennen laufender Sitzungen nachfragen` (Standard: an) fragt nach, bevor das Schließen eines Tabs oder Fensters oder ein Workspace-Wechsel laufende Sitzungen beendet. Die Einstellung gehört zum Vault und wird verschlüsselt mit ihm gespeichert; sie erscheint erst nach dem Entsperren.
-
 `Automatisch sperren nach … Minuten ohne Eingabe (0: nie)` sperrt den Vault, wenn in keinem Shellherd-Fenster Maus oder Tastatur benutzt wurde (Bereich 0 bis 1.440, Standard 15). Offene Sitzungen und Tabs bleiben erhalten. Der Wert wird bei Blur oder `Enter` übernommen und gilt sofort.
 
 - **Was zählt:** Nur Maus und Tastatur in Shellherd-Fenstern. Terminal-Ausgabe zählt nicht: Wer nur einen langen Lauf beobachtet, wird gesperrt. Arbeit in anderen Programmen zählt ebenfalls nicht.
@@ -165,6 +167,8 @@ Fehlermeldungen, Dialoge und Fenstertitel folgen der Sprache, ebenso Datum, Zahl
 `Mit Windows Hello entsperren (PIN, Gesicht oder Fingerabdruck)` gilt nur für diesen Vault auf diesem Gerät und wird nicht im Vault gespeichert. Ist Windows Hello nicht eingerichtet, steht hier stattdessen ein Hinweis. Siehe „Windows Hello“.
 
 ### Verbindungen
+
+`Vor dem Schließen laufender Verbindungen nachfragen` (Standard: an) fragt nach, bevor das Schließen eines Tabs, einer Ansicht oder eines Fensters oder ein Workspace-Wechsel laufende Verbindungen beendet. Pro Aktion kommt höchstens eine Nachfrage. Die Einstellung gehört zum Vault und wird verschlüsselt mit ihm gespeichert; sie erscheint erst nach dem Entsperren.
 
 Unter Einstellungen → Verbindungen (erst nach dem Entsperren) stehen vier Werte für SSH und SFTP dieses Vaults. Sie gelten auch für Container- und Cluster-Zugriffe über SSH und werden mit dem Vault gespeichert. Jedes Feld übernimmt seinen Wert bei Blur oder `Enter`; eine Zahl außerhalb der Grenzen steht als Fehler unter dem Feld.
 
@@ -291,17 +295,78 @@ Das Maximieren-Symbol vergrößert einen Bereich vorübergehend. Diese Aktionen
 erhalten laufende Sessions und ihre Terminalausgabe. Im kleinen Fenster füllt
 der Editor den Arbeitsbereich, während die Terminals im Hintergrund weiterlaufen.
 
-`Speichern` in der Kopfzeile aktualisiert den aktiven Workspace oder fragt beim
-ersten Speichern nach einem Namen. Änderungen sind dort mit `geändert` markiert.
-Das Workspace-Menü enthält Öffnen, Umbenennen, Löschen und `Speichern unter …`.
-Gespeichert werden die Aufteilung, Größenverhältnisse, Verbindungsreferenzen
-und aktive Verbindung je Bereich im verschlüsselten Vault. Terminalausgabe
-wird nicht gespeichert. `Speichern unter …` erstellt eine weitere Definition;
-die Auswahl im Menü ändert den aktiven Workspace erst beim Öffnen.
-`Workspace öffnen` ersetzt die aktuellen Tabs und startet maximal 16 Sessions.
-Bei laufenden Sessions erscheint entsprechend der Vault-Einstellung eine
-Bestätigung. `Workspace schließen` beendet alle Tabs, erhält aber das gespeicherte
-Layout. `Workspace löschen` entfernt nur die gespeicherte Definition.
+Rechtsklick auf eine Ansicht in der Ansichtsleiste bietet `In neues Fenster verschieben`, `Umbenennen`, `Ansicht schließen` (ihre Tabs wandern in die Nachbaransicht) und `Ansicht mit Verbindungen schließen`. Letzteres schließt alle Tabs der Ansicht und beendet ihre Sitzungen; ist es die einzige Ansicht, bleibt sie leer stehen. Ist `Vor dem Schließen laufender Verbindungen nachfragen` an und läuft mindestens eine Verbindung, fragt Shellherd einmal für die ganze Ansicht und nennt die Zahl. Im Nebenfenster gibt es den Eintrag nicht.
+
+Die Kopfzeile zeigt links den Umschalter mit dem Namen des aktiven Workspace
+oder `Kein Workspace`. Es ist immer höchstens ein Workspace aktiv. Nach dem
+Öffnen eines Vaults, nach dem Start und nach einem Vault-Wechsel ist keiner
+aktiv; ein Workspace öffnet sich nie von selbst. Ist der aktive Workspace
+verändert (andere Tabs, Anordnung oder Größen), steht dahinter `geändert`.
+Änderungen an Nebenfenstern erkennt die Markierung nicht.
+
+Das Menü des Umschalters enthält:
+
+- `Speichern` (nur mit aktivem Workspace, `Strg+Umschalt+S`) aktualisiert den
+  aktiven Workspace. Es ist auch ohne `geändert` aktiv, damit auch Änderungen an
+  Nebenfenstern gespeichert werden können.
+- `Als neuen Workspace speichern …` fragt nach einem Namen. Ohne aktiven
+  Workspace öffnet `Strg+Umschalt+S` dieses Formular. Ein Name darf höchstens
+  60 Zeichen haben und ist eindeutig, ohne Rücksicht auf Groß- und
+  Kleinschreibung (`dev` und `DEV` sind derselbe Name). Gibt es den Namen schon,
+  bietet das Formular `„dev“ überschreiben` an; Name, Position und Kommentar des
+  Ziels bleiben, nur Anordnung, Ansichten und Fenster werden ersetzt.
+- `Workspace schließen`.
+- `Wechseln zu` listet die anderen Workspaces, nach Name sortiert.
+- `Workspaces verwalten …` öffnet den Verwaltungsdialog.
+
+Speichern ist gesperrt, solange keine speicherbare Verbindung offen ist
+(Willkommens-Tab, lokale Container-Tabs und Pod-Popouts zählen nicht).
+Gespeichert werden die Aufteilung, Größenverhältnisse, Verbindungsreferenzen,
+Ansichten, aktive Verbindung je Bereich und Nebenfenster im verschlüsselten
+Vault. Terminalausgabe wird nicht gespeichert. `Workspace öffnen` ersetzt die
+aktuellen Tabs und startet maximal 16 Sessions.
+
+Beim Wechseln und beim Schließen schützt Shellherd deine Änderungen: Ist der
+aktive Workspace `geändert`, fragt ein Dialog mit drei Knöpfen: `Abbrechen`,
+`Ohne Speichern wechseln` (bzw. `schließen`) und `Speichern und wechseln`
+(bzw. `schließen`). Scheitert das Speichern, wechselt Shellherd nicht. Ohne
+Änderungen erscheint nur bei laufenden Sessions eine Bestätigung, gemäß der
+Vault-Einstellung. `Workspace schließen` beendet alle Tabs, erhält das gespeicherte
+Layout und zeigt den Willkommens-Tab; die Kopfzeile zeigt wieder `Kein Workspace`.
+Wählst du den aktiven Workspace erneut, lädt Shellherd seinen gespeicherten
+Stand neu.
+
+`Workspaces verwalten …` listet alle Workspaces mit Zusammenfassung. Dort
+benennst du um (Enter bestätigt, Escape bricht ab), duplizierst
+(`<Name> Kopie`, ohne Fenster, die Kopie wird nicht aktiv), öffnest und löschst
+(mit Rückfrage; Tabs und Sitzungen bleiben offen). Heißen mehrere Workspaces
+gleich, etwa aus älteren Vaults, trägt jeder das Zeichen `doppelt`, und ein
+Hinweis erklärt, dass du sie umbenennen oder einen löschen sollst. Neue
+Duplikate lassen sich nicht mehr anlegen.
+
+Jede Zeile in `Workspaces verwalten …` zeigt unter der Zusammenfassung die
+Verbindungen des Workspace in der Reihenfolge seiner Tabs, jede nur einmal,
+auch die aus Nebenfenstern. Fehlt eine Verbindung im Vault, steht dort
+`gelöschte Verbindung`. Ab sieben Namen zeigt die Zeile die ersten sechs und
+`+ N weitere`; ein Klick klappt die Liste auf, `Weniger anzeigen` klappt sie
+wieder zu. Die Namen sind nur Anzeige, von hier aus wird nichts verbunden.
+
+Darunter wählst du die Farbe des Workspace mit dem Farbwähler; daneben stehen
+der Wert und `Standardfarbe` zum Zurücksetzen. Die Farbe gilt, sobald du den
+Farbwähler schließt. Ein farbiger Punkt steht dann vor dem Namen im Umschalter,
+unter `Wechseln zu` und auf der Willkommensseite. Workspaces ohne Farbe haben
+keinen Punkt, ihre Namen stehen trotzdem bündig. Die Farbe ist reiner Schmuck
+und macht einen Workspace nicht `geändert`. Duplizieren übernimmt sie,
+`Als neuen Workspace speichern …` beginnt ohne Farbe, Speichern und
+Überschreiben behalten die Farbe des Ziels. Im Sync übernehmen Geräte mit
+Shellherd 0.42 oder älter keine neuen Stände mehr, sobald ein Workspace eine
+Farbe hat; bring dann alle Geräte auf 0.43.
+
+Die Willkommensseite zeigt unter `Workspaces` zuerst `Zuletzt benutzt` (bis zu
+drei, pro Gerät und Vault lokal gemerkt, nur als IDs, nie mit Namen) und danach
+`Alle Workspaces`. Ein Klick öffnet den Workspace und startet dessen Sessions;
+nichts öffnet sich ohne Klick.
+
 Mehrere Tabs derselben Verbindung werden wiederhergestellt; ihre aktive Instanz
 wird innerhalb eines Bereichs auf die erste Instanz dieser Verbindung gesetzt.
 

@@ -1,6 +1,6 @@
 import { ToolbarConfigSchema } from '../toolbar';
 import { z } from 'zod';
-import { CONNECTION_ICONS } from './appearance';
+import { CONNECTION_ICONS, FOLDER_ICONS } from './appearance';
 import { TIMEOUT_LIMITS } from './timeouts';
 import { VIEW_COLORS } from './view-colors';
 import { FONT_FAMILY_MAX, FONT_FAMILY_PATTERN, TERMINAL_LIMITS } from './terminal-settings';
@@ -189,6 +189,8 @@ export const FolderNodeSchema: z.ZodType<FolderNode> = z.object({
     type: z.literal('folder'),
     name: z.string().min(1),
     comment: z.string().optional(),
+    icon: z.enum(FOLDER_ICONS).optional(),
+    color: z.string().optional(),
     children: z.array(VaultNodeSchema),
 });
 
@@ -232,6 +234,7 @@ export const WorkspaceSchema: z.ZodType<Workspace> = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   comment: z.string().optional(),
+  color: z.string().optional(),   // like folders (0.42 R10): the renderer applies only isHexColor
   layout: WorkspaceLayoutSchema,
   views: WorkspaceViewsSchema.optional(),
   windows: z.array(z.object({

@@ -2,12 +2,14 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   ConnectionNodeSchema,
+  FolderNodeSchema,
   LOGIN_LIMITS,
   EncryptedVaultFileSchema,
   TerminalSettingsSchema,
   VaultSchema,
   VaultSettingsSchema,
   WorkspacePaneSchema,
+  WorkspaceSchema,
 } from './schema';
 import { DEFAULT_TERMINAL_SETTINGS } from './terminal-settings';
 import { exampleVault } from './example';
@@ -391,4 +393,37 @@ describe('VaultSettingsSchema treeActions', () => {
         vault.settings.treeActions = { ssh: { doubleClick: 'files', quick: ['connect', 'files', 'edit'] } };
         expect(VaultSchema.parse(vault).settings.treeActions).toEqual(vault.settings.treeActions);
     });
+});
+
+describe('FolderNodeSchema appearance', () => {
+  const folder = { id: 'f', type: 'folder', name: 'F', children: [] };
+  it('keeps icon and color and rejects unknown icons', () => {
+    expect(FolderNodeSchema.parse({ ...folder, icon: 'star', color: '#60a5fa' })).toMatchObject({ icon: 'star', color: '#60a5fa' });
+    expect(FolderNodeSchema.safeParse({ ...folder, icon: 'rocket' }).success).toBe(false);
+  });
+  it('parses a folder without the keys', () => {
+    const parsed = FolderNodeSchema.parse(folder);
+    expect(parsed).not.toHaveProperty('icon');
+    expect(parsed).not.toHaveProperty('color');
+  });
+  it('round-trips a styled nested folder through VaultSchema', () => {
+    const nodes = [{ id: 'a', type: 'folder', name: 'A', children: [{ ...folder, icon: 'archive', color: '#60a5fa' }] }];
+    const input = { ...exampleVault, nodes };
+    expect(VaultSchema.parse(input)).toEqual(input);
+  });
+});
+
+describe('WorkspaceSchema color', () => {
+  const base = exampleVault.workspaces[0];
+  it('keeps color and parses a workspace without the key', () => {
+    expect(WorkspaceSchema.parse({ ...base, color: '#60a5fa' })).toMatchObject({ color: '#60a5fa' });
+    expect(WorkspaceSchema.parse(base)).not.toHaveProperty('color');
+  });
+  it('round-trips a coloured workspace through VaultSchema', () => {
+    const input = { ...exampleVault, workspaces: [{ ...base, color: '#60a5fa' }, ...exampleVault.workspaces.slice(1)] };
+    expect(VaultSchema.parse(input)).toEqual(input);
+  });
+  it('does not validate the colour format (the renderer filters)', () => {
+    expect(WorkspaceSchema.safeParse({ ...base, color: 'red' }).success).toBe(true);
+  });
 });

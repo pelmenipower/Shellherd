@@ -4,6 +4,31 @@ Alle nennenswerten Änderungen an Shellherd (bis 0.9.0 unter dem Namen Terminus)
 MAJOR für inkompatible Änderungen (z. B. am Vault-Format), MINOR für neue Funktionen, PATCH für Fehlerbehebungen.
 Jede Version braucht hier einen Abschnitt `## [x.y.z] – JJJJ-MM-TT`; der Build bricht sonst ab.
 
+## [0.44.0] – 2026-12-17
+
+- Neu: Rechtsklick auf eine Ansicht → „Ansicht mit Verbindungen schließen“ schließt alle Tabs der Ansicht und beendet ihre Sitzungen. Es kommt höchstens eine Nachfrage für die ganze Ansicht, sie nennt die Zahl der laufenden Verbindungen. „Ansicht schließen“ verschiebt die Tabs weiter in die Nachbaransicht.
+- Geändert: „Vor dem Schließen laufender Verbindungen nachfragen“ steht jetzt unter Einstellungen → Verbindungen statt unter Vault. Ist die Einstellung aus, schließen Tabs, Ansichten, Fenster und Workspace-Wechsel ohne Nachfrage.
+- Hinweis: Die Einstellung hieß bisher „Vor dem Trennen laufender Sitzungen nachfragen“; ihr Wert bleibt erhalten.
+
+## [0.43.0] – 2026-12-17
+
+- Neu: Der Workspace-Umschalter in der Kopfzeile zeigt den aktiven Workspace oder „Kein Workspace“ und markiert Änderungen mit „geändert“. Das Menü bietet Speichern, „Als neuen Workspace speichern …“, Schließen, „Wechseln zu“ und „Workspaces verwalten …“. Workspace-Namen sind höchstens 60 Zeichen lang und ohne Rücksicht auf Groß- und Kleinschreibung eindeutig; ein vorhandener Name lässt sich gezielt überschreiben.
+- Neu: Beim Wechseln und Schließen schützt ein Dialog mit drei Knöpfen („Abbrechen“, „Ohne Speichern …“, „Speichern und …“) vor verlorenen Änderungen. Scheitert das Speichern, wechselt Shellherd nicht.
+- Neu: „Workspaces verwalten …“ zum Umbenennen, Duplizieren (ohne Fenster), Öffnen und Löschen. Gleich benannte Workspaces aus älteren Vaults sind mit „doppelt“ markiert und mit einem Hinweis versehen.
+- Neu: Die Willkommensseite zeigt unter „Workspaces“ zuerst „Zuletzt benutzt“ (bis zu drei, lokal je Gerät und Vault, nur als IDs) und danach „Alle Workspaces“. Nichts öffnet sich ohne Klick.
+- Neu: Strg+Umschalt+S speichert den aktiven Workspace; ohne aktiven öffnet es „Als neuen Workspace speichern …“.
+- Neu: Workspaces haben eine eigene Farbe. Unter „Workspaces verwalten …“ wählst du sie je Workspace mit dem Farbwähler oder setzt sie mit „Standardfarbe“ zurück. Ein farbiger Punkt steht dann vor dem Namen im Umschalter, unter „Wechseln zu“ und auf der Willkommensseite. Duplizieren übernimmt die Farbe.
+- Neu: Jede Zeile unter „Workspaces verwalten …“ zeigt die Verbindungen des Workspace in der Reihenfolge seiner Tabs, gelöschte als „gelöschte Verbindung“. Ab sieben Namen kürzt „+ N weitere“ die Liste; ein Klick klappt sie auf.
+- Hinweis zum Sync: Sobald ein Workspace eine eigene Farbe hat, übernehmen Geräte mit Shellherd 0.42 oder älter keine neuen Stände mehr. Sie melden übersprungene, nicht lesbare Objekte und später einen Fehler zur verschlüsselten Historie. Bring alle Geräte auf 0.43.
+
+## [0.42.0] – 2026-12-16
+
+- Neu: Ordner haben ein eigenes Symbol und eine eigene Farbe. Unter Rechtsklick → „Bearbeiten…“ zeigt der Ordner-Editor den Block „Symbol und Farbe“ mit 20 Symbolen (alle Verbindungssymbole und zwölf weitere wie Firma, Stern oder Archiv) und dem Farbwähler. Die Farbe färbt nur das Ordnersymbol im Baum; Verbindungen im Ordner behalten ihr eigenes Aussehen.
+- Hinweis zum Sync: Sobald ein Ordner ein eigenes Symbol oder eine eigene Farbe hat, übernehmen Geräte mit Shellherd 0.41 oder älter keine neuen Stände mehr. Sie melden übersprungene, nicht lesbare Objekte und später einen Fehler zur verschlüsselten Historie. Bring alle Geräte auf 0.42.
+- Behoben: Im Editor heißt der Verbindungsknopf bei PowerShell, CMD, Bash, Zsh und Fish jetzt „Verbinden“ statt „Shell starten“, wie im Kontextmenü.
+- Behoben: In einem leeren Bereich steht das „+“ direkt neben „Leerer Bereich“ statt in der Mitte der Kopfzeile.
+- Behoben: Beim Verbinden einer lokalen Shell (PowerShell, CMD, Bash, Zsh, Fish), eines KI-Agenten oder einer Container- bzw. Cluster-Shell zeigt die Karte keine Schrittliste mit dem einzelnen Schritt „Shell öffnen“ mehr, nur noch Name, Zeit und „Abbrechen“.
+
 ## [0.41.0] – 2026-12-16
 
 - Neu: Ein Sync-Server hat mehrere Benutzer (Firmennetz). Jeder Benutzer hat einen eigenen, getrennten Speicherbereich mit eigenem Vault, eigenen Geräten und eigenem Wiederherstellungscode; der Server sieht weiter nur verschlüsselte Daten.

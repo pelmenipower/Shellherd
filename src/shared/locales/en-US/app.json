@@ -33,6 +33,8 @@
     "workspaceNotSaved": "Workspace not saved",
     "workspaceNotDeleted": "Workspace not deleted",
     "workspaceSaved": "Workspace “{{name}}” saved",
+    "workspaceGone": "Workspace “{{name}}” was deleted on another device",
+    "workspaceGoneBody": "Your arrangement stays open.",
     "catalogUnavailableTitle": "Connection list unavailable",
     "catalogUnavailableBody": "Is the vault locked?",
     "syncConnectionsChanged_one": "{{count}} connection was changed by the sync",
@@ -98,12 +100,24 @@
       "description": "Your input has not been saved yet. Return to the editor to save it, or discard it and continue.",
       "confirm": "Discard and continue"
     },
-    "replaceWorkspace": "Replace the active workspace?",
     "closeWorkspace": "Close workspace?",
+    "switchWorkspace": {
+      "title": "Switch to “{{name}}”?",
+      "unsaved": "Changes to “{{name}}” are not saved.",
+      "tabsReplaced": "The open tabs will be replaced.",
+      "saveAndSwitch": "Save and switch",
+      "switchWithoutSaving": "Switch without saving",
+      "saveAndClose": "Save and close",
+      "closeWithoutSaving": "Close without saving"
+    },
     "closeTab": {
       "title": "Close tab “{{name}}”?",
       "fallbackName": "Terminal",
       "description": "This connection will be ended. Programs running in the session may be terminated."
+    },
+    "closeView": {
+      "title": "Close view “{{name}}” with its connections?",
+      "confirm": "End connections"
     },
     "endConnections_one": "{{count}} active connection will be ended. Programs running in the sessions may be terminated.",
     "endConnections_other": "{{count}} active connections will be ended. Programs running in the sessions may be terminated.",
@@ -200,12 +214,15 @@
     "saved_one": "{{count}} connection saved. Double-click in the list on the left to connect.",
     "saved_other": "{{count}} connections saved. Double-click in the list on the left to connect.",
     "workspaces": "Workspaces",
+    "recent": "Recently used",
+    "allWorkspaces": "All workspaces",
+    "workspacesEmpty": "No workspace yet. Open connections, arrange them and save them at the top via “No workspace”.",
     "newConnection": "New connection",
     "goodToKnow": "Good to know",
     "tips": {
       "folder": "Right-click a folder → <strong>Connect all</strong> opens every connection in it as a tab.",
       "split": "Dragging a tab to the edge of a pane splits it; dragging it out of the window opens a window of its own.",
-      "views": "Views at the top group several panes; a workspace saves all views and windows.",
+      "views": "Views (tabs at the top) group panes; a workspace saves all views, tabs and windows under one name.",
       "files": "In the file browser: F4 edits, F5 copies, Shift+F4 creates a file.",
       "settings": "Language, file association and AI providers are in Settings (gear at the top right, {{shortcut}})."
     },
@@ -234,8 +251,8 @@
     },
     "locked": "Vault settings and AI providers appear after unlocking.",
     "confirmClose": {
-      "label": "Ask before disconnecting running sessions",
-      "hint": "Applies to this vault and is saved with it."
+      "label": "Ask before closing running connections",
+      "hint": "Applies to closing tabs, views and windows and to switching workspaces. Saved with this vault."
     },
     "autoLock": {
       "label": "Lock automatically after",
@@ -392,7 +409,20 @@
     "desktop": "Desktop",
     "cloud": "Cloud",
     "network": "Network",
-    "files": "Files"
+    "files": "Files",
+    "folder": "Folder",
+    "building": "Company",
+    "home": "Home",
+    "star": "Star",
+    "flask": "Test",
+    "factory": "Production",
+    "branch": "Development",
+    "shield": "Security",
+    "globe": "World",
+    "users": "Team",
+    "tools": "Tools",
+    "lock": "Lock",
+    "archive": "Archive"
   },
   "authPrompt": {
     "title": "Sign in to {{name}}",

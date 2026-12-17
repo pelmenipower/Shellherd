@@ -33,6 +33,8 @@
     "workspaceNotSaved": "Workspace nicht gespeichert",
     "workspaceNotDeleted": "Workspace nicht gelöscht",
     "workspaceSaved": "Workspace „{{name}}“ gespeichert",
+    "workspaceGone": "Workspace „{{name}}“ wurde auf einem anderen Gerät gelöscht",
+    "workspaceGoneBody": "Deine Anordnung bleibt offen.",
     "catalogUnavailableTitle": "Verbindungsliste nicht verfügbar",
     "catalogUnavailableBody": "Ist der Vault gesperrt?",
     "syncConnectionsChanged_one": "{{count}} Verbindung wurde durch den Abgleich geändert",
@@ -98,12 +100,24 @@
       "description": "Deine Eingaben sind noch nicht gespeichert. Kehre zum Editor zurück, um sie zu speichern, oder verwirf sie und fahre fort.",
       "confirm": "Verwerfen und fortfahren"
     },
-    "replaceWorkspace": "Aktiven Workspace ersetzen?",
     "closeWorkspace": "Workspace schließen?",
+    "switchWorkspace": {
+      "title": "Zu „{{name}}“ wechseln?",
+      "unsaved": "Änderungen an „{{name}}“ sind nicht gespeichert.",
+      "tabsReplaced": "Die offenen Tabs werden ersetzt.",
+      "saveAndSwitch": "Speichern und wechseln",
+      "switchWithoutSaving": "Ohne Speichern wechseln",
+      "saveAndClose": "Speichern und schließen",
+      "closeWithoutSaving": "Ohne Speichern schließen"
+    },
     "closeTab": {
       "title": "Tab „{{name}}“ schließen?",
       "fallbackName": "Terminal",
       "description": "Diese Verbindung wird beendet. Laufende Programme in der Sitzung können dadurch beendet werden."
+    },
+    "closeView": {
+      "title": "Ansicht „{{name}}“ mit Verbindungen schließen?",
+      "confirm": "Verbindungen beenden"
     },
     "endConnections_one": "{{count}} aktive Verbindung wird beendet. Laufende Programme in den Sitzungen können dadurch beendet werden.",
     "endConnections_other": "{{count}} aktive Verbindungen werden beendet. Laufende Programme in den Sitzungen können dadurch beendet werden.",
@@ -200,12 +214,15 @@
     "saved_one": "{{count}} Verbindung gespeichert. Doppelklick in der Liste links verbindet.",
     "saved_other": "{{count}} Verbindungen gespeichert. Doppelklick in der Liste links verbindet.",
     "workspaces": "Workspaces",
+    "recent": "Zuletzt benutzt",
+    "allWorkspaces": "Alle Workspaces",
+    "workspacesEmpty": "Noch kein Workspace. Öffne Verbindungen, ordne sie an und speichere sie oben über „Kein Workspace“.",
     "newConnection": "Neue Verbindung",
     "goodToKnow": "Gut zu wissen",
     "tips": {
       "folder": "Rechtsklick auf einen Ordner → <strong>Alle verbinden</strong> öffnet jede Verbindung darin als Tab.",
       "split": "Tabs an den Rand eines Bereichs ziehen teilt ihn; aus dem Fenster ziehen öffnet ein eigenes Fenster.",
-      "views": "Ansichten oben bündeln mehrere Bereiche; ein Workspace speichert alle Ansichten und Fenster.",
+      "views": "Ansichten (Reiter oben) bündeln Bereiche; ein Workspace speichert alle Ansichten, Tabs und Fenster unter einem Namen.",
       "files": "Im Dateibrowser: F4 bearbeitet, F5 kopiert, Umschalt+F4 legt eine Datei an.",
       "settings": "Sprache, Dateiverknüpfung und KI-Anbieter stehen unter Einstellungen (Zahnrad oben rechts, {{shortcut}})."
     },
@@ -234,8 +251,8 @@
     },
     "locked": "Vault-Einstellungen und KI-Anbieter erscheinen nach dem Entsperren.",
     "confirmClose": {
-      "label": "Vor dem Trennen laufender Sitzungen nachfragen",
-      "hint": "Gilt für diesen Vault und wird mit ihm gespeichert."
+      "label": "Vor dem Schließen laufender Verbindungen nachfragen",
+      "hint": "Gilt für das Schließen von Tabs, Ansichten und Fenstern sowie für Workspace-Wechsel. Wird mit diesem Vault gespeichert."
     },
     "autoLock": {
       "label": "Automatisch sperren nach",
@@ -392,7 +409,20 @@
     "desktop": "Desktop",
     "cloud": "Cloud",
     "network": "Netzwerk",
-    "files": "Dateien"
+    "files": "Dateien",
+    "folder": "Ordner",
+    "building": "Firma",
+    "home": "Zuhause",
+    "star": "Stern",
+    "flask": "Test",
+    "factory": "Produktion",
+    "branch": "Entwicklung",
+    "shield": "Sicherheit",
+    "globe": "Welt",
+    "users": "Team",
+    "tools": "Werkzeug",
+    "lock": "Schloss",
+    "archive": "Archiv"
   },
   "authPrompt": {
     "title": "Anmeldung bei {{name}}",

@@ -3,8 +3,11 @@ import type { ConnectionProtocol, Workspace } from '../../../shared/vault/types'
 import type { ImportSource } from '../../../shared/import';
 import { NEW_CONNECTION_KINDS } from '../../../shared/vault/connections';
 import { workspaceSummary } from '../terminal-views';
+import { duplicateWorkspaceIds, sortWorkspaces } from '../../../shared/vault/workspace-names';
+import { recentWorkspaces } from '../workspace-state';
 import { protocolLabel } from '../connection-labels';
 import { Trans, useT } from '../i18n';
+import { WorkspaceDot } from './WorkspaceDot';
 import { WhatsNew } from './ReleaseNotes';
 
 const IMPORT_SOURCES: ImportSource[] = ['openssh', 'putty', 'winscp', 'mremoteng'];
@@ -19,11 +22,27 @@ interface WelcomePageProps {
   onNewConnection: (protocol: ConnectionProtocol) => void;
   onImport: (source: ImportSource) => void;
   onOpenWorkspace: (id: string) => void;
+  activeWorkspaceId?: string | null;
+  recentWorkspaceIds?: readonly string[];
+  onManageWorkspaces?: () => void;
 }
 
 /** Shown while no tab is open: quick starts instead of an empty connection form. */
-export function WelcomePage({ vaultName, version, onShowReleaseNotes, connectionCount, workspaces, busy, onNewConnection, onImport, onOpenWorkspace }: WelcomePageProps) {
+export function WelcomePage({ vaultName, version, onShowReleaseNotes, connectionCount, workspaces, busy, onNewConnection, onImport, onOpenWorkspace, activeWorkspaceId = null, recentWorkspaceIds = [], onManageWorkspaces }: WelcomePageProps) {
   const { t } = useT();
+  const recent = recentWorkspaces(workspaces, recentWorkspaceIds);
+  const recentIds = new Set(recent.map(item => item.id));
+  const rest = sortWorkspaces(workspaces).filter(item => !recentIds.has(item.id));
+  const duplicates = duplicateWorkspaceIds(workspaces);
+  const workspaceList = (items: Workspace[]) => <ul className="welcome-list">
+    {items.map(workspace => <li key={workspace.id}>
+      <button type="button" disabled={busy} onClick={() => onOpenWorkspace(workspace.id)}>
+        <strong><WorkspaceDot color={workspace.color} />{workspace.name}{workspace.id === activeWorkspaceId && <span className="workspace-badge-active">{t('vault:workspaces.activeBadge')}</span>}
+          {duplicates.has(workspace.id) && <span className="workspace-badge-duplicate">{t('vault:workspaces.duplicateBadge')}</span>}</strong>
+        <small>{workspaceSummary(workspace)}</small>
+      </button>
+    </li>)}
+  </ul>;
   // Full literals, so unused keys can be found by search.
   const importLabels: Record<ImportSource, string> = {
     openssh: t('vault:import.openssh'),
@@ -39,16 +58,14 @@ export function WelcomePage({ vaultName, version, onShowReleaseNotes, connection
       </header>
       {/^\d+\.\d+\.\d+$/.test(version) && <WhatsNew version={version} onShowAll={onShowReleaseNotes} />}
       <div className="welcome-grid">
-        {workspaces.length > 0 && <section aria-labelledby="welcome-workspaces">
+        <section aria-labelledby="welcome-workspaces">
           <h2 id="welcome-workspaces">{t('app:welcome.workspaces')}</h2>
-          <ul className="welcome-list">
-            {workspaces.map(workspace => <li key={workspace.id}>
-              <button type="button" disabled={busy} onClick={() => onOpenWorkspace(workspace.id)}>
-                <strong>{workspace.name}</strong><small>{workspaceSummary(workspace)}</small>
-              </button>
-            </li>)}
-          </ul>
-        </section>}
+          {workspaces.length === 0 && <p className="welcome-empty">{t('app:welcome.workspacesEmpty')}</p>}
+          {recent.length > 0 && <><h3>{t('app:welcome.recent')}</h3>{workspaceList(recent)}</>}
+          {recent.length > 0 && rest.length > 0 && <h3>{t('app:welcome.allWorkspaces')}</h3>}
+          {rest.length > 0 && workspaceList(rest)}
+          {onManageWorkspaces && workspaces.length > 0 && <button type="button" className="link-button" disabled={busy} onClick={onManageWorkspaces}>{t('vault:workspaces.manage')}</button>}
+        </section>
         <section aria-labelledby="welcome-new">
           <h2 id="welcome-new">{t('app:welcome.newConnection')}</h2>
           <ul className="welcome-list">
