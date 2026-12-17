@@ -9,3 +9,6 @@ Branch: `claude/feature/workspace-rework` (Basis: staging 0.42.0; PR direkt gege
 - [ ] Konzept  - [ ] Spec  - [ ] Validierung  - [ ] Umsetzung  - [ ] Doku/Version  - [ ] Review/Fix/Nachprüfung  - [ ] PR/exe/Nutzertest
 
 ## Rulings
+- Konzept + Spec 2f21293, Validierung (4 Blocker, 4 Wellen). W1: T1 f56e136, T2 071a5dd. W2: T3 2956f99. W3: T4 (s. git log).
+- Minor T4: „Speichern und wechseln“ auf den aktiven Workspace speichert nur (kein Neuladen des alten Stands) — bewusst abweichend vom Wortlaut, verhindert Verlust.
+- Minor T3: `.workspace-duplicate-hint` braucht höhere Spezifität wegen `.confirm-dialog p`.
