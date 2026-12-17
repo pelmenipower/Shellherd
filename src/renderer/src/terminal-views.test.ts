@@ -4,7 +4,7 @@ import type { ConnectionNode } from '../../shared/vault/types';
 import type { TerminalTab } from './terminal-tabs';
 import { toTerminalConnection } from './terminal-tabs';
 import { panes, splitPane } from './terminal-layout';
-import { activeView, addView, closeView, fromWorkspaceViews, initialViews, insertView, moveTabToView, moveView, nextViewName, paneToView, remapLayout, removeView, renameView, restoreViews, savedViews, syncViews, toWorkspaceViews, workspaceSummary } from './terminal-views';
+import { activeView, addView, closeView, fromWorkspaceViews, initialViews, insertView, moveTabToView, moveView, nextViewName, paneToView, remapLayout, removeView, renameView, restoreViews, savedViews, syncViews, toWorkspaceViews, viewTabIds, workspaceSummary } from './terminal-views';
 
 const connection = { id: 'server', name: 'Server', protocol: 'ssh' as const, address: 'h:22' };
 const tab = (id: string): TerminalTab => ({ id, connection, ordinal: 1, status: 'connected' });
@@ -134,6 +134,30 @@ describe('terminal views', () => {
     expect(workspaceSummary({ id: 'w', name: 'W', layout: pane(2), views: [{ name: 'A', layout: pane(2) }, { name: 'B', layout: pane(3) }],
       windows: [{ bounds: { x: 0, y: 0, width: 800, height: 600 }, layout: pane(1) }] })).toBe('3 Ansichten · 6 Tabs · 1 weiteres Fenster');
     expect(workspaceSummary({ id: 'w', name: 'W', layout: pane(1) })).toBe('1 Ansicht · 1 Tab');
+  });
+
+  describe('viewTabIds', () => {
+    const pane = (id: string, tabIds: string[]) => ({ type: 'pane' as const, id, tabIds, activeTabId: tabIds[0] ?? null });
+    const state = {
+      views: [
+        { id: 'v1', name: 'A', layout: { type: 'split' as const, id: 's', direction: 'horizontal' as const, ratio: 0.5, first: pane('p1', ['a', 'b']), second: pane('p2', ['c']) } },
+        { id: 'v2', name: 'B', layout: pane('p3', ['d']) },
+      ],
+      activeViewId: 'v1',
+    };
+
+    it('lists the tabs of all panes of a split view in pane order', () => {
+      expect(viewTabIds(state, 'v1')).toEqual(['a', 'b', 'c']);
+    });
+
+    it('returns an empty list for an unknown view', () => {
+      expect(viewTabIds(state, 'nope')).toEqual([]);
+    });
+
+    it('does not include tabs of other views', () => {
+      expect(viewTabIds(state, 'v2')).toEqual(['d']);
+      expect(viewTabIds(state, 'v1')).not.toContain('d');
+    });
   });
 });
 
