@@ -7,3 +7,5 @@ Branch: claude/feature/close-view-and-confirm (Basis workspace-rework / PR #80; 
 
 ## Rulings
 - Ruling: kein konzept-Lauf — Umfang klein und im Code eindeutig (Einstellung existiert, Ansicht-schließen verschiebt Tabs) — Kosten: Nachbesserung bei falscher Auslegung.
+- Spec aa4404f, Validierung (5 Blocker, 3 Wellen). W1 f0b6144, 3aa7643; W2 3d39fec; W3 70581fe (0.44.0). Review 11a16db: 0/0/4 Minor. Fix (screens.mjs) M1/M2. Nachprüfung: ready.
+- Hinweis: run-app host-keys vor workspaces/tree-actions lässt diese scheitern (lockere Vorbedingung screens.mjs:1656) – eigenes Härtungsthema, nicht dieser Branch.

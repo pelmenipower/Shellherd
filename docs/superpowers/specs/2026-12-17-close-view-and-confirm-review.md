@@ -100,3 +100,18 @@ Mögliche Fixes:
   - `npm run typecheck` und `npx vitest run` grün. Sie sind von F1 nicht betroffen, laufen aber trotzdem.
   - run-app `tree-actions` 3 Läufe hintereinander grün.
   - run-app `close-view` grün, 0 CSP.
+
+## Nachprüfung
+
+Fix-Commit `b8020ec` (HEAD), nur `.claude/skills/run-app/screens.mjs` (+7/−2). Kein Produktcode, kein `src/`. Damit entfällt eine erneute Sicherheitsprüfung, und `typecheck`/`vitest` sind nicht berührt. Gemeldeter Stand: `tree-actions` 3× grün, `close-view` grün, 0 CSP.
+
+| Befund | Status | Beleg |
+|---|---|---|
+| M1 | **ADDRESSED** | `screens.mjs:2179-2181`: Die Momentaufnahme ist durch `waitFor(… document.activeElement === nodeButton('web-01'), { timeout: 2000 })` ersetzt, der Fehlerfall ruft weiter `fail` mit dem beobachteten Element auf. Das entspricht wörtlich dem Fix aus M1. Kein Produkt-Fix an `VaultTree.closeMenu`, wie vorgegeben. |
+| M2 | **ADDRESSED** (mit vertretbarer Abweichung) | `screens.mjs:2478-2480` merkt vor dem Rechtsklick die `data-view-id` der linken Nachbarin und bricht ab, wenn es keine gibt (`fail` wirft). `screens.mjs:2493` wartet nach „Ansicht weg“, bis genau diese ID `.is-active` trägt. `data-view-id` sitzt auf jedem `.view-tab` (`SplitTerminalArea.tsx:385`). Die ID ist stabiler als der Name ohne Zähler. Das zusätzliche `openView(1)` aus dem Vorschlag fehlt. Das deckt die im Review genannte Alternative („Prüfung gegen die Nachbarin, die schon da ist“) ab. Die Begründung des Umsetzers, dass sonst ein Tab bliebe und `Tabs weg` (`count(...) === 0`) brechen würde, trifft zu. Erwartung und Produkt passen zusammen: `removeView` wählt `views[max(0, index-1)]` (`terminal-views.ts:173`). |
+| M3 | **ACCEPTED** | Wie im Review empfohlen (E3), unverändert. |
+| M4 | **ACCEPTED** | Wie im Review eingeordnet (bestehendes Muster), unverändert. |
+
+**Neue Fehler im Fix-Diff:** keine. Ein Hinweis ohne Handlungsbedarf: Weil `.view-add` die neue Ansicht hinten anfügt, ist die geschlossene Ansicht immer die letzte. Die Szene unterscheidet also „linke statt rechte Nachbarin“ nicht, wohl aber den B3-Fall „dritte Ansicht aktiv“, um den es in M2 ging.
+
+**Urteil: ready.** 0 Critical, 0 Important, 0 offene Minor (M1, M2 ADDRESSED; M3, M4 ACCEPTED), 0 neue Befunde.
