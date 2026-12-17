@@ -51,9 +51,7 @@
 /* A blocked command shows its reason below the label, not as a second column. */
 .workspace-menu-list [role="menuitem"]:disabled:has(small) { flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--space-2); }
 .workspace-menu-list [role="menuitem"]:disabled > small { white-space: normal; }
-/* Switch entries: name and badge on the first line, summary below (same as the welcome page and the manage dialog). */
-.workspace-menu-entry { display: grid; grid-template-columns: minmax(0, max-content) auto; justify-content: start; align-items: center; column-gap: var(--space-8); row-gap: var(--space-2); padding-block: var(--space-6); }
-.workspace-menu-entry > small { grid-column: 1 / -1; }
+/* Switch entries: name and badge left, summary right on one line (menuitem flex row); long names truncate. */
 .workspace-menu-separator { height: 1px; margin: var(--space-4) 0; background: var(--color-border); }
 .workspace-menu-heading { padding: var(--space-4) var(--space-10); color: var(--color-text-muted); font-size: var(--fs-xs); }
 .workspace-menu-entry-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

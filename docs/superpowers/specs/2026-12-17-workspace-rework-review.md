@@ -156,3 +156,29 @@ Keine.
 - Kein Task fasst Locale-Dateien an, es gibt keine neuen Texte.
 - Danach: `npm run typecheck` und `npx vitest run` grün, `design-tokens.test.ts` eingeschlossen. Erneut laufen der run-app-Block `workspaces` (Screenshots `workspace-none.png`, `workspace-switch.png`, `workspace-manage.png` neu ansehen), dazu die Fokusprüfung aus I2 im Block `workspaces` (`.claude/skills/run-app/screens.mjs`; macht der Orchestrator nach der Welle, nicht F1/F2), sowie die Blöcke `views` und `settings`, weil sie `.compact-confirm` und das Menü berühren. 0 CSP.
 - M4 und M5 bleiben offen (ACCEPTED) und kommen als Ruling ins Ledger.
+
+---
+
+## Nachprüfung
+
+Geprüft: Fix-Commit `313d5b2` (`git show HEAD`, 6 Dateien, +24/−7). Neu angesehen: `workspace-none.png`, `workspace-switch.png`, `workspace-manage.png` (Lauf 10:13–10:14). Typecheck, vitest (4623) und run-app `workspaces` laut Orchestrator grün, 0 CSP. Sicherheit: Der Diff berührt weder `src/main/**`, `preload` noch IPC, Vault-Schema oder kubeconfig. Es gibt keine neuen Texte und keine Exec-Pfade.
+
+**Urteil: ready.** 6 ADDRESSED (I2, M1, M2, M3, dazu M4 und M5 wie vorgesehen ACCEPTED), 1 teilweise (I1), 1 NEW ISSUE (Minor), 0 Critical, 0 Important.
+
+| Befund | Status | Beleg |
+|---|---|---|
+| I1 Menü-Anordnung | **teilweise ADDRESSED** | `navigation-ui.css:44` `width: 100%`, `:48` Gruppe als Grid, `:50-53` nowrap und gesperrter Eintrag zweizeilig. Die alten Regeln `flex-wrap` und `margin-left: auto` sind gestrichen. Screenshot: Alle Einträge haben volle Breite, „WS-LEGACY“ bricht nicht mehr um, „Als neuen Workspace speichern …“ steht einzeilig mit dem Grund darunter. Die Grid-Regel `:55-56` greift aber nicht, siehe N1. Darum steht die Zusammenfassung rechts in derselben Zeile statt darunter, und das Ruling aus I1 ist nicht umgesetzt. Ein Umbruch tritt nicht mehr auf, deshalb nur Minor. |
+| I2 Fokus nach Menüaktion | **ADDRESSED** (Code) | `WorkspaceControls.tsx:147` `run` ruft `closeMenu()` auf, der Summary hat also vor `onManage`/`onOpen`/`onClose` den Fokus, und `openWorkspaceManager` merkt sich ihn als Rückkehrziel. Effekt `:69-72`: Abbrechen im Formular fokussiert den ersten aktiven Eintrag (`ITEMS` schließt `:disabled` aus, `:32`). `closeMenu` setzt `open = false` vor `setMode('list')`, der neue Zweig läuft dort also nicht. **Lücke:** Die Abnahmeprüfung aus I2 (`summary.workspace-save` fokussiert nach „Verwalten“ und „Schließen“) fehlt in `.claude/skills/run-app/screens.mjs`. `closeManage` (`:2476-2479`) prüft den Fokus nicht, und HEAD ändert `screens.mjs` nicht. Der grüne run-app-Lauf belegt I2 deshalb nicht. Nachtrag empfohlen: in `closeManage` nach dem `waitFor` die Zeile `if (!await evaluate(\`document.activeElement?.matches('summary.workspace-save')\`)) fail('Verwalten schließen', 'Fokus auf dem Umschalter', 'woanders');`. |
+| M1 Verwaltungszeilen | **ADDRESSED** | `navigation-ui.css:80-82` wörtlich wie verlangt. Screenshot: Name und Zusammenfassung links, Badge rechts, die Knöpfe stehen in jeder Zeile in Zeile 2, auch bei „ws-dev Kopie“ ohne Badge. |
+| M2 Dialog mit drei Knöpfen | **ADDRESSED** | Token `tokens.css:84-85`, Regel `editor-ui.css:35`, Doku-Zeile in `design-system.md:195`. Screenshot: Alle drei Knöpfe stehen in einer Reihe. |
+| M3 Sync bei offenem Wechseldialog | **ADDRESSED** | `App.tsx:872` direkt nach `dropMissingWorkspace`, wörtlich wie verlangt. `closeWorkspace` ist zu Recht nicht betroffen. |
+| M4 Screenreader bei gesperrten Einträgen | ACCEPTED | Wie im Review vorgesehen eine Folgearbeit. |
+| M5 Unbenannte Anordnung ohne Rückfrage | ACCEPTED | Wie im Review vorgesehen. |
+
+### Neue Befunde (nur im Fix-Diff)
+
+**N1 (Minor): Die Grid-Regel für Wechsel-Einträge ist wirkungslos (Spezifität).**
+- **Ort:** `src/renderer/src/components/navigation-ui.css:55-56` gegen `:44`.
+- **Szenario:** `.workspace-menu-entry` hat die Spezifität (0,1,0), `.workspace-menu-list [role="menuitem"]` hat (0,2,0) und setzt `display: flex; justify-content: space-between; padding: …`. Darum gewinnen Flex und Padding, und `display: grid`, `grid-template-columns`, `padding-block` und `grid-column` bleiben tote Regeln. Folge im Screenshot `workspace-none.png`: Das Badge „doppelt“ steht je nach Namenslänge an anderer Stelle (`space-between` verteilt drei Kinder), die Zusammenfassung rechtsbündig in Zeile 1. Abnahme I1 („Zusammenfassung in der zweiten Zeile linksbündig, Badge direkt hinter dem Namen“) ist damit nicht erfüllt. Den Fehler enthielt bereits der wörtliche Fix im Review, der Umsetzer hat ihn korrekt übernommen.
+- **Fix:** In `:55` und `:56` den Selektor auf `.workspace-menu-list .workspace-menu-entry` (bzw. `.workspace-menu-list .workspace-menu-entry > small`) anheben. Beide Regeln stehen nach `:44`, gewinnen also bei gleicher Spezifität (0,2,0). Danach `workspace-none.png` erneut prüfen. Es ist eine reine CSS-Änderung ohne Auswirkung auf Tests.
+- **Einordnung:** Nicht blockierend. Das Menü bricht nicht mehr um, hat volle Breite und ist bedienbar. Der Fix kann mit dem Nachtrag zu I2 in einem kleinen Folge-Commit kommen.

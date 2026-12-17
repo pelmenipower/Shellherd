@@ -2476,6 +2476,7 @@ const blocks = {
     const closeManage = async () => {
       await click(`${DLG} .workspace-manage-footer .primary-button`);
       await waitFor('Verwalten-Dialog zu', `!document.querySelector('${DLG}')`);
+      if (!await evaluate(`document.activeElement?.matches('summary.workspace-save')`)) fail('Verwalten schließen', 'Fokus auf dem Umschalter', 'woanders');
     };
     const manageNames = () => evaluate(`[...document.querySelectorAll('${DLG} .workspace-manage-name')].map(e => e.textContent)`);
     const rowSummary = name => evaluate(`[...document.querySelectorAll('${DLG} .workspace-manage-list li')].find(l => l.querySelector('.workspace-manage-name')?.textContent === ${J(name)})?.querySelector('small')?.textContent ?? null`);
