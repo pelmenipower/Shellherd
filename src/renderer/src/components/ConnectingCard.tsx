@@ -9,7 +9,7 @@ import './connection-ui.css';
 
 export interface ConnectingCardProps {
   name: string; address: string;
-  /** ssh2 sessions: ['reach','hostkey','auth','shell']; otherwise ['shell']. */
+  /** ssh2 sessions: ['reach','hostkey','auth','shell']; otherwise ['shell'], which shows no list. */
   steps: readonly SshStep[];
   marks: readonly StepMark[];
   startedAt: number;
@@ -46,7 +46,8 @@ export function ConnectingCard({ name, address, steps, marks, startedAt, active,
           <strong className="connect-title">{t('terminal:timeline.title', { name })}</strong>
           <span className="connect-address">{address}</span>
         </div>
-        <ol className="connect-steps">
+        {/* A single step (local shells, container and cluster shells) says nothing a list would add. */}
+        {views.length > 1 && <ol className="connect-steps">
           {views.map(view => (
             <li key={view.step} className="connect-step" data-state={view.state}>
               <span className="connect-ring" aria-hidden="true" />
@@ -54,7 +55,7 @@ export function ConnectingCard({ name, address, steps, marks, startedAt, active,
               <span className="connect-time">{view.ms === undefined ? '' : formatSeconds(view.ms)}</span>
             </li>
           ))}
-        </ol>
+        </ol>}
         <div className="connect-foot">
           <span className="connect-hint" data-slow={footer.slow}>{footer.text}</span>
           <button ref={cancel} type="button" className="connect-cancel" onClick={onCancel}>{t('terminal:timeline.cancel')} <kbd>Esc</kbd></button>

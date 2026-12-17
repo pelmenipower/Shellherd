@@ -45,10 +45,13 @@ einklappbar; die Verbindungsliste lässt sich verstellen und ausblenden.
 
 `Neu` → `Neue Verbindung` öffnet das kompakte Formular; `Neu` legt Verbindungen und Ordner im Ordner der Auswahl an (bei einer ausgewählten Verbindung im selben Ordner, ohne Auswahl auf oberster Ebene). `Speichern und verbinden`
 speichert verschlüsselt und startet anschließend SSH. Der Name steht oben, darunter gliedern Tabs den Editor: `Verbindung` (Host, Anmeldung, Sprunghost; bei Clustern Zugang und Context), bei SSH und SFTP `Sitzung` (sudo, Startbefehle, Zeitlimits), bei SSH `Weiterleitungen`, bei Clustern `Cluster` (Namespace, Produktion, Nur lesen, Weboberflächen) und zuletzt `Allgemein` (Symbol und Farbe, Zielordner, Kommentar, Tags). Pfeiltasten, Pos1 und Ende wechseln den Tab; ein Fehler beim Speichern oder Testen springt in den passenden Tab. Schlüsseldateien lassen sich auswählen.
-Unter `Symbol und Farbe` sind sechs Symbole und eine frei wählbare Farbe pro
+Unter `Symbol und Farbe` sind sieben Symbole und eine frei wählbare Farbe pro
 Verbindung verfügbar. Die Farbe wählst du mit dem Farbwähler, der Wert steht lesbar daneben; `Standardfarbe` setzt sie zurück. Sie erscheinen in Verbindungsliste, Terminal-Tabs und
 Verbindungsauswahl. Änderungen gelten auch für bereits laufende Tabs und werden
 im verschlüsselten Vault gespeichert; bestehende Vaults verwenden das Terminalsymbol.
+
+Ordner bekommen über Rechtsklick → „Bearbeiten…“ zwischen Name und Kommentar denselben Block `Symbol und Farbe` mit 20 Symbolen: Ordner (Standard), die sieben Verbindungssymbole sowie Firma, Zuhause, Stern, Test, Produktion, Entwicklung, Sicherheit, Welt, Team, Werkzeug, Schloss und Archiv. Die Farbe färbt nur das Ordnersymbol im Baum; Verbindungen im Ordner behalten ihr eigenes Aussehen. Ordner ohne eigene Wahl sehen aus wie bisher. Im Sync übernehmen Geräte mit Shellherd 0.41 oder älter keine neuen Stände mehr, sobald ein Ordner gestaltet ist; bring dann alle Geräte auf 0.42.
+
 Die Eigenschaften öffnest du über Rechtsklick → „Bearbeiten…“ (oder per Doppelklick, wenn du ihn so eingestellt hast). Ungespeicherte
 Eingaben sind beim Wechsel geschützt. Ordner lassen sich über F2 direkt umbenennen. Verbindungen und Ordner löschst du per Rechtsklick → „Löschen…“ oder mit Entf; vorher fragt ein Dialog nach. Im Editor steht `Löschen…` links in der Leiste.
 Rechtsklick → `Deaktivieren` graut eine Verbindung aus: Sie lässt sich nicht mehr

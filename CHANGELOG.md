@@ -4,6 +4,14 @@ Alle nennenswerten Änderungen an Shellherd (bis 0.9.0 unter dem Namen Terminus)
 MAJOR für inkompatible Änderungen (z. B. am Vault-Format), MINOR für neue Funktionen, PATCH für Fehlerbehebungen.
 Jede Version braucht hier einen Abschnitt `## [x.y.z] – JJJJ-MM-TT`; der Build bricht sonst ab.
 
+## [0.42.0] – 2026-12-16
+
+- Neu: Ordner haben ein eigenes Symbol und eine eigene Farbe. Unter Rechtsklick → „Bearbeiten…“ zeigt der Ordner-Editor den Block „Symbol und Farbe“ mit 20 Symbolen (alle Verbindungssymbole und zwölf weitere wie Firma, Stern oder Archiv) und dem Farbwähler. Die Farbe färbt nur das Ordnersymbol im Baum; Verbindungen im Ordner behalten ihr eigenes Aussehen.
+- Hinweis zum Sync: Sobald ein Ordner ein eigenes Symbol oder eine eigene Farbe hat, übernehmen Geräte mit Shellherd 0.41 oder älter keine neuen Stände mehr. Sie melden übersprungene, nicht lesbare Objekte und später einen Fehler zur verschlüsselten Historie. Bring alle Geräte auf 0.42.
+- Behoben: Im Editor heißt der Verbindungsknopf bei PowerShell, CMD, Bash, Zsh und Fish jetzt „Verbinden“ statt „Shell starten“, wie im Kontextmenü.
+- Behoben: In einem leeren Bereich steht das „+“ direkt neben „Leerer Bereich“ statt in der Mitte der Kopfzeile.
+- Behoben: Beim Verbinden einer lokalen Shell (PowerShell, CMD, Bash, Zsh, Fish), eines KI-Agenten oder einer Container- bzw. Cluster-Shell zeigt die Karte keine Schrittliste mit dem einzelnen Schritt „Shell öffnen“ mehr, nur noch Name, Zeit und „Abbrechen“.
+
 ## [0.41.0] – 2026-12-16
 
 - Neu: Ein Sync-Server hat mehrere Benutzer (Firmennetz). Jeder Benutzer hat einen eigenen, getrennten Speicherbereich mit eigenem Vault, eigenen Geräten und eigenem Wiederherstellungscode; der Server sieht weiter nur verschlüsselte Daten.

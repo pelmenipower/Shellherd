@@ -4,6 +4,14 @@ All notable changes to Shellherd (called Terminus up to 0.9.0). Version numbers 
 MAJOR for incompatible changes (e.g. to the vault format), MINOR for new features, PATCH for bug fixes.
 Every version needs a section `## [x.y.z] – YYYY-MM-DD` here; the build fails otherwise.
 
+## [0.42.0] – 2026-12-16
+
+- New: Folders have their own icon and color. Under right-click → “Edit…” the folder editor shows the “Icon and color” block with 20 icons (all connection icons plus twelve more such as Company, Star or Archive) and the color picker. The color only tints the folder icon in the tree; connections inside the folder keep their own look.
+- Sync note: As soon as a folder has its own icon or color, devices running Shellherd 0.41 or older no longer take over new states. They report skipped, unreadable objects and later an error about the encrypted history. Update all devices to 0.42.
+- Fixed: In the editor, the connect button for PowerShell, CMD, Bash, Zsh and Fish now reads “Connect” instead of “Start shell”, like in the context menu.
+- Fixed: In an empty pane the “+” sits right next to “Empty pane” instead of in the middle of the header.
+- Fixed: When connecting a local shell (PowerShell, CMD, Bash, Zsh, Fish), an AI agent or a container or cluster shell, the card no longer shows a step list with the single step “Opening shell”, only the name, the time and “Cancel”.
+
 ## [0.41.0] – 2026-12-16
 
 - New: A sync server has several users (company network). Every user has their own separate storage area with their own vault, devices and recovery code; the server still only sees encrypted data.

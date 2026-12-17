@@ -1,4 +1,4 @@
-import type { ConnectionIconName } from './appearance';
+import type { ConnectionIconName, FolderIconName } from './appearance';
 import type { ContainerRuntime, ContainerTarget, TerminalTargetMode } from '../containers';
 import type { KubeViewSnapshot } from '../kubernetes';
 import type { ViewKind } from '../view-kind';
@@ -173,6 +173,10 @@ export interface FolderNode {
   type: 'folder';
   name: string;
   comment?: string;
+  /** Absent = default folder icon; never stored as 'folder'. */
+  icon?: FolderIconName;
+  /** User colour of the folder icon, #RRGGBB; absent = default colour. Not inherited by children. */
+  color?: string;
   children: VaultNode[];
 }
 

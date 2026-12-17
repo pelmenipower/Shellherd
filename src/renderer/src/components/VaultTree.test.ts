@@ -12,6 +12,7 @@ const handlers = { onSelect: noop, onConnect: noop, onEdit: noop, onRename: asyn
 const render = (nodes: VaultNode[], extra: Record<string, unknown> = {}) =>
   renderToStaticMarkup(createElement(VaultTree, { nodes, selectedNodeId: null, disabled: false, ...handlers, ...extra } as never));
 const rowOf = (markup: string): string => markup.match(/<div class="vault-tree-row[^"]*"[^>]*>(.*?)<\/div>/)![1];
+const svgOf = (markup: string): string => markup.match(/<svg[^>]*data-icon[^>]*>/)![0];
 const buttons = (html: string): string[] => [...html.matchAll(/<button[^>]*>/g)].map(m => m[0]);
 
 describe('VaultTree row', () => {
@@ -42,5 +43,24 @@ describe('VaultTree row', () => {
   it('keeps the old Enter tooltip text out of the row', () => {
     expect(render([ssh('a', 'web-01')])).not.toContain('verbinden (Enter)');
     expect(render([ssh('a', 'web-01')])).not.toContain('Verbinden (Enter)');
+  });
+  it('shows the chosen folder icon with its colour on the icon only', () => {
+    const markup = render([{ ...folder('f', 'Prod'), icon: 'star', color: '#60a5fa' } as VaultNode]);
+    expect(markup).toContain('data-icon="star"');
+    expect(markup).toContain('style="color:#60a5fa"');
+    expect(rowOf(markup).match(/<[^>]*style="color:#60a5fa"[^>]*>/g)).toHaveLength(1);
+    expect(svgOf(markup)).toContain('style="color:#60a5fa"');
+  });
+  it('renders a default folder with the folder icon and no style', () => {
+    const markup = render([folder('f', 'Prod')]);
+    expect(markup).toContain('data-icon="folder"');
+    expect(svgOf(markup)).not.toContain('style=');
+  });
+  it('ignores an invalid folder colour', () => {
+    expect(svgOf(render([{ ...folder('f', 'Prod'), color: 'red' } as VaultNode]))).not.toContain('style=');
+  });
+  it('does not pass a folder colour on to a connection below it', () => {
+    const markup = render([{ ...folder('f', 'Prod', [ssh('a', 'web-01')]), color: '#60a5fa' } as VaultNode]);
+    expect(markup.match(/style="color:#60a5fa"/g)).toHaveLength(1);
   });
 });

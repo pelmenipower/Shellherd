@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   ConnectionNodeSchema,
+  FolderNodeSchema,
   LOGIN_LIMITS,
   EncryptedVaultFileSchema,
   TerminalSettingsSchema,
@@ -391,4 +392,22 @@ describe('VaultSettingsSchema treeActions', () => {
         vault.settings.treeActions = { ssh: { doubleClick: 'files', quick: ['connect', 'files', 'edit'] } };
         expect(VaultSchema.parse(vault).settings.treeActions).toEqual(vault.settings.treeActions);
     });
+});
+
+describe('FolderNodeSchema appearance', () => {
+  const folder = { id: 'f', type: 'folder', name: 'F', children: [] };
+  it('keeps icon and color and rejects unknown icons', () => {
+    expect(FolderNodeSchema.parse({ ...folder, icon: 'star', color: '#60a5fa' })).toMatchObject({ icon: 'star', color: '#60a5fa' });
+    expect(FolderNodeSchema.safeParse({ ...folder, icon: 'rocket' }).success).toBe(false);
+  });
+  it('parses a folder without the keys', () => {
+    const parsed = FolderNodeSchema.parse(folder);
+    expect(parsed).not.toHaveProperty('icon');
+    expect(parsed).not.toHaveProperty('color');
+  });
+  it('round-trips a styled nested folder through VaultSchema', () => {
+    const nodes = [{ id: 'a', type: 'folder', name: 'A', children: [{ ...folder, icon: 'archive', color: '#60a5fa' }] }];
+    const input = { ...exampleVault, nodes };
+    expect(VaultSchema.parse(input)).toEqual(input);
+  });
 });

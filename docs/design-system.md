@@ -362,8 +362,8 @@ Die Suchleiste (`.terminal-search`) sitzt oben im Terminal-Panel, auch in Dock-T
 - Ein Statuspunkt-Maß: `--size-dot`. Punkte sind Kreise aus `currentColor` oder einer Zustandsfarbe, nie ein Textglyph „●“.
 - Chevrons sind SVG (`<path d="m5 9 7 7 7-7"/>`, 12 px, `aria-hidden`); die Richtung kippt die Klasse `.chevron.is-up` (`rotate(180deg)`) ohne Transition. Sortier- und Gruppen-Glyphen in Tabellen bleiben Text.
 - Erlaubte Farbausnahmen außerhalb von CSS:
-  - `ConnectionIcon.tsx:17`: die vom Nutzer gewählte Verbindungsfarbe (Daten).
-  - `ConnectionForm.tsx:136`: der Startwert `#aeb3bc` für `input[type=color]`, der Hex braucht und `--color-text-muted` entspricht.
+  - `ConnectionIcon.tsx`, `FolderIcon.tsx`: die vom Nutzer gewählte Verbindungs- bzw. Ordnerfarbe (Daten, nur gültiges `#RRGGBB` bei Ordnern).
+  - `AppearanceFields.tsx` (`APPEARANCE_PICKER_FALLBACK`): der Startwert `#aeb3bc` für `input[type=color]`, der Hex braucht und `--color-text-muted` entspricht.
   - `terminal-theme.ts`: die xterm-Farben kommen aus den Tokens; die Fallbacks sind die Tokenwerte und werden vom Test geprüft.
   - `src/main/index.ts`: `backgroundColor` des Fensters vor dem ersten Frame (`#0e141e` dunkel = `--color-bg-app`, `#f1eee9` hell).
 - Benannte Farben (`red`, `white` und so weiter) prüft der Lint nicht, sie sind trotzdem verboten.

@@ -17,7 +17,7 @@ export const connectionIconLabels: Record<ConnectionIconName, string> = {
   get network() { return connectionIconLabel('network'); },
   get files() { return connectionIconLabel('files'); },
 };
-const paths: Record<ConnectionIconName, string> = {
+export const CONNECTION_ICON_PATHS: Record<ConnectionIconName, string> = {
   terminal: 'm4 6 6 6-6 6m9 0h7',
   server: 'M4 3h16v8H4zM4 13h16v8H4zM7 7h1m3 0h6M7 17h1m3 0h6',
   database: 'M20 5c0 2-16 2-16 0s16-2 16 0v14c0 3-16 3-16 0V5m0 7c0 3 16 3 16 0',
@@ -29,6 +29,6 @@ const paths: Record<ConnectionIconName, string> = {
 export function ConnectionIcon({ icon = 'terminal', color }: { icon?: ConnectionIconName; color?: string }) {
   return <svg className="connection-icon" data-icon={icon} width="16" height="16" viewBox="0 0 24 24" fill="none"
     stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={color ? { color } : undefined} aria-hidden="true">
-    <path d={paths[icon] ?? paths.terminal} />
+    <path d={CONNECTION_ICON_PATHS[icon] ?? CONNECTION_ICON_PATHS.terminal} />
   </svg>;
 }

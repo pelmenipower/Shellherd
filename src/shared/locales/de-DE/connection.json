@@ -37,13 +37,13 @@
       "ssh": "SSH verbinden",
       "sftp": "Dateien öffnen",
       "rdp": "RDP verbinden",
-      "powershell": "Shell starten",
-      "cmd": "Shell starten",
+      "powershell": "Verbinden",
+      "cmd": "Verbinden",
       "aicli": "Agent starten",
       "kubernetes": "Cluster öffnen",
-      "bash": "Bash",
-      "zsh": "Zsh",
-      "fish": "Fish"
+      "bash": "Verbinden",
+      "zsh": "Verbinden",
+      "fish": "Verbinden"
     },
     "fields": {
       "name": "Verbindungsname",

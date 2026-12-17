@@ -46,10 +46,13 @@ collapsed; the connection list can be resized and hidden.
 
 `New` → `New connection` opens the compact form; `New` creates connections and folders in the selected folder (next to a selected connection, or at the top level with no selection). `Save and connect`
 saves encrypted and then starts SSH. The name is at the top, and tabs organize the editor below it: `Connection` (host, login, jump host; for clusters access and context), `Session` for SSH and SFTP (sudo, startup commands, timeouts), `Forwards` for SSH, `Cluster` for clusters (namespace, production, read-only, web interfaces) and finally `General` (icon and color, target folder, comment, tags). The arrow keys, Home and End switch tabs; an error on save or test jumps to the right tab. Key files can be selected.
-Under `Icon and color` there are six icons and a freely selectable color per
+Under `Icon and color` there are seven icons and a freely selectable color per
 connection. You pick the color with the color picker, the value is shown next to it; `Default color` resets it. They appear in the connection list, terminal tabs and
 connection picker. Changes also apply to tabs that are already running and are saved
 in the encrypted vault; existing vaults use the terminal icon.
+
+Folders get the same `Icon and color` block between name and comment under right-click → “Edit…”, with 20 icons: Folder (default), the seven connection icons and Company, Home, Star, Test, Production, Development, Security, World, Team, Tools, Lock and Archive. The color only tints the folder icon in the tree; connections inside the folder keep their own look. Folders without a choice look as before. Once a folder is styled, devices running Shellherd 0.41 or older no longer take over new states through sync; update all devices to 0.42.
+
 Open the properties with right-click → “Edit…” (or double-click, if you set it up that way). Unsaved
 input is protected when you switch away. Folders can be renamed directly with F2. Delete connections and folders with right-click → “Delete…” or the Del key; a dialog asks first. In the editor, `Delete…` sits at the left of the bar.
 Right-click → `Disable` grays out a connection: it can no longer be

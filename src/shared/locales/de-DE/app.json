@@ -392,7 +392,20 @@
     "desktop": "Desktop",
     "cloud": "Cloud",
     "network": "Netzwerk",
-    "files": "Dateien"
+    "files": "Dateien",
+    "folder": "Ordner",
+    "building": "Firma",
+    "home": "Zuhause",
+    "star": "Stern",
+    "flask": "Test",
+    "factory": "Produktion",
+    "branch": "Entwicklung",
+    "shield": "Sicherheit",
+    "globe": "Welt",
+    "users": "Team",
+    "tools": "Werkzeug",
+    "lock": "Schloss",
+    "archive": "Archiv"
   },
   "authPrompt": {
     "title": "Anmeldung bei {{name}}",

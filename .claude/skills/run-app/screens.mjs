@@ -1,5 +1,5 @@
 // Scenario script: takes the component screenshots (SFTP, containers, Kubernetes, settings, AI assistant, lock screen, secondary-window lock, login commands, welcome tab, import sources, update hint) through the running driver.
-// Usage: node .claude/skills/run-app/screens.mjs [sftp|containers|kubernetes|kube-forward|kube-logs|container-logs|kube-ai|kube-links|kube-direct|settings|assistant|masking|lock|lock-secondary|login-commands|welcome|auth-prompt|jump-form|editor-tabs|forwards|file-drop|files-entry|container-shell-tab|terminal-search|terminal-link|terminal-link-osc8|settings-terminal|files-cwd|views|tree-actions|tab-activity|broadcast|import|update|recent|theme-light|vault-path|host-keys|hello …] [--readme]   (no argument = all)
+// Usage: node .claude/skills/run-app/screens.mjs [sftp|containers|kubernetes|kube-forward|kube-logs|container-logs|kube-ai|kube-links|kube-direct|settings|assistant|masking|lock|lock-secondary|login-commands|welcome|auth-prompt|jump-form|editor-tabs|folder-appearance|forwards|file-drop|files-entry|container-shell-tab|terminal-search|terminal-link|terminal-link-osc8|settings-terminal|files-cwd|views|tree-actions|tab-activity|broadcast|import|update|recent|theme-light|vault-path|host-keys|hello …] [--readme]   (no argument = all)
 // --readme copies sftp, containers, kubernetes, settings and assistant to docs/images/screenshot-<name>.png
 // Needs the driver, the test server (`npm run drive:sshd`) and the unlocked demo vault (`demo-setup.mjs`).
 import fs from 'node:fs';
@@ -1197,6 +1197,91 @@ const blocks = {
       await waitFor('Ordner-Editor geschlossen', `!document.querySelector('section.node-editor')`, { timeout: 8000 });
     } else console.log('editor-tabs: Ordner Staging fehlt im Baum, Ordner-Schritt übersprungen.');
     // The last picked tab stays; the following blocks choose their own.
+  },
+  // Folder icon and colour (0.42.0): folder editor block, tree icon in both themes, persistence over lock/unlock, reset.
+  async 'folder-appearance'() {
+    const fail = (step, expected, seen) => { throw new Error(`${step}: erwartet ${expected}, beobachtet ${typeof seen === 'string' ? seen : JSON.stringify(seen)}`); };
+    const setTheme = setting => call('eval', `await window.desktopApi.setTheme('${setting}'); return true;`);
+    const STAR = '.vault-tree-row [data-icon="star"]';
+    const starColor = `getComputedStyle(document.querySelector('${STAR}')).color === 'rgb(96, 165, 250)'`;
+    const openEdit = async () => {
+      await rclick('.vault-tree-row >> text=Staging >> nth=0');
+      await menuItem('Bearbeiten');
+      await waitFor('Ordner-Editor', `document.querySelector('section.node-editor .connection-appearance')`);
+    };
+    const closeEditor = async () => {
+      await click('section.node-editor button.secondary-button:has-text("Abbrechen")');
+      await waitFor('Ordner-Editor geschlossen', `!document.querySelector('section.node-editor')`, { timeout: 8000 });
+    };
+    // React tracks the input value: the native setter plus an input event is what triggers onChange (B4).
+    const setColor = value => call('eval', `const el = document.querySelector('section.node-editor input[type=color]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(value)});
+      el.dispatchEvent(new Event('input', { bubbles: true })); return true;`);
+    const save = async () => {
+      await click('section.node-editor button.primary-button:has-text("Änderungen speichern")');
+      await pause(500);
+    };
+
+    // 1. The folder must exist: this block is an acceptance test, never skipped.
+    if (!await evaluate(`document.body.innerText.includes('Staging')`)) fail('Schritt 1: Ordner Staging', 'im Baum', 'fehlt');
+    try {
+      // 2./3. Editor block with 20 icons, default pressed, no tabs, no details, delete first.
+      await openEdit();
+      const initial = await evaluate(`(() => { const e = document.querySelector('section.node-editor'); const b = e.querySelector('.editor-action-bar')?.firstElementChild;
+        return { icons: e.querySelectorAll('.connection-icon-options button').length, pressed: [...e.querySelectorAll('.connection-icon-options button[aria-pressed=true]')].map(x => x.title),
+          value: e.querySelector('.connection-color-value')?.textContent.trim(), colors: e.querySelectorAll('input[type=color]').length,
+          tabs: e.querySelectorAll('[role=tablist]').length, details: e.querySelectorAll('details').length, first: b?.matches('.danger-button') ?? false }; })()`);
+      if (initial.icons !== 20 || JSON.stringify(initial.pressed) !== '["Ordner"]' || initial.value !== 'Standard' || initial.colors !== 1 || initial.tabs !== 0 || initial.details !== 0 || !initial.first)
+        fail('Schritt 3: Ordner-Editor', '20 Symbole, „Ordner“ gedrückt, „Standard“, 1 Farbwähler, keine Tabs/details, Löschen zuerst', initial);
+
+      // 4. Star and blue.
+      await click('section.node-editor .connection-icon-options button[title="Stern"]');
+      await setColor('#60a5fa');
+      await waitFor('Farbwert #60a5fa', `document.querySelector('section.node-editor .connection-color-value')?.textContent.trim() === '#60a5fa'`, { timeout: 5000 });
+      const picked = await evaluate(`document.querySelector('section.node-editor input[type=color]').value`);
+      if (picked !== '#60a5fa') fail('Schritt 4: Farbwähler', '#60a5fa', String(picked));
+      await pause(300);
+      await shot('folder-appearance-editor');
+
+      // 5. Save: the tree shows the star in blue.
+      await save();
+      await waitFor('Stern in Blau im Baum', `document.querySelector('${STAR}') && ${starColor}`, { timeout: 8000 });
+
+      // 6. Tree shots in dark and light.
+      await closeEditor();
+      await pause(300);
+      await shot('folder-appearance-tree');
+      await setTheme('light');
+      try {
+        await waitFor('prefers-color-scheme: light', `matchMedia('(prefers-color-scheme: light)').matches`, { timeout: 5000 });
+        await pause(400);
+        if (!await evaluate(starColor)) fail('Schritt 6: Farbe im hellen Thema', 'rgb(96, 165, 250)', 'abweichend');
+        await shot('folder-appearance-tree-light');
+      } finally { await setTheme('dark'); }
+
+      // 7. Lock and unlock: the colour survives.
+      await click('.lock-button');
+      await waitFor('Sperrbildschirm', `document.querySelector('dialog.lock-screen[open]')`);
+      await fill('.lock-screen input[type=password]', 'synthetic-vault-demo');
+      await click('.lock-screen .primary-button');
+      await waitFor('Entsperren', `!document.querySelector('dialog.lock-screen[open]') && document.querySelector('.vault-tree')`, { timeout: 30000 });
+      await waitFor('Stern nach Entsperren', `document.querySelector('${STAR}') && ${starColor}`, { timeout: 8000 });
+    } finally {
+      // 8. Reset so that the following blocks see the original vault.
+      try {
+        await setTheme('dark');
+        if (await evaluate(`!!document.querySelector('section.node-editor')`)) await closeEditor().catch(() => {});
+        if (await evaluate(`!!document.querySelector('${STAR}')`)) {
+          await openEdit();
+          await click('section.node-editor .connection-icon-options button[title="Ordner"]');
+          await click('section.node-editor button:has-text("Standardfarbe")');
+          await save();
+          await waitFor('Standardordner im Baum', `document.querySelector('.vault-tree-row [data-icon="folder"]') && !document.querySelector('${STAR}')`, { timeout: 8000 });
+          if (await evaluate(`!!document.querySelector('.vault-tree-row [data-icon="folder"]').getAttribute('style')`)) console.error('Aufräumen: Ordnersymbol trägt noch ein style-Attribut');
+          await closeEditor();
+        }
+      } catch (error) { console.error(`Aufräumen (Ordner zurücksetzen): ${error.message}`); }
+    }
   },
   // app-intern through web-01: the bar shows the automatic local forward as active and the SOCKS forward as off.
   async forwards() {

@@ -37,13 +37,13 @@
       "ssh": "Connect via SSH",
       "sftp": "Open files",
       "rdp": "Connect via RDP",
-      "powershell": "Start shell",
-      "cmd": "Start shell",
+      "powershell": "Connect",
+      "cmd": "Connect",
       "aicli": "Start agent",
       "kubernetes": "Open cluster",
-      "bash": "Bash",
-      "zsh": "Zsh",
-      "fish": "Fish"
+      "bash": "Connect",
+      "zsh": "Connect",
+      "fish": "Connect"
     },
     "fields": {
       "name": "Connection name",

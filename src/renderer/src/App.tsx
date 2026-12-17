@@ -29,6 +29,8 @@ import { VaultTree } from './components/VaultTree';
 import { ContextMenu } from './components/ContextMenu';
 import type { ContextMenuEntry } from './components/ContextMenu';
 import { FolderEditor } from './components/FolderEditor';
+import type { FolderEditorValues } from './components/FolderEditor';
+import { applyFolderEdit } from './folder-edit';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { DeleteNodeDialog } from './components/DeleteNodeDialog';
 import { ToastStack } from './components/Toast';
@@ -585,15 +587,11 @@ export default function App() {
     }
   }
 
-  async function saveFolder(name: string, comment: string): Promise<boolean> {
+  async function saveFolder({ name, comment, icon, color }: FolderEditorValues): Promise<boolean> {
     if (!vault || busy || selectedNode?.type !== 'folder') return false;
     return persistVault({
       ...vault,
-      nodes: updateNode(vault.nodes, selectedNode.id, (node) => {
-        const rest = { ...node };
-        delete rest.comment;
-        return { ...rest, name: name.trim(), ...(comment.trim() ? { comment: comment.trim() } : {}) };
-      }),
+      nodes: updateNode(vault.nodes, selectedNode.id, (node) => node.type !== 'folder' ? node : applyFolderEdit(node, { name, comment, icon, color })),
     });
   }
 
