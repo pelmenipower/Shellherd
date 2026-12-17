@@ -317,7 +317,7 @@ Läuft bei Push auf `main` und `staging` und bei jedem Pull Request, auf `window
 
 Maßgeblich ist `CONTRIBUTING.md`. Kurz:
 
-- `main` ist tabu. Jede Änderung hat einen eigenen Branch `claude/{batch}/{typ}/{id}-{thema}` (`typ`: `feature`, `fix`, `refactor`, `docs`; Hotfix `claude/hotfix/{id}-{thema}`; der Batch steht in `.batch`, derzeit `2026-12`); Name, Ledger und Spec-Präfix erzeugt `node scripts/new-change.mjs <typ> "<Thema>" [--write]` mit einer Change-ID (UUID, erste acht Zeichen als Kurz-ID).
+- `main` ist tabu. Jede Änderung hat einen eigenen Branch `claude/{batch}/{typ}/{id}-{thema}` (`typ`: `feature`, `fix`, `refactor`, `docs`; Hotfix `claude/hotfix/{id}-{thema}`; der Batch steht in `.batch` als Kurz-UUID, ein Cut erzeugt mit `node scripts/new-change.mjs cut` eine neue); Name, Ledger und Spec-Präfix erzeugt `node scripts/new-change.mjs <typ> "<Thema>" [--write]` mit einer Change-ID (UUID, erste acht Zeichen als Kurz-ID).
 - PRs gehen **direkt gegen `staging`**, der Body beginnt mit `Change-ID:` und `Batch:`. Der Maintainer mergt Branch → `staging` → `main`; der Merge nach `main` löst das Release aus. Agenten pushen nur den eigenen Branch und mergen nie.
 - Die CI baut für PRs gegen `staging` die Windows-exe; der Nutzer testet die **Portable-exe** vor dem Merge von Hand. Erst danach wird der PR von Entwurf auf bereit gesetzt.
 - Keine Versionsnummern, Tags oder Releases ohne ausdrücklichen Auftrag (`AGENTS.md`).

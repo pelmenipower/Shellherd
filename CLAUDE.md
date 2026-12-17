@@ -13,6 +13,7 @@ Ausnahme sind kleine, klar umrissene Fehlerbehebungen (eine Ursache, wenige Zeil
 - Jede Änderung beginnt mit `node scripts/new-change.mjs <feature|fix|refactor|docs|hotfix> "<Thema>" [--write]`. Das Skript liest `.batch`, erzeugt die Change-ID (UUID) und gibt die Namen aus. `--write` legt das Ledger an, bei Features Pflicht und bei kleinen Fixes optional.
 - Branch `claude/{batch}/{typ}/{id}-{thema}` (Hotfix: `claude/hotfix/{id}-{thema}`), Ledger `.superpowers/sdd/{batch}/{id}-{thema}/progress.md`, Specs `docs/superpowers/specs/{batch}/{id}-{thema}-….md`. Der PR-Body beginnt mit `Change-ID: <uuid>` und `Batch: <batch>`. Details in `CONTRIBUTING.md`.
 - PRs gehen immer direkt gegen `staging`, nie gestapelt auf einen offenen Feature-Branch.
+- Der Batch in `.batch` ist eine Kurz-UUID (8 Hex-Zeichen). Ein Cut schreibt mit `node scripts/new-change.mjs cut` eine neue.
 
 ## Design (verbindlich)
 

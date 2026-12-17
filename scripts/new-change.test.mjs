@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changePaths, parseArgs, readBatch, slugify } from './new-change.mjs';
+import { changePaths, newBatchId, parseArgs, readBatch, slugify } from './new-change.mjs';
 
 const UUID = '3f2a9c1e-7b4d-4e8a-9c2f-1a2b3c4d5e6f';
 
@@ -62,5 +62,19 @@ describe('parseArgs', () => {
   it('rejects unknown or missing arguments instead of ignoring them', () => {
     expect(() => parseArgs(['fix', 'Absturz', '--wrte'])).toThrow();
     expect(() => parseArgs(['fix'])).toThrow();
+  });
+});
+
+describe('newBatchId', () => {
+  it('is a short UUID: the first 8 hex digits of a v4 UUID', () => {
+    expect(newBatchId('7c1e2f9a-1b2c-4d3e-8f4a-5b6c7d8e9f0a')).toBe('7c1e2f9a');
+    expect(readBatch(newBatchId())).toMatch(/^[0-9a-f]{8}$/);
+  });
+});
+
+describe('parseArgs cut', () => {
+  it('accepts cut alone and nothing else with it', () => {
+    expect(parseArgs(['cut'])).toEqual({ cut: true });
+    expect(() => parseArgs(['cut', 'x'])).toThrow();
   });
 });
