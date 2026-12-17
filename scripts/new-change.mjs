@@ -1,5 +1,6 @@
 // Starts a change: reads .batch, creates a UUID and prints branch, ledger and spec names (see CONTRIBUTING.md).
 // Usage: node scripts/new-change.mjs <feature|fix|refactor|docs|hotfix> "<Thema>" [--write] [--next]
+//        node scripts/new-change.mjs cut   (starts a new batch: writes a fresh short UUID to .batch)
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -43,8 +44,18 @@ export function changePaths({ batch, type, topic, uuid, next = false }) {
   };
 }
 
-/** `<typ> "<Thema>"` plus optional `--write` and `--next`; anything else is an error, so a typo never passes silently. */
+/** A batch name is a short UUID: the first 8 hex digits of a v4 UUID. */
+export function newBatchId(uuid = randomUUID()) {
+  if (!UUID_RE.test(uuid)) throw new Error(`Ungültige UUID "${uuid}"`);
+  return uuid.slice(0, 8);
+}
+
+/** `cut` alone, or `<typ> "<Thema>"` plus optional `--write` and `--next`; anything else is an error, so a typo never passes silently. */
 export function parseArgs(argv) {
+  if (argv[0] === 'cut') {
+    if (argv.length > 1) throw new Error('cut nimmt keine weiteren Argumente');
+    return { cut: true };
+  }
   const [type, title, ...flags] = argv;
   if (!type || !title || title.startsWith('--')) throw new Error('Aufruf: node scripts/new-change.mjs <feature|fix|refactor|docs|hotfix> "<Thema>" [--write] [--next]');
   const unknown = flags.filter(flag => flag !== '--write' && flag !== '--next');
@@ -53,8 +64,16 @@ export function parseArgs(argv) {
 }
 
 function main(argv) {
-  const { type, title, write, next } = parseArgs(argv);
+  const args = parseArgs(argv);
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+  if (args.cut) {
+    const batch = newBatchId();
+    writeFileSync(join(root, '.batch'), `${batch}
+`);
+    console.log(JSON.stringify({ batch }, null, 2));
+    return;
+  }
+  const { type, title, write, next } = args;
   const batch = readBatch(readFileSync(join(root, '.batch'), 'utf8'));
   const paths = changePaths({ batch, type, topic: slugify(title), uuid: randomUUID(), next });
   if (write) {
