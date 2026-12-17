@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest';
+import { changePaths, readBatch, slugify } from './new-change.mjs';
+
+const UUID = '3f2a9c1e-7b4d-4e8a-9c2f-1a2b3c4d5e6f';
+
+describe('slugify', () => {
+  it('lowercases, folds umlauts and joins words with dashes', () => {
+    expect(slugify('Ordner Farben & Symbole')).toBe('ordner-farben-symbole');
+    expect(slugify('Größe ändern')).toBe('groesse-aendern');
+    expect(slugify('  --a  b--  ')).toBe('a-b');
+  });
+  it('rejects an empty result', () => {
+    expect(() => slugify('!!!')).toThrow();
+  });
+});
+
+describe('readBatch', () => {
+  it('trims the file content', () => {
+    expect(readBatch('2026-12\r\n')).toBe('2026-12');
+  });
+  it('rejects anything that cannot be a branch segment', () => {
+    for (const bad of ['', ' ', '2026/12', 'a b', '..']) expect(() => readBatch(bad)).toThrow();
+  });
+});
+
+describe('changePaths', () => {
+  it('derives branch, ledger and spec names from batch, type, topic and uuid', () => {
+    expect(changePaths({ batch: '2026-12', type: 'feature', topic: 'ordner-farben', uuid: UUID })).toEqual({
+      id: '3f2a9c1e',
+      uuid: UUID,
+      branch: 'claude/2026-12/feature/ordner-farben',
+      ledger: '.superpowers/sdd/2026-12/3f2a9c1e-ordner-farben/progress.md',
+      specPrefix: 'docs/superpowers/specs/2026-12/3f2a9c1e-ordner-farben',
+    });
+  });
+  it('accepts only the documented types', () => {
+    for (const type of ['feature', 'fix', 'refactor', 'docs']) expect(changePaths({ batch: 'b', type, topic: 't', uuid: UUID }).branch).toBe(`claude/b/${type}/t`);
+    expect(() => changePaths({ batch: 'b', type: 'chore', topic: 't', uuid: UUID })).toThrow();
+  });
+  it('rejects a malformed uuid', () => {
+    expect(() => changePaths({ batch: 'b', type: 'fix', topic: 't', uuid: 'abc' })).toThrow();
+  });
+});

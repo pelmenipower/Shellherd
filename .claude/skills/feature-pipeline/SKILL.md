@@ -19,11 +19,11 @@ Beim Agent-Aufruf immer `subagent_type` auf einen dieser drei setzen. Ein andere
 
 ## Ablauf
 
-1. **Branch:** `claude/feature/<thema>` vom aktuellen Stapel-Ende. Für jedes Feature lege ein Ledger an: `.superpowers/sdd/<datum>-<thema>/progress.md`.
-2. **Konzept** (`konzept`): Recherche und Empfehlung nach `.superpowers/sdd/<thema>-research.md`.
+1. **Branch und Change-ID:** `node scripts/new-change.mjs feature "<Thema>" --write` ausführen. Es liest `.batch`, erzeugt die Change-ID und legt das Ledger `.superpowers/sdd/{batch}/{id}-{thema}/progress.md` an. Danach den ausgegebenen Branch `claude/{batch}/feature/{thema}` vom aktuellen `staging` anlegen (siehe `CONTRIBUTING.md`).
+2. **Konzept** (`konzept`): Recherche und Empfehlung nach `.superpowers/sdd/{batch}/{id}-{thema}/research.md`.
 3. **Spec und Plan** (du):
-   - Lege den Umfang fest (erste Stufe gegenüber Extras) und schreibe `docs/superpowers/specs/<datum>-<thema>-design.md`.
-   - Ist das Feature größer, kommt `docs/superpowers/plans/<datum>-<thema>.md` mit Wellen dazu.
+   - Lege den Umfang fest (erste Stufe gegenüber Extras) und schreibe `docs/superpowers/specs/{batch}/{id}-{thema}-design.md`.
+   - Ist das Feature größer, kommt `docs/superpowers/plans/{batch}/{id}-{thema}.md` mit Wellen dazu.
    - Commit: `docs(<scope>): design …`.
 4. **Validierung** (`pruefer`): erzeugt `…-validation.md` mit Vertrag, Blockern, Korrekturen und Wellen. Übernimm sie bindend und committe sie.
 5. **Umsetzung** (`umsetzer`, so viele parallel wie möglich):
@@ -34,7 +34,7 @@ Beim Agent-Aufruf immer `subagent_type` auf einen dieser drei setzen. Ein andere
 7. **Review** (`pruefer`) des ganzen Branches.
 8. **Fix-Welle** (`umsetzer`, ein Agent oder zwei auf getrennten Dateien). Danach eine **Nachprüfung** (`pruefer`). Es gibt keine zweite Fix-Welle, Restbefunde gehen an den Nutzer.
 9. **Abschluss:**
-   - Push, dann ein PR auf GitHub (`gh pr create`) gegen `staging`. Ist der vorige Feature-Branch noch offen, ist er die Basis (gestapelt).
+   - Push, dann ein PR auf GitHub (`gh pr create`) **direkt gegen `staging`**, nie gestapelt auf einen offenen Feature-Branch. Der Body beginnt mit `Change-ID: <uuid>` und `Batch: <batch>`. Baut die Änderung auf einem noch offenen PR auf, nennt der Body die Merge-Reihenfolge.
    - `main` ist geschützt und bekommt nur PRs aus `staging`. Nie auf `main` pushen und nie nach `main` mergen: Das macht der Nutzer von Hand, und sein Merge löst das Release aus, sobald die Version in `package.json` noch keinen Tag hat.
    - Zum Schluss eine Zusammenfassung für den Nutzer mit allen Rulings und den offenen Punkten für den manuellen Test.
 
