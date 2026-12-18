@@ -15,6 +15,7 @@ const vaultWith = (patch: Any): Vault => ({ ...base(), ...patch }) as unknown as
 const ssh = (extra: Any = {}): Any => ({ id: 'c', type: 'connection', protocol: 'ssh', name: 'S', host: 'h', port: 22, tags: [], authentication: { method: 'agent' }, ...extra });
 const withNode = (node: Any, extra: Any = {}): Vault => vaultWith({ nodes: [node], ...extra });
 const nodeOf = (vault: Vault): Any => (vault as unknown as Any).nodes[0];
+const FWD = '11111111-1111-4111-8111-111111111111';
 const kube = (kubeconfig: Any): Any => ({ id: 'c', type: 'connection', protocol: 'kubernetes', name: 'K', tags: [], accessHosts: ['h'], kubeconfig, production: false, readOnly: false });
 
 describe('shapeOf', () => {
@@ -66,7 +67,7 @@ describe('preserveUnknownFields', () => {
   });
 
   it('restores unknown fields of authentication, rdp, kubeconfig, login, containers, timeouts, forwards and autoUpload', () => {
-    const fwd = { id: 'fw', kind: 'local', bindPort: 1, host: 'h', port: 2, future: 'fw' };
+    const fwd = { id: FWD, kind: 'local', localPort: 1, targetHost: 'h', targetPort: 2, auto: false, future: 'fw' };
     const up = { id: 'u', localPath: '/a', remotePath: '/b', future: 'u' };
     const sshNode = ssh({ authentication: { method: 'agent', future: 'a' }, login: { sudo: true, future: 'l' }, containers: { sudo: true, future: 'ct' },
       timeouts: { future: 't' }, forwards: [fwd], autoUpload: [up] });
@@ -151,10 +152,45 @@ describe('preserveUnknownFields', () => {
       expect(nodeOf(switched).kubeconfig).toEqual({ source: 'file', path: '/new' });
     });
     it('a change of kind on a forward brings nothing back', () => {
-      const fwd = { id: 'fw', kind: 'local', bindPort: 1, host: 'h', port: 2, future: 'x' };
-      const result = preserveUnknownFields(withNode(ssh({ forwards: [fwd] })), withNode(ssh({ forwards: [{ id: 'fw', kind: 'dynamic', bindPort: 1 }] })));
-      expect(nodeOf(result).forwards[0]).toEqual({ id: 'fw', kind: 'dynamic', bindPort: 1 });
+      const fwd = { id: FWD, kind: 'local', localPort: 1, targetHost: 'h', targetPort: 2, auto: false, future: 'x' };
+      const dynamic = { id: FWD, kind: 'dynamic', localPort: 1, auto: false };
+      const result = preserveUnknownFields(withNode(ssh({ forwards: [fwd] })), withNode(ssh({ forwards: [dynamic] })));
+      expect(nodeOf(result).forwards[0]).toEqual(dynamic);
+      expect(nodeOf(result).forwards[0]).not.toHaveProperty('targetHost');
+      expect(nodeOf(result).forwards[0]).not.toHaveProperty('future');
     });
+    it('a declared forward field left out under the same kind does not come back', () => {
+      const fwd = { id: FWD, kind: 'local', localPort: 1, targetHost: 'h', targetPort: 2, auto: false, future: 'x' };
+      const { targetHost: _dropped, ...without } = fwd;
+      const result = preserveUnknownFields(withNode(ssh({ forwards: [fwd] })), withNode(ssh({ forwards: [without] })));
+      expect(nodeOf(result).forwards[0]).not.toHaveProperty('targetHost');
+      expect(nodeOf(result).forwards[0].future).toBe('x');
+    });
+  });
+
+  it('skips ids that occur twice in previous', () => {
+    const ws = (id: string, future: string) => ({ id, name: 'W', layout: { type: 'pane', connectionIds: [] }, future, device: { future } });
+    const provider = (future: string) => ({ id: 'p', name: 'P', kind: 'openai', model: 'm', future });
+    const fwd = (future: string) => ({ id: FWD, kind: 'dynamic', localPort: 1, auto: false, future });
+    const up = (future: string) => ({ id: 'u', localPath: '/a', remotePath: '/b', future });
+    const dup = (id: string, future: string) => ssh({ id, future, forwards: [fwd('a'), fwd('b')], autoUpload: [up('a'), up('b')] });
+    const previous = vaultWith({ nodes: [dup('c', 'a'), dup('c', 'b'), dup('d', 'd')], workspaces: [ws('w', '1'), ws('w', '2'), ws('x', '3')], ai: { providers: [provider('1'), provider('2')] } });
+    const next = vaultWith({
+      nodes: [ssh({ forwards: [{ id: FWD, kind: 'dynamic', localPort: 1, auto: false }], autoUpload: [{ id: 'u', localPath: '/a', remotePath: '/b' }] }),
+        ssh({ id: 'd', forwards: [{ id: FWD, kind: 'dynamic', localPort: 1, auto: false }], autoUpload: [{ id: 'u', localPath: '/a', remotePath: '/b' }] })],
+      workspaces: [ws('w', '9'), ws('x', '9')].map(({ future: _f, device: _d, ...rest }) => rest),
+      ai: { providers: [{ id: 'p', name: 'P', kind: 'openai', model: 'm' }] },
+    });
+    const result = preserveUnknownFields(previous, next) as unknown as Any;
+    expect(result.nodes[0]).not.toHaveProperty('future');
+    // node d is unique, but its forwards and uploads carry duplicate ids
+    expect(result.nodes[1].future).toBe('d');
+    expect(result.nodes[1].forwards[0]).not.toHaveProperty('future');
+    expect(result.nodes[1].autoUpload[0]).not.toHaveProperty('future');
+    expect(result.ai.providers[0]).not.toHaveProperty('future');
+    expect(result.workspaces[0]).not.toHaveProperty('future');
+    expect(result.workspaces[0]).not.toHaveProperty('device');
+    expect(result.workspaces[1]).toMatchObject({ future: '3', device: { future: '3' } });
   });
 
   it('never creates absent anchors', () => {
@@ -200,12 +236,14 @@ describe('knownNodeFields / knownVaultFields', () => {
     const fwd = { id: 'fw', kind: 'local', bindPort: 1, host: 'h', port: 2, future: 'fw' };
     const sshNode = ssh({ future: 'n', device: { a: 1 }, authentication: { method: 'agent', future: 'a' }, login: { future: 'l' }, containers: { future: 'c' },
       timeouts: { future: 't' }, forwards: [fwd], autoUpload: [{ id: 'u', localPath: '/a', remotePath: '/b', future: 'u' }] });
+    const rdpNode = { id: 'r', type: 'connection', protocol: 'rdp', name: 'R', host: 'h', port: 3389, tags: [], rdp: { clipboard: true, future: 'rdp' } };
+    const kubeNode = { ...kube({ source: 'auto', future: 'kc' }), id: 'k', accessHosts: [] };
     return vaultWith({
       future: 1, device: { r: 1 },
       settings: { ...base().settings, future: 's', terminal: { fontFamily: 'x', fontSize: 12, scrollback: 1000, cursorStyle: 'bar', cursorBlink: true, future: 't' },
         viewColors: { future: 'v' }, timeouts: { future: 't' }, treeActions: { future: 'g', ssh: { future: 'b' } } },
       ai: { providers: [{ id: 'p', name: 'P', kind: 'openai', model: 'm', future: 'p' }], future: 'ai' },
-      nodes: [{ id: 'f', type: 'folder', name: 'F', future: 'f', device: { d: 1 }, children: [sshNode] }],
+      nodes: [{ id: 'f', type: 'folder', name: 'F', future: 'f', device: { d: 1 }, children: [sshNode, rdpNode, kubeNode] }],
       workspaces: [{ id: 'w', name: 'W', layout: { type: 'pane', connectionIds: [] }, future: 'w', device: { w: 1 } }],
     });
   };
@@ -217,7 +255,15 @@ describe('knownNodeFields / knownVaultFields', () => {
     expect(JSON.stringify(input)).toBe(before);
     expect(JSON.stringify(out)).not.toMatch(/future|"device"/);
     expect(out.nodes).toHaveLength(1);
+    expect((out as unknown as Any).nodes[0].children).toHaveLength(3);
     expect(out.settings.theme).toBe(input.settings.theme);
+  });
+
+  it('visits duplicate workspace and provider ids each with its own schema', () => {
+    const ws = (future: string) => ({ id: 'w', name: 'W', layout: { type: 'pane', connectionIds: [] }, future, device: { future } });
+    const provider = (future: string) => ({ id: 'p', name: 'P', kind: 'openai', model: 'm', future });
+    const out = knownVaultFields(vaultWith({ workspaces: [ws('1'), ws('2')], ai: { providers: [provider('1'), provider('2')] } }));
+    expect(JSON.stringify(out)).not.toMatch(/future|"device"/);
   });
 
   it('knownNodeFields removes them from the node tree and leaves the input alone', () => {
@@ -227,5 +273,6 @@ describe('knownNodeFields / knownVaultFields', () => {
     expect(JSON.stringify(nodes)).toBe(before);
     expect(JSON.stringify(out)).not.toMatch(/future|"device"/);
     expect(JSON.stringify(out)).toContain('"host":"h"');
+    expect(JSON.stringify(knownNodeFields([ssh({ future: 1 }), ssh({ future: 2 })] as never))).not.toContain('future');
   });
 });

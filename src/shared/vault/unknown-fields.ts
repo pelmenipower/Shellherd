@@ -46,19 +46,24 @@ const get = (object: Obj, key: string): unknown => (has(object, key) ? object[ke
 
 type Visit = (previous: Obj, next: Obj, declared: Keys) => void;
 
-/** Index of every id-carrying object in an array (first one wins). */
-function byId(list: unknown): Map<unknown, Obj> {
-  const index = new Map<unknown, Obj>();
-  if (Array.isArray(list)) for (const item of list) if (isObj(item) && !index.has(item.id)) index.set(item.id, item);
-  return index;
+/**
+ * Counterpart lookup by id. Ids that occur more than once in `list` are ambiguous and match nothing.
+ * With `self` (one tree walked against itself) every item is its own counterpart, ids are not consulted.
+ */
+type Find = (item: Obj) => Obj | undefined;
+function finder(list: unknown, self: boolean): Find {
+  if (self) return item => item;
+  const index = new Map<unknown, Obj | null>();
+  if (Array.isArray(list)) for (const item of list) if (isObj(item)) index.set(item.id, index.has(item.id) ? null : item);
+  return item => index.get(item.id) ?? undefined;
 }
 
-/** Flat index of all nodes by id over the whole tree; `children` is only traversed, never an anchor. */
-function nodeIndex(nodes: unknown, into = new Map<unknown, Obj>()): Map<unknown, Obj> {
+/** Flat index of all nodes by id over the whole tree (null = duplicate id); `children` is only traversed, never an anchor. */
+function nodeIndex(nodes: unknown, into = new Map<unknown, Obj | null>()): Map<unknown, Obj | null> {
   if (!Array.isArray(nodes)) return into;
   for (const node of nodes) {
     if (!isObj(node)) continue;
-    if (!into.has(node.id)) into.set(node.id, node);
+    into.set(node.id, into.has(node.id) ? null : node);
     if (node.type === 'folder') nodeIndex(node.children, into);
   }
   return into;
@@ -73,8 +78,9 @@ function eachNode(nodes: unknown, each: (node: Obj) => void): void {
   }
 }
 
-/** Visits every anchor present as a plain object in both trees (table in the design); parents before children. */
+/** Visits every anchor present as a plain object in both trees (table in the design); parents before children. `previous === next` visits each object with itself. */
 function walk(previous: Vault, next: Vault, visit: Visit): void {
+  const self = previous === next;
   const pair = (p: unknown, n: unknown, declared: Keys | undefined): p is Obj => {
     if (!declared || !isObj(p) || !isObj(n)) return false;
     visit(p, n, declared);
@@ -102,14 +108,14 @@ function walk(previous: Vault, next: Vault, visit: Visit): void {
   const ap = get(prev, 'ai');
   const an = get(nxt, 'ai');
   if (pair(ap, an, shapeOf(AiSettingsSchema))) {
-    const providers = byId(get(ap as Obj, 'providers'));
+    const providers = finder(get(ap as Obj, 'providers'), self);
     const list = get(an as Obj, 'providers');
-    if (Array.isArray(list)) for (const n of list) if (isObj(n)) pair(providers.get(n.id), n, shapeOf(AiProviderSchema));
+    if (Array.isArray(list)) for (const n of list) if (isObj(n)) pair(providers(n), n, shapeOf(AiProviderSchema));
   }
 
-  const before = nodeIndex(prev.nodes);
+  const before = self ? undefined : nodeIndex(prev.nodes);
   eachNode(nxt.nodes, n => {
-    const p = before.get(n.id);
+    const p = before ? before.get(n.id) : n;
     if (!p || p.type !== n.type) return;
     if (n.type === 'folder') { pair(p, n, shapeOf(FolderNodeSchema)); return; }
     if (n.type !== 'connection' || p.protocol !== n.protocol) return;
@@ -125,20 +131,20 @@ function walk(previous: Vault, next: Vault, visit: Visit): void {
     if (own.has('containers')) pair(p.containers, n.containers, shapeOf(ContainersOptionsSchema));
     if (own.has('timeouts')) pair(p.timeouts, n.timeouts, shapeOf(ConnectionTimeoutsSchema));
     if (own.has('forwards') && Array.isArray(n.forwards)) {
-      const old = byId(p.forwards);
+      const old = finder(p.forwards, self);
       for (const f of n.forwards) {
-        const o = isObj(f) ? old.get(f.id) : undefined;
+        const o = isObj(f) ? old(f) : undefined;
         if (isObj(f) && o && o.kind === f.kind) pair(o, f, variantShapeOf(PortForwardSchema.options, 'kind', f.kind));
       }
     }
     if (own.has('autoUpload') && Array.isArray(n.autoUpload)) {
-      const old = byId(p.autoUpload);
-      for (const b of n.autoUpload) if (isObj(b)) pair(old.get(b.id), b, shapeOf(AutoUploadBindingSchema));
+      const old = finder(p.autoUpload, self);
+      for (const b of n.autoUpload) if (isObj(b)) pair(old(b), b, shapeOf(AutoUploadBindingSchema));
     }
   });
 
-  const workspaces = byId(prev.workspaces);
-  if (Array.isArray(nxt.workspaces)) for (const n of nxt.workspaces) if (isObj(n)) pair(workspaces.get(n.id), n, shapeOf(WorkspaceSchema));
+  const workspaces = finder(prev.workspaces, self);
+  if (Array.isArray(nxt.workspaces)) for (const n of nxt.workspaces) if (isObj(n)) pair(workspaces(n), n, shapeOf(WorkspaceSchema));
 }
 
 /**
