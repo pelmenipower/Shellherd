@@ -94,4 +94,7 @@ export const syncErrorKeys = {
   setupCode: 'syncLab:errors.setupCode', teamLink: 'syncLab:errors.teamLink', usernameTaken: 'syncLab:errors.usernameTaken', deviceTaken: 'syncLab:errors.deviceTaken',
   accountDisabled: 'syncLab:errors.accountDisabled', admin: 'syncLab:errors.admin', lastAdmin: 'syncLab:errors.lastAdmin', encoded: 'syncLab:errors.encoded', certificateMismatch: 'syncLab:errors.certificateMismatch',
   samePasswordImport: 'syncLab:errors.samePasswordImport', syncConflict: 'syncLab:errors.syncConflict', syncBindings: 'syncLab:errors.syncBindings', samePassword: 'syncLab:errors.samePassword',
+  syncClientTooOld: 'syncLab:errors.syncClientTooOld', syncServerTooOld: 'syncLab:errors.syncServerTooOld', syncAppTooOld: 'syncLab:errors.syncAppTooOld',
 } as const satisfies Record<SyncLabErrorCode, string>;
+
+export const SERVER_VERSION_KEY = 'syncLab:serverVersion' as const;

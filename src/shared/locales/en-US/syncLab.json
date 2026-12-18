@@ -22,7 +22,10 @@
     "certificate": "The server certificate is not publicly trusted. Compare the fingerprint and confirm it only if it matches the installer output.",
     "certificateChanged": "The server certificate has changed. Nothing was transferred.",
     "syncInteractive": "This sync needs a confirmation in the sync dialog, for example for a new recovery code. Open the dialog and sync there.",
-    "unavailable": "This server does not support device enrollment, or sync is turned off.",
+    "syncClientTooOld": "This server requires Shellherd {{version}} or newer. Update Shellherd on this device; nothing is synced until then.",
+    "syncServerTooOld": "This server is too old for this version of Shellherd. It needs the server image version {{version}} or newer. Run install-server.sh again or update the image.",
+    "syncAppTooOld": "Another device saved a state that needs Shellherd {{version}} or newer. This version does not take it over; update Shellherd on this device. Your local vault is kept.",
+    "unavailable": "Sync is turned off or not available on this device.",
     "invalid": "The input is invalid. Use your sync server's base URL without credentials, query parameters or a path.",
     "stale": "This setup is no longer current. Close and reopen the dialog.",
     "connection": "The server could not be confirmed. Check the URL, HTTPS certificate and availability of the Shellherd sync service. Redirects are rejected.",
@@ -178,5 +181,6 @@
   "suggestAgain": "Suggest another",
   "createAccount": "Create account",
   "creatingAccount": "Creating account…",
-  "signedInAdmin": "Role: admin. Manage users and invitation links in Settings → Team."
+  "signedInAdmin": "Role: admin. Manage users and invitation links in Settings → Team.",
+  "serverVersion": "Server version {{version}}"
 }

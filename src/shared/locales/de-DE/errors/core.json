@@ -80,6 +80,7 @@
     "vaultOutdated": "Der Vault wurde gerade vom Abgleich aktualisiert. Die Änderung wurde nicht gespeichert; bitte wiederhole sie.",
     "connectionDisabled": "Diese Verbindung ist deaktiviert. Per Rechtsklick → „Aktivieren“ wieder freigeben.",
     "backupNotAllowed": "Wähle eine Sicherung „…sync-backup-….term“ aus dem Ordner dieses Vaults.",
-    "backupOtherKey": "Diese Sicherung gehört zu einem anderen Vault oder wurde mit einem anderen Passwort verschlüsselt."
+    "backupOtherKey": "Diese Sicherung gehört zu einem anderen Vault oder wurde mit einem anderen Passwort verschlüsselt.",
+    "vaultNeedsNewerApp": "Dieser Vault braucht Shellherd {{version}} oder neuer und lässt sich mit dieser Version nicht öffnen. Aktualisiere Shellherd."
   }
 }

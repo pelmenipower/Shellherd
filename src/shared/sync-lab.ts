@@ -1,4 +1,6 @@
 import type { Vault } from './vault/types';
+/** Version shown in a sync error; always passes isVersion. */
+export interface SyncErrorParams { version: string }
 /** Main-frame UI for the server sync (beta). Keys/tokens stay in main; validated Vault changes use the normal local session DTO. */
 export type SyncLabRequest = { clientId: string } & (
   | { kind: 'status' | 'close' }
@@ -22,7 +24,8 @@ export interface SyncTeamLink { id: string; createdBy: string; createdAt: number
 export interface SyncLabState {
   phase: 'idle' | 'serverReady';
   server?: { serverUrl: string; serverId: string; namespace: string; enrollmentAvailable?: boolean; authentication?: 'password' | 'device' | 'enrolled-device'; deviceSessions?: boolean;
-    invites?: boolean; objectEpochs?: boolean; enrollment?: 'password' | 'invite-only'; users?: boolean; setupOpen?: boolean };
+    invites?: boolean; objectEpochs?: boolean; enrollment?: 'password' | 'invite-only'; users?: boolean; setupOpen?: boolean;
+    clientVersion?: boolean; minClient?: string; /** from the session reply */ version?: string };
   account?: { signedIn: true; username: string; role?: 'admin' | 'member'; device: { fingerprint: string; name: string; persistent: boolean } };
   enrolled?: { username: string; name: string };
   /** Old serverUrl when this device is enrolled for the same serverId at another address. */
@@ -37,7 +40,8 @@ export interface SyncLabState {
   /** Set when the connect request came from an invitation link (never the code itself). */
   joinLink?: { host: string; certificate: boolean };
   admin?: { users?: SyncAdminUser[]; teamLinks?: SyncTeamLink[] };
-  sync?: { status: 'synced' | 'conflict' | 'bindings'; versions: number; conflicts: number; canKeepLocal: boolean; conflictRevision?: string; approvals: number; skipped?: number; compacted?: number; removedForeign?: number; unknownAuthors?: number; quarantined?: number };
+  sync?: { status: 'synced' | 'conflict' | 'bindings'; versions: number; conflicts: number; canKeepLocal: boolean; conflictRevision?: string; approvals: number; skipped?: number; compacted?: number; removedForeign?: number; unknownAuthors?: number; quarantined?: number;
+    /** highest minAppVersion of skipped newer states */ tooNew?: string };
 }
 /** Uppercase hex with colons (Node X509Certificate.fingerprint256), 95 chars. */
 export const FINGERPRINT_RE = /^[0-9A-F]{2}(:[0-9A-F]{2}){31}$/;
@@ -47,7 +51,8 @@ export type SyncLabErrorCode = 'unavailable' | 'invalid' | 'stale' | 'connection
   | 'syncKey' | 'syncRecoveryCode' | 'syncMigrate' | 'syncForeignKey' | 'syncOtherServer' | 'syncPlatform' | 'samePassword' | 'samePasswordImport'
   | 'invite' | 'enrollmentLocked' | 'syncRotated' | 'syncRotateBlocked' | 'syncRotateRaced' | 'syncRoster' | 'syncInviteKey'
   | 'certificate' | 'certificateChanged' | 'syncInteractive'
-  | 'setupCode' | 'teamLink' | 'usernameTaken' | 'deviceTaken' | 'accountDisabled' | 'admin' | 'lastAdmin' | 'encoded' | 'certificateMismatch';
+  | 'setupCode' | 'teamLink' | 'usernameTaken' | 'deviceTaken' | 'accountDisabled' | 'admin' | 'lastAdmin' | 'encoded' | 'certificateMismatch'
+  | 'syncClientTooOld' | 'syncServerTooOld' | 'syncAppTooOld';
 /** recoveryCode and inviteCode exist only in a reply, never in SyncLabState. */
 export type SyncLabReply = { ok: true; state: SyncLabState; vaultChanged?: { filePath: string; vault: Vault; revision: number }; recoveryCode?: string; inviteCode?: string; /** shown once in the reply that created it */ teamLink?: string }
-  | { ok: false; code: SyncLabErrorCode; state?: SyncLabState; certificate?: SyncLabCertificate };
+  | { ok: false; code: SyncLabErrorCode; state?: SyncLabState; certificate?: SyncLabCertificate; params?: SyncErrorParams };

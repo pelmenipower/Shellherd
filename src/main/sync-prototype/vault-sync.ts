@@ -31,6 +31,8 @@ export interface VaultSyncResult {
   compacted?: number;
   /** Ids of unreadable account objects of this run; main-only, never copied into renderer state. */
   foreign?: string[];
+  /** highest minAppVersion of states this version skipped; never counted in skipped/foreign */
+  tooNew?: string;
   /** Shown once after a key bootstrap or replacement; must never be stored in state. */
   recoveryCode?: string;
   /** Newly accepted versions whose author is not in the device list. */
