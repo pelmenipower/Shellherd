@@ -161,3 +161,49 @@ Keine.
 ## Anzahlen
 
 Critical 0 · Important 0 · Minor 5 · **Urteil: ready**
+
+---
+
+## Nachprüfung
+
+Geprüft wurde Fix-Commit `527b7bd` (`git show 527b7bd`) gegen die Befunde M1 bis M5.
+
+- `npm run typecheck`: grün.
+- Gezielter Lauf über `src/shared/vault`, `src/main/sync-prototype`, `src/main/vault` und `window-ipc.test.ts`: 42 Dateien, 791 Tests bestanden, 4 übersprungen.
+
+### Befunde
+
+**M1: ADDRESSED.**
+- `byId` ist durch `finder` ersetzt (`src/shared/vault/unknown-fields.ts:53–59`). Eine doppelte ID wird auf `null` gesetzt und liefert keinen Partner mehr. `nodeIndex` (`:62–70`) macht dasselbe über den ganzen Baum. `walk` prüft `!p` (`:119`), also wird ein doppelter Knoten übersprungen.
+- `stripped` ruft `walk(vault, vault)` auf (`:174`). Mit `self = previous === next` (`:83`) ist jedes Objekt sein eigener Partner (`:55`, `:118`). Doppelte Workspaces, Provider, Knoten, Weiterleitungen und Uploads werden dadurch jeweils mit dem eigenen Schema bereinigt.
+- **Modus `previous === next` verändert die Bewahrung nicht.** `preserveUnknownFields` übergibt `structuredClone(next)` (`:159–160`). Das ist nie identisch mit `previous`, `self` ist dort also immer `false`. Im Self-Modus sind die Vergleiche `p.type`, `p.protocol`, `authentication.method`, `kubeconfig.source` und `kind` trivial wahr. Die Variante bestimmt weiter `n` (`:122`, `:126`, `:129`, `:137`). Gegenüber dem alten Strip-Lauf auf der Kopie ändert sich nur der Fall doppelter IDs.
+- **Überspringen belebt keine deklarierten Felder.** Ein übersprungener Partner führt zu keinem `visit`, also wird nichts kopiert. Innerhalb von `visit` bleibt die Sperre `declared.has(k) && k !== 'device'` (`:162`) unverändert.
+- Belege in den Tests:
+  - `unknown-fields.test.ts`, „skips ids that occur twice in previous“: doppelte Knoten, Workspaces, Provider, Weiterleitungen und Uploads. Der eindeutige Workspace `x` und der Knoten `d` behalten ihre Felder.
+  - „visits duplicate workspace and provider ids each with its own schema“ und die Zusatzprüfung in `knownNodeFields` mit zwei Knoten `c`.
+  - Laut Auftrag scheitern die drei neuen Tests am alten Code. Der Code-Pfad bestätigt das: Vorher gewann der erste Treffer.
+
+**M2: NOT ADDRESSED (teilweise).**
+- Behoben sind der Anker-Test (`unknown-fields.test.ts:70`) und der `kind`-Wechsel-Test. Sie arbeiten jetzt mit schemagültigen Weiterleitungen (UUID `FWD`, `localPort`, `targetHost`, `targetPort`, `auto`). Der Wechsel-Test prüft `not.toHaveProperty('targetHost')`. Neu ist der Fall mit gleicher `kind` und weggelassenem `targetHost`.
+- Offen ist die Projektions-Fixture `full()` (`unknown-fields.test.ts:236`). Sie nutzt weiter `{ id: 'fw', kind: 'local', bindPort: 1, host: 'h', port: 2 }`.
+  - **Fehlerszenario:** Wählt `variantShapeOf` beim Strippen die falsche Option, würden deklarierte Felder wie `targetHost` gelöscht. Die Fixture hat keine deklarierten Weiterleitungsfelder außer `id` und `kind`, und der Test prüft nur das Fehlen von `future`. Er bliebe also grün.
+  - **Fix-Richtung:** In `full()` dieselbe gültige Weiterleitung wie in `:70` verwenden. In der Projektion prüfen, dass `forwards[0].targetHost === 'h'` erhalten bleibt.
+- Schwere bleibt Minor, nur Testabdeckung.
+
+**M3: ADDRESSED.** `full()` enthält jetzt einen RDP-Knoten mit `rdp.future` und einen Kubernetes-Knoten mit `kubeconfig: { source: 'auto', future: 'kc' }` (`unknown-fields.test.ts:239–240`, `:246`). `source: 'auto'` ist eine gültige Option (`schema.ts:165`), also läuft der Zweig `:128–129`. Die Prüfung `children` hat Länge 3, und kein `future` stört die Abdeckung beider Zweige.
+
+**M4: ADDRESSED.** `docs/architecture.md:258` nennt jetzt die Feldnamen aus `connectionTarget` als zielrelevant, auch wenn die Variante sie nicht deklariert. Ergänzt ist auch das Verwerfen bei `jumpHost` ohne gültiges SSH-Ziel. Der Hinweis in `docs/compatibility.md` gehört laut Fix-Richtung in den Folge-Commit auf dem Doku-Branch und ist hier nicht zu prüfen.
+
+**M5: ADDRESSED.**
+- `unknown-fields-roundtrip.test.ts` materialisiert jetzt den Stand aus `newerVault()` mit den Bindings aus `olderVault()`. Dieser Vault hat keine Zusatzfelder, aber eigenes `device` auf allen Ebenen, ein Fenster und `keyPath: '/old/key'`.
+- Geprüft werden `needsBindings: []`, die alten `device`-Bereiche, `keyPath` und `windows`. Dazu kommen `settings.terminal.future` (portabel) und `forwards[0].future`. Die Weiterleitungen sind eine lokale Bindung (`vault-merge.ts:175`, `:284`), also prüft das den Bindungspfad.
+- Am Ende stimmen `portable` und `local` nach Editor-Neubau und `preserveUnknownFields` unverändert überein.
+
+### Neue Fehler im Fix-Diff
+
+Keine.
+- Hinweis ohne Befund: Doppelte IDs nur in `next` (Workspaces, Provider) bekommen weiter beide dieselben Felder des eindeutigen Partners aus `previous`. Das war schon vorher so, die Fix-Richtung von M1 betraf nur Mehrdeutigkeit in `previous`, und bei Knoten verhindert `validateVaultConsistency` doppelte IDs. Kein Handlungsbedarf.
+
+### Anzahlen
+
+ADDRESSED 4 · NOT ADDRESSED 1 (M2 teilweise, Minor) · ACCEPTED 0 · neue Fehler 0 · **Urteil: ready**
