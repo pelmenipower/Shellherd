@@ -11,6 +11,7 @@ import type { ErrorCode } from '../../shared/errors';
 import { validateVaultConsistency } from '../../shared/vault/consistency';
 import type { VaultConsistencyIssueCode } from '../../shared/vault/consistency';
 import { parseVaultDocument } from '../../shared/vault/migrations';
+import { effectiveMinAppVersion, requiredAppVersion } from '../../shared/vault/required-version';
 import { VaultSchema } from '../../shared/vault/schema';
 
 import type { EncryptedVaultFile } from '../../shared/vault/file-format';
@@ -103,7 +104,11 @@ export function encryptVaultWithKey(
   const validatedVault = VaultSchema.parse(vault);
   assertConsistent(validatedVault);
 
-  return encryptDocumentWithKey(validatedVault, key, kdf);
+  // The renderer never supplies the field; it is computed from the content (B1, K4).
+  const { minAppVersion: _supplied, ...rest } = validatedVault;
+  const need = effectiveMinAppVersion(requiredAppVersion(rest));
+
+  return encryptDocumentWithKey(need ? { ...rest, minAppVersion: need } : rest, key, kdf);
 }
 
 /**

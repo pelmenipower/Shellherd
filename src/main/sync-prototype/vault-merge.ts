@@ -197,6 +197,8 @@ function splitDocument(source: ObjectValue): { portable: PortableVault; local: D
     if (Object.keys(fields).length) local.workspaceWindows[text(workspace.id)] = { guard: '', fields };
   }
   if (document.device !== undefined) { local.device = { guard: '', fields: { device: document.device } }; delete document.device; }
+  // Computed on save, never synced and never bound (K5).
+  delete document.minAppVersion;
   if (document.toolbar !== undefined) { local.toolbar = { guard: '', fields: { toolbar: document.toolbar } }; delete document.toolbar; }
   if (document.workflows !== undefined) { local.retiredData = { guard: '', fields: { workflows: document.workflows } }; delete document.workflows; }
   if (document.ai !== undefined) local.ai = { guard: guard(document.ai), fields: { ai: document.ai } };
@@ -217,7 +219,8 @@ export function splitVaultForSync(input: unknown): { portable: PortableVault; lo
 export function validatePortableVault(input: unknown): PortableVault {
   const raw = object(json(input));
   requireValue(raw.format === 'shellherd-sync-vault' && raw.version === 1 && Object.keys(raw).length === 3, 'Unsupported portable vault');
-  const document = object(raw.document); flatten(document);
+  // A 0.45 peer may carry the field through as an unknown root field (K5).
+  const document = object(copy(raw.document)); delete document.minAppVersion; flatten(document);
   const probe = copy(document);
   function hydrate(items: Json[]) {
     for (const value of items) {

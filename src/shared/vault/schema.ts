@@ -20,6 +20,7 @@ import { KubeNameSchema, KubeViewSnapshotSchema } from '../kubernetes-schema';
 import { EXEC_CONSENT_MAX, KUBECONFIG_LOCAL_PATH, KUBECONFIG_TEXT_MAX } from '../kubernetes';
 import { isDirectKubeconfig } from './connections';
 import { MAX_BASE_URL, httpsBase } from '../kube-links';
+import { VERSION_RE } from '../version';
 import type { EncryptedVaultFile } from './file-format';
 
 // Vault objects are loose: an older version keeps fields a newer one added (docs/compatibility.md rule 6). Layout entries that name executable targets stay strict.
@@ -333,6 +334,7 @@ export const VaultSchema: z.ZodType<Vault> = z.looseObject({
   workflows: z.unknown().optional(),
   toolbar: ToolbarConfigSchema.optional(),
   device: DeviceAreaSchema.optional(),
+  minAppVersion: z.string().regex(VERSION_RE).optional(),
 });
 
 export const EncryptedVaultFileSchema: z.ZodType<EncryptedVaultFile> =

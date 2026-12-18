@@ -70,3 +70,38 @@ describe('ConnectionNodeSchema protocols', () => {
     expect(ConnectionNodeSchema.safeParse({ ...base, protocol: 'rdp', host: 'h', port: 3389 }).success).toBe(false);
   });
 });
+
+describe('parseVaultDocument minAppVersion (K4)', () => {
+  const withMin = (minAppVersion: unknown, extra: object = {}) => ({ ...structuredClone(exampleVault), ...extra, minAppVersion });
+
+  it('refuses a vault that needs a newer app, before the version switch', () => {
+    expect(() => parseVaultDocument(withMin('0.47.0'), '0.46.0')).toThrow(expect.objectContaining({ code: 'core.vaultNeedsNewerApp', params: { version: '0.47.0' } }));
+    expect(() => parseVaultDocument(withMin('0.47.0', { version: 99 }), '0.46.0')).toThrow(expect.objectContaining({ code: 'core.vaultNeedsNewerApp' }));
+  });
+
+  it('opens at equal or lower value and drops the field', () => {
+    for (const value of ['0.46.0', '0.45.0']) {
+      const { vault } = parseVaultDocument(withMin(value), '0.46.0');
+      expect('minAppVersion' in vault).toBe(false);
+    }
+  });
+
+  it('treats an invalid value as absent and drops it', () => {
+    for (const value of ['abc', 7, null, '01.0.0', { a: 1 }]) {
+      const { vault } = parseVaultDocument(withMin(value), '0.46.0');
+      expect('minAppVersion' in vault).toBe(false);
+    }
+  });
+
+  it('drops the field for a version 1 document as well', () => {
+    const { vault, migratedFrom } = parseVaultDocument({ ...structuredClone(legacyVault), minAppVersion: '0.46.0' }, '0.46.0');
+    expect(migratedFrom).toBe(1);
+    expect('minAppVersion' in vault).toBe(false);
+  });
+
+  it('does not mutate the input', () => {
+    const input = withMin('0.46.0');
+    parseVaultDocument(input, '0.46.0');
+    expect(input.minAppVersion).toBe('0.46.0');
+  });
+});

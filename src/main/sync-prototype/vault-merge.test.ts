@@ -570,3 +570,23 @@ describe('device area stays on the device', () => {
     expect(local).not.toHaveProperty('folders'); expect(local).not.toHaveProperty('device');
   });
 });
+
+describe('minAppVersion in the portable form (K5)', () => {
+  it('accepts a 0.45 portable form with a root field and returns it without the field', () => {
+    const split = portable(fixture());
+    const incoming = structuredClone(split) as { document: Record<string, unknown> };
+    incoming.document.minAppVersion = '0.32.0';
+    const result = validatePortableVault(incoming);
+    expect('minAppVersion' in result.document).toBe(false);
+    expect(result).toEqual(split);
+  });
+
+  it('splitDocument drops the field without a binding and materializeVault does not restore it', () => {
+    const vault = { ...fixture(), minAppVersion: '0.47.0' } as Vault;
+    const split = splitVaultForSync(vault);
+    expect('minAppVersion' in split.portable.document).toBe(false);
+    expect(Object.keys(split.local)).not.toContain('minAppVersion');
+    const { vault: restored } = materializeVault(split.portable, split.local);
+    expect(restored && 'minAppVersion' in restored).toBe(false);
+  });
+});
