@@ -1,6 +1,6 @@
 # Mitwirken an Shellherd
 
-Diese Datei beschreibt, wie eine Änderung von der Idee bis zum Release läuft. Architektur und Stand stehen in [docs/architecture.md](docs/architecture.md), Regeln für Oberflächen in [docs/design-system.md](docs/design-system.md), verbindliche Regeln für Claude in [CLAUDE.md](CLAUDE.md).
+Diese Datei beschreibt, wie eine Änderung von der Idee bis zum Release läuft. Architektur und Stand stehen in [docs/architecture.md](docs/architecture.md), Regeln für Oberflächen in [docs/design-system.md](docs/design-system.md), Regeln für Abwärtskompatibilität und harte Brüche in [docs/compatibility.md](docs/compatibility.md), verbindliche Regeln für Claude in [CLAUDE.md](CLAUDE.md).
 
 ## Batch und Change-ID
 
@@ -46,8 +46,8 @@ Ausgabe (Beispiel):
 1. **Start:** `node scripts/new-change.mjs <typ> "<Thema>" --write` ausführen und den Branch mit dem ausgegebenen Namen vom aktuellen `staging` anlegen. Unbekannte Optionen bricht das Skript ab. Auch kleine Fixes bekommen eine Change-ID und einen Branch aus dem Skript. Ein Ledger ist dort optional, dann ohne `--write`.
 2. **Feature oder größere Änderung:** Skill `feature-pipeline` mit den Schritten Konzept, Spec, Validierung, Wellen, Review, Fix-Welle und Nachprüfung (siehe `.claude/skills/feature-pipeline/SKILL.md`). **Kleiner Fix** mit einer Ursache und wenigen Zeilen: `superpowers:systematic-debugging`, test-first, ohne Pipeline.
 3. **Prüfen:** `npm run typecheck` und `npx vitest run` müssen grün sein. Sichtbare Änderungen werden zusätzlich in der echten App geprüft, über den Skill `run-app` mit isoliertem Profil und Demo-Vault, Screenshots ansehen.
-4. **Doku und Version:** in derselben Änderung (bei Features und sichtbaren Fixes) Abschnitt in `docs/handbuch.md` und `docs/manual.md`, CHANGELOG DE/EN und Version (`npm run version:minor` bzw. `version:patch`). Die README bekommt einen Punkt je Feature, von Hand. Bei einer neuen Minor-Version wird der Abschnitt `## New in x.y` mitgezogen, das prüft `src/shared/version.test.ts`.
-5. **PR:** **immer direkt gegen `staging`**, nie gestapelt auf einen anderen offenen Feature-Branch. Hängt eine Änderung an einem offenen PR, wird sie erst nach dessen Merge geöffnet, oder sie enthält ihn sichtbar und der Body nennt die Merge-Reihenfolge.
+4. **Doku und Version:** in derselben Änderung (bei Features und sichtbaren Fixes) Abschnitt in `docs/handbuch.md` und `docs/manual.md`, CHANGELOG DE/EN und Version (`npm run version:minor` bzw. `version:patch`). Die README bekommt einen Punkt je Feature, von Hand. Bei einer neuen Minor-Version wird der Abschnitt `## New in x.y` mitgezogen, das prüft `src/shared/version.test.ts`. Ein harter Bruch steht als erster Punkt `**Bruch:**` / `**Breaking:**` im CHANGELOG, nie in einer PATCH-Version (`docs/compatibility.md`, Abschnitt 4).
+5. **PR:** **immer direkt gegen `staging`**, nie gestapelt auf einen anderen offenen Feature-Branch. Der Body beginnt mit `Change-ID`, `Batch` und `Kompatibilität: keine Auswirkung | additiv – … | Bruch – …`. Hängt eine Änderung an einem offenen PR, wird sie erst nach dessen Merge geöffnet, oder sie enthält ihn sichtbar und der Body nennt die Merge-Reihenfolge.
 6. **Nutzertest:** Die CI baut für PRs gegen `staging` die Windows-exe (oder per `gh workflow run release.yml --ref <branch>` als Probelauf). Die Portable-exe wird vor dem Merge von Hand getestet. Erst nach dem „passt“ wird der PR von Entwurf auf bereit gesetzt.
 7. **Merge und Release:** Der Maintainer mergt den PR nach `staging`, danach `staging` nach `main`. Der Merge nach `main` löst das Release aus, sobald die Version in `package.json` noch keinen Tag hat. Auf `main` wird nie direkt gepusht.
 8. **Aufräumen:** Gemergte Branches werden erst gelöscht, wenn der Maintainer zustimmt.

@@ -252,6 +252,8 @@ docker compose -f server/compose.yaml run --rm --entrypoint sh server -c \
 
 ### Kompatibilität
 
+Allgemeine Regeln (Server bleibt rückwärts offen, Fähigkeiten über `/v1/info`, Bruchverfahren): [docs/compatibility.md](../docs/compatibility.md).
+
 - **Clients ab 0.41** werden für alle neuen Zugänge, den Einrichtungscode und den Einladungslink gebraucht. Ältere Clients funktionieren weiter für den migrierten Admin (und für Konten, die vor der Migration bestanden). Ein gesperrter Zugang erscheint dort als Verbindungsfehler.
 - **Neuer Client, alter Server:** Fehlt `users` in `/v1/info`, blendet Shellherd „Neuen Zugang anlegen“ und den Tab „Team“ aus; die Anmeldung mit Benutzername und Passwort bleibt.
 - `GET /v1/devices` und `/v1/info` haben nur zusätzliche Felder (`users`, `setupOpen`); bestehende Schlüssel sind unverändert.

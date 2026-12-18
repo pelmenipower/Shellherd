@@ -225,6 +225,8 @@ Außerhalb des Vaults, nur lokal: alles aus 3.1 unter „Kleine Dateien im Benut
 
 ### 5.3 Schema-Strenge und ältere Clients
 
+Die verbindlichen Regeln für Abwärtskompatibilität und harte Brüche stehen in [compatibility.md](compatibility.md). Dieser Abschnitt beschreibt den technischen Stand.
+
 - Die Vault-Schemas sind absichtlich nicht `.strict()`. Eine ältere Version öffnet einen Vault einer neueren, ignoriert aber unbekannte Felder und **entfernt sie beim nächsten Speichern**. Der Kommentar „not .strict(): an older version must still open a vault a newer one extended“ steht an mehreren Stellen in `schema.ts`; im CHANGELOG steht der Hinweis „Ältere Shellherd-Versionen entfernen … beim Speichern“ je Feature.
 - Der Sync ist strenger: `checkedVault` in `vault-merge.ts` verlangt, dass das Dokument nach der Schema-Prüfung unverändert bleibt (`equal(raw, normalized)`), „Sync must not silently discard“. Ein Gerät mit älterem Schema **übernimmt** deshalb einen Stand mit unbekannten Feldern **nicht**, meldet übersprungene, nicht lesbare Objekte und später einen Fehler zur Historie. Das ist der Grund für die Hinweise zu Ordner- und Workspace-Farben (0.42, 0.43). Neue Felder brauchen daher jedes Mal einen Hinweis im CHANGELOG, und alle Geräte müssen aktualisiert werden.
 - Ein Vault mit direktem Kubernetes-Zugang (`kubeconfig.source` `inline` oder `file`, 0.32) lässt sich in älteren Versionen gar nicht öffnen, weil die Diskriminante unbekannt ist.
@@ -401,3 +403,4 @@ Version 0.44.0 vom 2026-12-17 (`package.json`, `CHANGELOG.md`). „Seit“ nennt
 | ein neues Vault-Feld | Schema, Typ, Mutationen, Merge (`vault-merge.ts`: Metadaten oder Kern?), Test `schema.test.ts`, Hinweis im CHANGELOG für ältere Clients |
 | etwas am Server | `server/README.md`, `scripts/sync-prototype/README.md`, `node server/smoke.mjs` |
 | eine Änderung starten | `CONTRIBUTING.md`, `node scripts/new-change.mjs …` |
+| ein Format, Feld oder eine Server-Route ändern | `docs/compatibility.md` (Verträge, Regeln, Bruchverfahren) |
