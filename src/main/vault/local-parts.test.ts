@@ -86,6 +86,38 @@ describe('mergeLocalParts', () => {
     expect(existing.windows).toBe(0);
   });
 
+  it('restores device areas at root, folder, workspace and connection when missing and never overwrites', () => {
+    const dev = (n: number): Record<string, unknown> => ({ device: { future: n } });
+    const ws = { id: 'w', name: 'w', layout: { type: 'pane' as const, connectionIds: [] } };
+    const folder = (extra: Record<string, unknown>): Vault['nodes'][number] => ({ id: 'f', type: 'folder', name: 'f', children: [ssh('a')], ...extra }) as Vault['nodes'][number];
+    const backup = vault({ ...dev(1), nodes: [folder(dev(2))], workspaces: [{ ...ws, ...dev(3) }] } as Partial<Vault>);
+    const current = vault({ nodes: [folder({})], workspaces: [ws] });
+    const merged = mergeLocalParts(current, backup);
+    expect(merged.device).toBe(3);
+    expect(merged.vault).toMatchObject(dev(1));
+    expect(merged.vault.nodes[0]).toMatchObject(dev(2));
+    expect(merged.vault.workspaces[0]).toMatchObject(dev(3));
+    expect(current).not.toHaveProperty('device');
+
+    const kept = mergeLocalParts(
+      vault({ ...dev(9), nodes: [folder(dev(9))], workspaces: [{ ...ws, ...dev(9) }] } as Partial<Vault>), backup);
+    expect(kept.device).toBe(0);
+    expect(kept.vault).toMatchObject(dev(9));
+    expect(kept.vault.nodes[0]).toMatchObject(dev(9));
+    expect(kept.vault.workspaces[0]).toMatchObject(dev(9));
+  });
+
+  it('restores device of a connection via the plain fields and skips it when the target differs', () => {
+    const backup = vault({ nodes: [ssh('a', { device: { future: 1 } })] });
+    const merged = mergeLocalParts(vault({ nodes: [ssh('a')] }), backup);
+    expect(merged.vault.nodes[0]).toMatchObject({ device: { future: 1 } });
+    expect(merged.nodes).toBe(1);
+    expect(mergeLocalParts(vault({ nodes: [ssh('a', { device: { future: 2 } })] }), backup).nodes).toBe(0);
+    const moved = mergeLocalParts(vault({ nodes: [ssh('a', { host: 'evil.example' })] }), backup);
+    expect(moved.vault.nodes[0]).not.toHaveProperty('device');
+    expect(moved.skipped).toBe(1);
+  });
+
   it('refuses a backup of another vault', () => {
     expect(() => mergeLocalParts(vault(), vault({ id: 'other' }))).toThrow(expect.objectContaining({ code: 'core.backupOtherKey' }));
   });
