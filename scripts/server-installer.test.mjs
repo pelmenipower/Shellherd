@@ -348,7 +348,9 @@ describe.runIf(process.platform === 'linux')('Linux Docker server installer', ()
           expect(compose).toContain(needle);
         }
         expect(compose).not.toMatch(/^\s*SHELLHERD_SERVER_TRUSTED_PROXY:/m);
-        for (const needle of ['ipam', 'networks:', 'build:', '${']) expect(compose).not.toContain(needle);
+        for (const needle of ['ipam', 'networks:', 'build:']) expect(compose).not.toContain(needle);
+        // The only interpolation is the optional minimum client version with an empty default; nothing else needs a .env.
+        expect(compose.replaceAll('${SHELLHERD_SERVER_MIN_CLIENT:-}', '')).not.toContain('${');
         expect(read('shellherd-server.conf')).toBe(
           '# Written by install-server.sh. Not read by Docker Compose.\nMODE=local\nORIGIN=http://127.0.0.1:8787\nPORT=8787\nIMAGE=shellherd-server:local\nVERSION=local\n',
         );
