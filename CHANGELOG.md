@@ -4,6 +4,12 @@ Alle nennenswerten Änderungen an Shellherd (bis 0.9.0 unter dem Namen Terminus)
 MAJOR für inkompatible Änderungen (z. B. am Vault-Format), MINOR für neue Funktionen, PATCH für Fehlerbehebungen.
 Jede Version braucht hier einen Abschnitt `## [x.y.z] – JJJJ-MM-TT`; der Build bricht sonst ab.
 
+## [0.46.0] – 2026-12-18
+
+- Neu: App und Server nennen ihre Mindestversion. Ein Server kann eine Mindestversion der App verlangen (`SHELLHERD_SERVER_MIN_CLIENT`); eine zu alte App meldet dann „Dieser Server verlangt Shellherd x.y.z oder neuer“. Eine neue App meldet einen zu alten Server mit der nötigen Image-Version. Speichert ein anderes Gerät einen Stand, den diese Version nicht lesen kann, nennt der Abgleich die nötige Version statt „nicht lesbare Objekte“; ebenso beim Öffnen eines neueren Vaults. Nach der Anmeldung zeigt der Sync-Dialog die Server-Version.
+- Hinweis zum Sync: Geräte mit Shellherd 0.45 oder älter senden keine Version; verlangt ein Server 0.46.0 oder neuer, sehen sie einen Verbindungsfehler. Ein Bruch ist diese Version selbst nicht: Sie sperrt niemanden aus, den 0.45 bedient hat.
+- Veraltet: Eine der nächsten Versionen ändert den Sync und bricht damit ältere Clients. Geplant sind (A) die Passwort-Einschreibung je Benutzer schließt sich nach dem ersten Gerät, und gelöschte Objekte kommen in einen Papierkorb; (B) übernommen werden nur noch Stände bekannter, bestätigter Geräte; (C) „Gerät entfernen“ erneuert den Sync-Schlüssel und verteilt ihn je Gerät. Ältere Clients brauchen dann eine Mindestversion, und Server und Geräte vor 0.46 werden nicht mehr bedient. Bring vorher alle Geräte und das Server-Image auf 0.46; ab dann sagt jede Seite, welche Version fehlt.
+
 ## [0.45.0] – 2026-12-18
 
 - Geändert: Der Vault-Sync übernimmt Stände mit Feldern, die diese Version nicht kennt, und bewahrt sie unverändert beim Zusammenführen, beim Speichern und beim Hochladen. Neue optionale Vault-Felder späterer Versionen brechen den Sync dann nicht mehr.

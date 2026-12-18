@@ -279,6 +279,13 @@ Die folgenden Tests sind spezifiziert, noch nicht ausgeführt. Block 1 muss dara
 - **Endgerät:** Keylogger, lokale Administratoren, Schadsoftware, Bildschirmaufzeichnung und kompromittierte Clients können zugängliche Inhalte lesen. Ein gestohlenes verschlüsseltes Vault ermöglicht Passwortversuche; Schutz hängt auch von Passwort und Schlüsselableitung ab.
 - **Speicher:** Klartext wird auf berechtigten Endgeräten benötigt. JavaScript-Kopien, OS-Swap und Crashdumps verhindern eine pauschale Zusage, dass auf jedem System niemals Klartext auf einen Datenträger gelangt. Das wird vor Produktivfreigabe untersucht und dokumentiert.
 - **Server:** Ein bösartiger Betreiber kann löschen, blockieren oder den Betrieb einstellen. Lokale verschlüsselte Backups und Offline-Betrieb begrenzen die Folgen.
+- **Mindestversion (0.46):** Die Version ist nirgends signiert; sie ist eine Meldungshilfe, keine Sicherheitsgrenze.
+  - Ein bösartiger oder kompromittierter Server kann über `minClient` oder 426 jeden Abgleich verweigern. Das konnte er schon vorher (Verfügbarkeit); die Meldung führt nur zu einem signierten Update.
+  - Ein Schlüsselinhaber, auch ein widerrufenes Gerät mit altem Schlüssel, kann Objekte mit hoher `minAppVersion` ablegen. Wirkung: der Hinweis „braucht x.y.z“ statt „nicht lesbare Objekte“; der Abgleich läuft weiter, das Objekt kommt weder in den Graphen noch in den Checkpoint. Keine neue Macht. Der Autorenstempel bindet `minAppVersion` nicht; das folgt mit einem späteren Stempel.
+  - Nur eine zu neue Keybox und ein Import ohne lesbaren Stand brechen ab; beides setzt den Schlüssel voraus.
+  - `rotateSyncKey` sieht zu neue Objekte als „ungesehen“ und meldet weiter `rotateBlocked`; „Fremde Objekte entfernen“ löscht sie nicht. Das gilt heute genauso für Objekte widerrufener Geräte.
+  - Apps vor 0.46 senden keine Version und gelten als 0.45.0; ein `minClient` unter 0.46.0 wirkt auf sie nicht, und sie sehen bei einer Ablehnung nur einen Verbindungsfehler.
+  - Der Server nennt seine Version nur in der Sitzungsantwort an ein eingeschriebenes Gerät, nie anonym.
 
 ## Metadateninventar und vorgeschlagene Voreinstellungen
 
@@ -292,6 +299,7 @@ Auch öffentliche Schlüssel und zufällige IDs können Geräte und Aktivitäten
 | Einladungszustand | Einmaligkeit und Ablauf | Nur notwendiger nicht geheimer Nachweis; zeitlich begrenzt; keine Geheimnisse im Klartext |
 | Metriken und technische Fehlercodes | Betrieb | Aggregiert ohne Geräte-/Sitzungs-IDs, Inhalte oder IP; Detaildiagnostik ausschließlich ausdrücklich aktiviert und weiter ohne Geheimnisse |
 | Lokale Sicherheitsereignisse | Nachvollziehbare Freigaben und Entzug | Verschlüsselt auf dem autorisierenden Gerät, begrenzte Aufbewahrung; keine Eingaben oder Bildinhalte |
+| App-Version des Geräts (Header `X-Shellherd-Client`) | Mindestversion prüfen, verständliche Meldung statt stillem Scheitern | Nur je Anfrage im RAM; vom Server und den mitgelieferten Proxy-Beispielen nicht gespeichert oder protokolliert; nicht signiert, keine Sicherheitsgrenze. |
 
 Reverse-Proxy, Ingress, Containerlogs und Monitoring gehören zur Prüfung. Eine sparsame Anwendung allein genügt nicht. Konkrete Quoten, Ablaufzeiten und Backupfristen werden in Block 2/7 festgelegt und getestet.
 

@@ -21,12 +21,13 @@
 
 Shellherd keeps all your servers, desktops and clusters in one window. Connections and their credentials live in a single encrypted vault file (`.term`) that you can carry around, back up or keep in sync – no account and no cloud service required.
 
-## New in 0.45.0
+## New in 0.46.0
 
-**Sync keeps fields from newer versions:** a device on 0.45 accepts vault states with fields it does not know yet and keeps them when it saves and syncs. A new vault field in a later version then no longer stops devices on 0.45 or newer from syncing.
+**Sync names the missing version:** a server can require a minimum app version (`SHELLHERD_SERVER_MIN_CLIENT`), and an app that is too old says which version it needs. A new app reports a server that is too old with the image version it needs. A state saved by another device that this version cannot read, or a newer vault, is reported with the required version instead of a vague error.
 
 Recent releases also brought:
 
+- **0.45** – sync keeps vault fields from newer versions: a device accepts states with fields it does not know yet and keeps them when it saves and syncs.
 - **0.44** – “Close view with connections” ends all sessions of a view with at most one prompt.
 - **0.43** – a workspace switcher with one active workspace, “changed” marker, Save / Save as, a guard before switching, a manager to rename, duplicate and delete, workspace colors and the connections of each workspace at a glance.
 - **0.42** – folders with their own icon (20 to choose from) and color.

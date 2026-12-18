@@ -4,6 +4,12 @@ All notable changes to Shellherd (called Terminus up to 0.9.0). Version numbers 
 MAJOR for incompatible changes (e.g. to the vault format), MINOR for new features, PATCH for bug fixes.
 Every version needs a section `## [x.y.z] – YYYY-MM-DD` here; the build fails otherwise.
 
+## [0.46.0] – 2026-12-18
+
+- New: App and server state their minimum version. A server can require a minimum app version (`SHELLHERD_SERVER_MIN_CLIENT`); an app that is too old then reports “This server requires Shellherd x.y.z or newer”. A new app reports a server that is too old with the image version it needs. If another device saves a state this version cannot read, the sync names the required version instead of “unreadable objects”; the same applies when opening a newer vault. After signing in, the sync dialog shows the server version.
+- Note on sync: Devices with Shellherd 0.45 or older send no version; if a server requires 0.46.0 or newer, they see a connection error. This version itself is not a break: it locks out nobody that 0.45 served.
+- Deprecated: One of the next versions changes the sync and thereby breaks older clients. Planned are (A) password enrollment per user closes after the first device, and deleted objects go to a trash; (B) only states of known, confirmed devices are taken over; (C) “Remove device” renews the sync key and distributes it per device. Older clients will then need a minimum version, and servers and devices before 0.46 are no longer served. Bring all devices and the server image to 0.46 beforehand; from then on each side says which version is missing.
+
 ## [0.45.0] – 2026-12-18
 
 - Changed: Vault sync now accepts states with fields this version does not know and keeps them unchanged when merging, saving and uploading. New optional vault fields of later versions no longer break the sync.
