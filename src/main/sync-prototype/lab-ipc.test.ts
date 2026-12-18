@@ -162,14 +162,14 @@ it('adds the device to the sync context and routes key rotation and import to th
   const info = { serverId: 's', namespace: 'n' } as never; const signal = new AbortController().signal; const sessions = {} as never;
   const device = { id: 'd' } as never;
   sync.rotateSyncKey.mockResolvedValue({ recoveryCode: 'c' }); sync.synchronizeVault.mockResolvedValue({}); sync.importSyncedVault.mockResolvedValue({});
-  const host = buildSyncLabHost({ probeSyncServer: vi.fn() }, { AccountStore: vi.fn() as never }, { sessions }) as unknown as { syncVault: (...a: unknown[]) => Promise<unknown> };
+  const host = buildSyncLabHost({ probeSyncServer: vi.fn() }, { AccountStore: vi.fn() as never }, { sessions, appVersion: '0.46.0' }) as unknown as { syncVault: (...a: unknown[]) => Promise<unknown> };
   expect(await host.syncVault(driver, info, signal, { kind: 'rotateKey' }, device)).toEqual({ recoveryCode: 'c' });
-  expect(sync.rotateSyncKey.mock.calls[0][2]).toEqual({ serverId: 's', namespace: 'n', device });
+  expect(sync.rotateSyncKey.mock.calls[0][2]).toEqual({ serverId: 's', namespace: 'n', device, appVersion: '0.46.0' });
   await host.syncVault(driver, info, signal, { kind: 'synchronize', recoveryCode: 'abc' }, device);
-  expect(sync.synchronizeVault.mock.calls[0][2]).toEqual({ serverId: 's', namespace: 'n', device });
+  expect(sync.synchronizeVault.mock.calls[0][2]).toEqual({ serverId: 's', namespace: 'n', device, appVersion: '0.46.0' });
   expect(sync.synchronizeVault.mock.calls[0][4]).toEqual({ keepLocalRevision: undefined, recoveryCode: 'abc', inviteCode: undefined });
   await host.syncVault(driver, info, signal, { kind: 'importVault', password: 'p', recoveryCode: 'rc' }, device);
-  expect(sync.importSyncedVault.mock.calls[0].slice(2, 5)).toEqual([{ serverId: 's', namespace: 'n', device }, { recoveryCode: 'rc' }, 'p']);
+  expect(sync.importSyncedVault.mock.calls[0].slice(2, 5)).toEqual([{ serverId: 's', namespace: 'n', device, appVersion: '0.46.0' }, { recoveryCode: 'rc' }, 'p']);
 });
 it('dispatches the device-key requests to the host', async () => {
   const { host, handler } = register();
@@ -190,9 +190,9 @@ it('routes invites and the held enrollment code to the core', async () => {
   const device = { id: 'd' } as never;
   sync.createInvite.mockResolvedValue({ code: 'c', enrollSecret: 'e', keyboxId: 'k' });
   sync.importSyncedVault.mockResolvedValue({}); sync.synchronizeVault.mockResolvedValue({});
-  const host = buildSyncLabHost({ probeSyncServer: vi.fn() }, { AccountStore: vi.fn() as never }, { sessions: {} as never }) as unknown as { syncVault: (...a: unknown[]) => Promise<unknown> };
+  const host = buildSyncLabHost({ probeSyncServer: vi.fn() }, { AccountStore: vi.fn() as never }, { sessions: {} as never, appVersion: '0.46.0' }) as unknown as { syncVault: (...a: unknown[]) => Promise<unknown> };
   expect(await host.syncVault(driver, info, signal, { kind: 'createInvite', origin: 'https://x.example' }, device)).toEqual({ code: 'c', enrollSecret: 'e', keyboxId: 'k' });
-  expect(sync.createInvite.mock.calls[0].slice(2, 5)).toEqual([{ serverId: 's', namespace: 'n', device }, 'https://x.example', signal]);
+  expect(sync.createInvite.mock.calls[0].slice(2, 5)).toEqual([{ serverId: 's', namespace: 'n', device, appVersion: '0.46.0' }, 'https://x.example', signal]);
   await host.syncVault(driver, info, signal, { kind: 'importVault', password: 'p', inviteCode: 'ic' }, device);
   expect(sync.importSyncedVault.mock.calls[0].slice(3, 5)).toEqual([{ inviteCode: 'ic' }, 'p']);
   await host.syncVault(driver, info, signal, { kind: 'synchronize', inviteCode: 'ic' }, device);
@@ -201,13 +201,13 @@ it('routes invites and the held enrollment code to the core', async () => {
 it('passes the trusted fetch to both modules and the automatic flag to the core', async () => {
   const fetch = vi.fn(); const trust = { beginAttempt: vi.fn(), rejectionSince: vi.fn(), pinned: vi.fn(), pin: vi.fn(), fetch };
   const probeSyncServer = vi.fn(async () => ({ serverUrl: 'u', serverId: 's', namespace: 'n' })); const AccountStore = vi.fn();
-  const host = buildSyncLabHost({ probeSyncServer }, { AccountStore: AccountStore as never }, { sessions: {} as never }, trust) as unknown as {
+  const host = buildSyncLabHost({ probeSyncServer }, { AccountStore: AccountStore as never }, { sessions: {} as never, appVersion: '0.46.0' }, trust) as unknown as {
     probe: (u: string, p: boolean, s: AbortSignal) => Promise<unknown>; accountFactory: (i: unknown, s: AbortSignal) => unknown; syncVault: (...a: unknown[]) => Promise<unknown> };
   const signal = new AbortController().signal;
   await host.probe('https://x.example', false, signal);
   expect(probeSyncServer).toHaveBeenCalledWith('https://x.example', { allowLoopbackHttp: true, allowPrivateHttp: false, signal, fetch });
   host.accountFactory({ serverId: 's' }, signal);
-  expect(AccountStore).toHaveBeenCalledWith({ serverId: 's' }, { signal, fetch });
+  expect(AccountStore).toHaveBeenCalledWith({ serverId: 's' }, { signal, fetch, clientVersion: '0.46.0' });
   sync.synchronizeVault.mockResolvedValue({});
   await host.syncVault({ list: async () => [], get: async () => 'w', put: async () => 'id' }, {} as never, signal, { kind: 'synchronize', automatic: true }, undefined);
   expect(sync.synchronizeVault.mock.calls[0][4]).toMatchObject({ automatic: true });

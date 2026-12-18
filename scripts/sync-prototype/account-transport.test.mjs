@@ -365,3 +365,84 @@ describe('admin calls', () => {
     await expect(new AccountStore(info()).adminUser(identity, { username: 'a', action: 'enable' })).rejects.toThrow();
   });
 });
+
+describe('client version header', () => {
+  const secret = '7'.repeat(64); const hex = '5'.repeat(32);
+  const answerAll = call => {
+    const p = call.url.pathname;
+    if (p === '/v1/challenge') return json({ nonce });
+    if (p === '/v1/session') return json({ token, expiresAt: 99, device: identity.id });
+    if (p === '/v1/users') return json(created({ namespace }), 201);
+    if (p === '/v1/devices' && call.options.method === 'POST') return json({ device: { id: identity.id, name: 'Laptop', enrolledAt: 5, ephemeral: false }, username: 'demo' });
+    if (p === '/v1/invites') return json({ expiresAt: 5 });
+    return json({ objects: [] });
+  };
+  it('rejects an invalid clientVersion', () => {
+    for (const bad of ['1.2', '01.0.0', '', 5]) expect(() => new AccountStore(info(), { clientVersion: bad })).toThrow();
+    expect(() => new AccountStore(info(), { clientVersion: '0.46.0' })).not.toThrow();
+    expect(() => new AccountStore(info(), { clientVersion: undefined })).not.toThrow();
+  });
+  it('sends no header without the option', async () => {
+    route(answerAll);
+    const store = new AccountStore(info()); await store.openSession(identity); await store.list();
+    expect(calls.length).toBeGreaterThan(2);
+    for (const call of calls) expect(Object.keys(call.options.headers ?? {})).not.toContain('x-shellherd-client');
+  });
+  it('sends the header on every call site with the option', async () => {
+    route(answerAll);
+    const store = new AccountStore(info(), { clientVersion: '0.46.0' });
+    await store.createAccount(identity, { kind: 'setup', secret: hex, username: 'alice', password: 'p'.repeat(20), name: 'Laptop', ephemeral: false });
+    await store.enroll(identity, { username: 'alice', password: 'pw', name: 'Laptop', ephemeral: false });
+    await store.enrollWithInvite(identity, { secret, name: 'Laptop', ephemeral: false });
+    await store.openSession(identity); // challenge + session
+    await store.list(); // request
+    await store.invite(identity, { secret, object: null }); // signed + challenge
+    const paths = calls.map(call => call.url.pathname);
+    for (const path of ['/v1/users', '/v1/devices', '/v1/challenge', '/v1/session', '/v1/invites']) expect(paths).toContain(path);
+    expect(calls).toHaveLength(8);
+    for (const call of calls) expect(call.options.headers['x-shellherd-client']).toBe('0.46.0');
+  });
+  it('probe sends no header', async () => {
+    route(() => json({ service: 'shellherd-sync-prototype', protocol: 1, serverId, namespace, maxObjectBytes: 1048576, origin }));
+    await probeSyncServer(origin + '/', { allowLoopbackHttp: true });
+    expect(Object.keys(calls[0].options.headers ?? {})).not.toContain('x-shellherd-client');
+  });
+});
+
+describe('serverVersion in the session answer', () => {
+  const open = async extra => { route(call => call.url.pathname === '/v1/challenge' ? json({ nonce }) : json({ token, expiresAt: 99, device: identity.id, ...extra })); return new AccountStore(info()).openSession(identity); };
+  it('passes a valid version and ignores a missing or invalid one', async () => {
+    expect((await open({ serverVersion: '0.46.0' })).serverVersion).toBe('0.46.0');
+    expect('serverVersion' in await open({})).toBe(false);
+    for (const bad of ['1.2', 5, '0.46.0-x', null]) expect('serverVersion' in await open({ serverVersion: bad })).toBe(false);
+  });
+});
+
+describe('probe minClient and clientVersion', () => {
+  const base = { service: 'shellherd-sync-prototype', protocol: 1, serverId, namespace, maxObjectBytes: 1048576, origin };
+  const probe = extra => { route(() => json({ ...base, ...extra })); return probeSyncServer(origin + '/', { allowLoopbackHttp: true }); };
+  it('reads both, treats old answers as absent and ignores an invalid minClient', async () => {
+    expect(await probe({ clientVersion: true, minClient: '0.47.0' })).toMatchObject({ clientVersion: true, minClient: '0.47.0' });
+    const old = await probe({}); expect(old.clientVersion).toBe(false); expect('minClient' in old).toBe(false);
+    for (const bad of ['0.47', 5, '01.0.0']) expect('minClient' in await probe({ minClient: bad })).toBe(false);
+    expect((await probe({ clientVersion: 'yes' })).clientVersion).toBe(false);
+  });
+});
+
+describe('426 body', () => {
+  const reject = (body, headers = { 'content-type': 'application/json' }, status = 426) => { route(() => new Response(body, { status, headers })); return probeSyncServer(origin + '/', { allowLoopbackHttp: true }).catch(error => error); };
+  it('carries a valid minClient on the error', async () => {
+    const error = await reject(JSON.stringify({ error: 'client-too-old', minClient: '0.47.0' }));
+    expect(error.status).toBe(426); expect(error.minClient).toBe('0.47.0');
+  });
+  it('ignores an invalid version, a wrong content type, a large body and bad JSON', async () => {
+    expect((await reject(JSON.stringify({ minClient: '1.2' }))).minClient).toBeUndefined();
+    expect((await reject(JSON.stringify({ minClient: '0.47.0' }), { 'content-type': 'text/plain' })).minClient).toBeUndefined();
+    expect((await reject(JSON.stringify({ minClient: '0.47.0', pad: 'x'.repeat(300) }))).minClient).toBeUndefined();
+    const bad = await reject('{nope'); expect(bad.status).toBe(426); expect(bad.minClient).toBeUndefined();
+  });
+  it('does not read the body of other statuses', async () => {
+    const error = await reject(JSON.stringify({ minClient: '0.47.0' }), { 'content-type': 'application/json' }, 400);
+    expect(error.status).toBe(400); expect(error.minClient).toBeUndefined();
+  });
+});

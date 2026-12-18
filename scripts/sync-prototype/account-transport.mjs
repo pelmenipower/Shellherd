@@ -1,6 +1,7 @@
 // Enrolled-device sessions transport encrypted sync objects; the server never sees the Vault password.
 import { createHash, sign } from 'node:crypto';
 import { boundedJson } from './http-common.mjs';
+import { isVersion } from '../../src/shared/version-compare.mjs';
 import { normalizeSyncServerUrl } from '../../src/shared/sync-server-url.mjs';
 import { isDeviceName } from './device-name.mjs';
 import { enrollmentBody, sessionProof, requestProofV3, signingKeyOf } from './device-proof.mjs';
@@ -21,10 +22,15 @@ export class AccountStore {
   #token; #closed = false; #vaultFixed = false;
   /** Storage namespace of the signed-in user; the server namespace until a session or account answer names another. */
   vault;
-  constructor(info, { signal, fetch: fetchImpl } = {}) {
+  #clientVersion;
+  constructor(info, { signal, fetch: fetchImpl, clientVersion } = {}) {
+    check(clientVersion === undefined || isVersion(clientVersion));
+    this.#clientVersion = clientVersion;
     check(normalizeSyncServerUrl(info.serverUrl, { loopback: true, private: true }) === info.serverUrl && info.authentication === 'enrolled-device' && info.deviceSessions === true && HEX64.test(info.serverId) && /^[a-zA-Z0-9_-]{1,100}$/.test(info.namespace));
     this.info = info; this.signal = signal; this.fetch = fetchImpl; this.origin = new URL(info.serverUrl).origin; this.vault = info.namespace;
   }
+  /** Every request but the anonymous probe carries the app version, only when the main process passed one. */
+  #headers(extra = {}) { return this.#clientVersion === undefined ? extra : { ...extra, 'x-shellherd-client': this.#clientVersion }; }
   #setVault(namespace) {
     check(typeof namespace === 'string' && NAMESPACE.test(namespace) && (!this.#vaultFixed || namespace === this.vault));
     this.vault = namespace; this.#vaultFixed = true;
@@ -34,7 +40,7 @@ export class AccountStore {
     check(!this.#closed && this.#token && !this.signal?.aborted && (body === undefined || typeof body === 'string'));
     const nonce = await this.#challenge();
     const signature = sign(null, Buffer.from(requestProofV3(this.info.serverId, this.info.namespace, this.origin, method, path, nonce, identity.id, body === undefined ? EMPTY_SHA : sha(body))), identity.signingKey).toString('base64');
-    return boundedJson(new URL(path, this.info.serverUrl), { method, signal: this.signal, headers: { authorization: `Bearer ${this.#token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }), 'x-shellherd-device': identity.id, 'x-shellherd-nonce': nonce, 'x-shellherd-signature': signature }, ...(body === undefined ? {} : { body }) }, maxBytes, undefined, this.fetch);
+    return boundedJson(new URL(path, this.info.serverUrl), { method, signal: this.signal, headers: this.#headers({ authorization: `Bearer ${this.#token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }), 'x-shellherd-device': identity.id, 'x-shellherd-nonce': nonce, 'x-shellherd-signature': signature }), ...(body === undefined ? {} : { body }) }, maxBytes, undefined, this.fetch);
   }
   async createAccount(identity, { kind, secret, username, password, name, ephemeral }) {
     check(!this.#closed && !this.signal?.aborted);
@@ -42,7 +48,7 @@ export class AccountStore {
       && typeof password === 'string' && password.length >= 20 && password.length <= 1024 && typeof ephemeral === 'boolean');
     const body = enrollmentBody(this.info.serverId, this.info.namespace, this.origin, identity.id, identity.signingPublicKey, identity.publicKey, name);
     const enrollment = [JSON.parse(body), sign(null, Buffer.from(body), identity.signingKey).toString('base64')];
-    const result = await boundedJson(new URL('v1/users', this.info.serverUrl), { method: 'POST', signal: this.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ [kind]: secret, username, password, enrollment, ephemeral }) }, 4096, undefined, this.fetch);
+    const result = await boundedJson(new URL('v1/users', this.info.serverUrl), { method: 'POST', signal: this.signal, headers: this.#headers({ 'content-type': 'application/json' }), body: JSON.stringify({ [kind]: secret, username, password, enrollment, ephemeral }) }, 4096, undefined, this.fetch);
     const { device } = result ?? {};
     check(!this.#closed && !this.signal?.aborted && exactKeys(result, 'device,namespace,role,username') && result.username === username && ROLES.includes(result.role)
       && typeof result.namespace === 'string' && NAMESPACE.test(result.namespace) && (!this.#vaultFixed || result.namespace === this.vault)
@@ -55,7 +61,7 @@ export class AccountStore {
     check(typeof username === 'string' && /^[a-zA-Z0-9_.-]{1,64}$/.test(username) && typeof password === 'string' && password.length > 0 && password.length <= 1024 && typeof ephemeral === 'boolean');
     const body = enrollmentBody(this.info.serverId, this.info.namespace, this.origin, identity.id, identity.signingPublicKey, identity.publicKey, name);
     const enrollment = [JSON.parse(body), sign(null, Buffer.from(body), identity.signingKey).toString('base64')];
-    const { device } = await boundedJson(new URL('v1/devices', this.info.serverUrl), { method: 'POST', signal: this.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username, password, enrollment, ephemeral }) }, 4096, undefined, this.fetch);
+    const { device } = await boundedJson(new URL('v1/devices', this.info.serverUrl), { method: 'POST', signal: this.signal, headers: this.#headers({ 'content-type': 'application/json' }), body: JSON.stringify({ username, password, enrollment, ephemeral }) }, 4096, undefined, this.fetch);
     check(!this.#closed && !this.signal?.aborted && device && typeof device === 'object' && device.id === identity.id && isDeviceName(device.name) && Number.isSafeInteger(device.enrolledAt) && typeof device.ephemeral === 'boolean');
     return { id: device.id, name: device.name, enrolledAt: device.enrolledAt, ephemeral: device.ephemeral };
   }
@@ -64,7 +70,7 @@ export class AccountStore {
     check(typeof secret === 'string' && HEX64.test(secret) && typeof ephemeral === 'boolean');
     const body = enrollmentBody(this.info.serverId, this.info.namespace, this.origin, identity.id, identity.signingPublicKey, identity.publicKey, name);
     const enrollment = [JSON.parse(body), sign(null, Buffer.from(body), identity.signingKey).toString('base64')];
-    const { device, username } = await boundedJson(new URL('v1/devices', this.info.serverUrl), { method: 'POST', signal: this.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enrollment, invite: secret, ephemeral }) }, 4096, undefined, this.fetch);
+    const { device, username } = await boundedJson(new URL('v1/devices', this.info.serverUrl), { method: 'POST', signal: this.signal, headers: this.#headers({ 'content-type': 'application/json' }), body: JSON.stringify({ enrollment, invite: secret, ephemeral }) }, 4096, undefined, this.fetch);
     check(!this.#closed && !this.signal?.aborted && device && typeof device === 'object' && device.id === identity.id && isDeviceName(device.name) && Number.isSafeInteger(device.enrolledAt) && typeof device.ephemeral === 'boolean' && typeof username === 'string' && /^[a-zA-Z0-9_.-]{1,64}$/.test(username));
     return { id: device.id, name: device.name, enrolledAt: device.enrolledAt, ephemeral: device.ephemeral, username };
   }
@@ -74,14 +80,14 @@ export class AccountStore {
     check(!this.#closed && !this.signal?.aborted && Number.isSafeInteger(result.expiresAt)); return { expiresAt: result.expiresAt };
   }
   async #challenge() {
-    const { nonce } = await boundedJson(new URL('v1/challenge', this.info.serverUrl), { signal: this.signal }, 4096, undefined, this.fetch);
+    const { nonce } = await boundedJson(new URL('v1/challenge', this.info.serverUrl), { signal: this.signal, headers: this.#headers() }, 4096, undefined, this.fetch);
     check(!this.#closed && !this.signal?.aborted && HEX64.test(nonce)); return nonce;
   }
   async openSession(identity) {
     check(!this.#closed && !this.signal?.aborted);
     const nonce = await this.#challenge();
     const signature = sign(null, Buffer.from(sessionProof(this.info.serverId, this.info.namespace, this.origin, nonce, identity.id)), identity.signingKey).toString('base64');
-    const result = await boundedJson(new URL('v1/session', this.info.serverUrl), { method: 'POST', signal: this.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: identity.id, nonce, signature }) }, 4096, undefined, this.fetch);
+    const result = await boundedJson(new URL('v1/session', this.info.serverUrl), { method: 'POST', signal: this.signal, headers: this.#headers({ 'content-type': 'application/json' }), body: JSON.stringify({ device: identity.id, nonce, signature }) }, 4096, undefined, this.fetch);
     check(!this.#closed && !this.signal?.aborted && typeof result.token === 'string' && HEX64.test(result.token) && Number.isSafeInteger(result.expiresAt) && result.device === identity.id);
     // Old servers send no namespace: their storage namespace is the server namespace.
     const namespace = result.namespace ?? this.info.namespace;
@@ -89,7 +95,7 @@ export class AccountStore {
     check(result.role === undefined || ROLES.includes(result.role));
     this.#setVault(namespace);
     this.#token = result.token;
-    return { signedIn: true, expiresAt: result.expiresAt, device: result.device, namespace, ...(result.username === undefined ? {} : { username: result.username }), ...(result.role === undefined ? {} : { role: result.role }) };
+    return { signedIn: true, expiresAt: result.expiresAt, device: result.device, namespace, ...(result.username === undefined ? {} : { username: result.username }), ...(result.role === undefined ? {} : { role: result.role }), ...(isVersion(result.serverVersion) ? { serverVersion: result.serverVersion } : {}) };
   }
   async devices() {
     const { devices } = await this.request('GET', '/v1/devices');
@@ -153,7 +159,7 @@ export class AccountStore {
   async request(method, path, body, timeoutMs) {
     check(!this.#closed && this.#token && !this.signal?.aborted);
     check(typeof path === 'string' && path.startsWith('/v1/') && new URL(path, this.info.serverUrl).origin === new URL(this.info.serverUrl).origin);
-    return boundedJson(new URL(path, this.info.serverUrl), { method, signal: this.signal, headers: { authorization: `Bearer ${this.#token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, ...(body === undefined ? {} : { body }) }, undefined, timeoutMs, this.fetch);
+    return boundedJson(new URL(path, this.info.serverUrl), { method, signal: this.signal, headers: this.#headers({ authorization: `Bearer ${this.#token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) }), ...(body === undefined ? {} : { body }) }, undefined, timeoutMs, this.fetch);
   }
   async list() {
     const { objects } = await this.request('GET', `/v1/vaults/${this.vault}/objects`);
