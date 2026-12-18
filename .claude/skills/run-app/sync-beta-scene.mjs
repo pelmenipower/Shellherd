@@ -10,6 +10,7 @@
 //   3 sync-beta-chip        header chip "attention" after the automatic run at unlock (certificate not trusted)
 //   4 sync-beta-cert        click on the chip → dialog with the certificate step (fingerprint = the fingerprint of the generated certificate)
 //   5 sync-beta-offline     header chip "offline" (link to a closed port)
+//   (after 4d: sync-beta-client-too-old and sync-beta-server-too-old, chip title and dialog text with the version; 0 account requests after minClient)
 //   (Linux only, before 1: sync-beta-unavailable, the locked checkbox)
 // B4 proof (rejection → certificate step → confirm → connect → close → reopen without a prompt) and the 302 proof run on the way.
 // Usage: node .claude/skills/run-app/sync-beta-scene.mjs
@@ -87,7 +88,7 @@ const KEYSTORE_STANDIN = `const s = electron.safeStorage;
 
 // --- fakes ---------------------------------------------------------------------------------------------------------------------------
 
-const INFO = origin => JSON.stringify({ service: 'shellherd-sync-prototype', protocol: 1, serverId: 'ab'.repeat(32), namespace: 'sync-beta-scene', maxObjectBytes: 1048576, origin, deviceEnrollment: true, authentication: 'enrolled-device', deviceSessions: true, invites: true, objectEpochs: true });
+const INFO = (origin, extra = {}) => JSON.stringify({ service: 'shellherd-sync-prototype', protocol: 1, serverId: 'ab'.repeat(32), namespace: 'sync-beta-scene', maxObjectBytes: 1048576, origin, deviceEnrollment: true, authentication: 'enrolled-device', deviceSessions: true, invites: true, objectEpochs: true, ...extra });
 
 function makeCertificate(dir) {
   const openssl = findOpenssl();
@@ -256,6 +257,27 @@ Scene-Gerät`);
   if (await evaluate(`document.querySelector(${JSON.stringify(chip('attention'))}).title`) !== TEXT.notEnrolled) throw new Fail('Chip: der Titel nennt „nicht angemeldet“ nicht');
   log('4d: Auto-Lauf mit dem gemerkten Pin: Phase attention, Grund notEnrolled');
 
+  // Too old: client (minClient above the app) and server (no invites = before 0.34.0). Both stop at the probe, before any account request.
+  const tooOld = async (step, extra, reason, version, shotName) => {
+    servers.infoExtra = extra;
+    await unlockAgain(filePath);
+    await waitFor(`${step}: Phase attention mit Grund ${reason}`, `window.desktopApi.syncStatus().then(s => s.vault?.phase === 'attention' && s.vault.reason === ${JSON.stringify(reason)})`, 30000);
+    const expected = de.errors[reason].replace('{{version}}', version);
+    if (await evaluate(`document.querySelector(${JSON.stringify(chip('attention'))}).title`) !== expected) throw new Fail(`${step}: der Chip-Titel ist nicht „${expected}“`);
+    await click(chip('attention'));
+    const alert = `${DIALOG} .field-error[role=alert]`;
+    await waitFor(`${step}: Dialog zeigt den Text`, `${has(alert)} && document.querySelector(${JSON.stringify(alert)}).textContent.trim() === ${JSON.stringify(expected)}`, 30000);
+    await shot(shotName);
+    await closeDialog();
+    log(`${step}: Chip und Dialog nennen ${version}`);
+  };
+  await tooOld('Client zu alt', { clientVersion: true, minClient: '99.0.0' }, 'syncClientTooOld', '99.0.0', 'sync-beta-client-too-old');
+  const afterClientCheck = servers.afterMinClient.length;
+  await tooOld('Server zu alt', { invites: undefined }, 'syncServerTooOld', '0.34.0', 'sync-beta-server-too-old');
+  servers.infoExtra = {};
+  if (afterClientCheck !== 0) throw new Fail(`minClient: ${afterClientCheck} Anfragen außer /v1/info (${servers.afterMinClient.join(', ')}), erwartet 0`);
+  log('minClient: 0 Anfragen außer /v1/info, die Probe stoppt vor der ersten Kontoanfrage');
+
   // K13 (c): a server that answers /v1/info with 302 must end as "connection"; the redirect is never followed.
   const redirect = await evaluate(`(async () => { const clientId = crypto.randomUUID(); const reply = await window.desktopApi.syncLabAction({ kind: 'connect', clientId, serverUrl: ${JSON.stringify(servers.redirectUrl)} }); await window.desktopApi.syncLabAction({ kind: 'close', clientId }); return reply; })()`);
   if (redirect.ok || redirect.code !== 'connection') throw new Fail(`302: erwartet connection, erhalten ${JSON.stringify(redirect)}`);
@@ -284,15 +306,16 @@ async function cleanup() {
 }
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'shellherd-sync-beta-'));
-const servers = { redirectHits: { info: 0, elsewhere: 0 }, postHits: [] };
+const servers = { infoExtra: {}, afterMinClient: [], redirectHits: { info: 0, elsewhere: 0 }, postHits: [] };
 let tlsServer; let redirectServer;
 let code = 0;
 try {
   const { key, cert } = makeCertificate(directory);
   servers.fingerprint = new X509Certificate(cert).fingerprint256;
   tlsServer = https.createServer({ key, cert }, (request, response) => {
-    if (request.url === '/v1/info') { response.writeHead(200, { 'content-type': 'application/json' }); response.end(INFO(`https://127.0.0.1:${tlsServer.address().port}`)); }
+    if (request.url === '/v1/info') { response.writeHead(200, { 'content-type': 'application/json' }); response.end(INFO(`https://127.0.0.1:${tlsServer.address().port}`, servers.infoExtra)); }
     else if (request.method === 'POST' && request.url === '/v1/devices') {
+      if (servers.infoExtra.minClient !== undefined) servers.afterMinClient.push(`${request.method} ${request.url}`);
       const chunks = [];
       request.on('data', chunk => chunks.push(chunk));
       request.on('end', () => {
@@ -301,7 +324,7 @@ try {
         response.writeHead(401, { 'content-type': 'application/json' }); response.end('{"error":"unauthorized"}');
       });
     }
-    else { response.writeHead(404); response.end(); }
+    else { if (servers.infoExtra.minClient !== undefined) servers.afterMinClient.push(`${request.method} ${request.url}`); response.writeHead(404); response.end(); }
   });
   tlsServer.on('tlsClientError', () => {}); // A rejected handshake is the point of the scene.
   servers.tlsUrl = `https://127.0.0.1:${await listen(tlsServer)}/`;
