@@ -180,14 +180,33 @@ describe('VaultSessionManager', () => {
     } finally { manager.lock(); }
   });
 
-  it('drops unknown fields from the session vault on save', async () => {
+  it('keeps unknown fields in the session vault on save', async () => {
     const { filePath, password } = await createTestVault();
     const manager = new VaultSessionManager();
     try {
       const { vault } = await manager.unlock(filePath, password);
       const saved = await manager.save({ ...vault, unknownField: 1 } as Vault, 1);
-      expect(saved.vault).not.toHaveProperty('unknownField');
-      expect(manager.getSnapshot().vault).not.toHaveProperty('unknownField');
+      expect(saved.vault).toHaveProperty('unknownField', 1);
+      expect(manager.getSnapshot().vault).toHaveProperty('unknownField', 1);
+    } finally { manager.lock(); }
+  });
+
+  it('re-adds what the editor dropped on save, but never a revoked declared field', async () => {
+    const { filePath, password } = await createTestVault();
+    const manager = new VaultSessionManager();
+    try {
+      const { vault } = await manager.unlock(filePath, password);
+      const withFuture = { ...vault, future: { a: 1 }, nodes: [{ id: 'connection-dev-api', type: 'connection', protocol: 'ssh', name: 'K', host: 'h', port: 22, tags: [], comment: 'c', future: 'n', authentication: { method: 'agent' } }] } as unknown as Vault;
+      const first = await manager.save(withFuture, 1);
+      const edited = { ...first.vault, nodes: [{ id: 'connection-dev-api', type: 'connection', protocol: 'ssh', name: 'K2', host: 'h', port: 22, tags: [], authentication: { method: 'agent' } }] } as unknown as Vault;
+      delete (edited as unknown as Record<string, unknown>).future;
+      const second = await manager.save(edited, first.revision);
+      expect(second.vault).toHaveProperty('future', { a: 1 });
+      expect(second.vault.nodes[0]).toMatchObject({ name: 'K2', future: 'n' });
+      expect(second.vault.nodes[0]).not.toHaveProperty('comment');
+      manager.lock();
+      const reopened = await manager.unlock(filePath, password);
+      expect(reopened.vault).toHaveProperty('future', { a: 1 });
     } finally { manager.lock(); }
   });
 

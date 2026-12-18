@@ -172,16 +172,15 @@ describe('experimental real Vault three-way adapter', () => {
       const v = fixture(); v.workspaces[0].color = '#60a5fa';
       expect(materializeVault(portable(v), splitVaultForSync(v).local).vault).toEqual(v);
     });
-    it('rejects unknown workspace fields as a 0.42 device sees the colour', () => {
+    it('keeps unknown workspace fields as a 0.45 device sees a later version', () => {
       const v = fixture(); (v.workspaces[0] as unknown as Record<string, unknown>).badge = 'x';
-      expect(() => portable(v)).toThrow(/Unsupported/);
+      expect(portable(v).document.workspaces).toMatchObject([{ badge: 'x' }]);
+      expect(materializeVault(portable(v), splitVaultForSync(v).local).vault).toEqual(v);
     });
   });
 
-  it('rejects unknown fields, duplicates, foreign Vaults, excessive nesting and broken source references', () => {
-    const b = fixture(); const unknown = structuredClone(b) as Vault & { futureSecrets: string };
-    unknown.futureSecrets = 'MUST_NOT_BE_SILENTLY_DROPPED';
-    expect(() => portable(unknown)).toThrow('Unsupported');
+  it('rejects duplicates, foreign Vaults, excessive nesting and broken source references', () => {
+    const b = fixture();
     const duplicate = structuredClone(b); duplicate.nodes.push(structuredClone(ssh(b)));
     expect(() => portable(duplicate)).toThrow();
     const foreign = fixture(); foreign.id = 'different-vault'; expect(() => merge(b, foreign, b)).toThrow('identity');
@@ -393,12 +392,181 @@ describe('local parts survive a sync (R-KS-4, regression: toolbar and start comm
     const styled = structuredClone(b); Object.assign(find(styled, 'other'), { icon: 'star', color: '#60a5fa' });
     expect(materializeVault(portable(styled), splitVaultForSync(styled).local).vault).toEqual(styled);
   });
-  it('documents R3: a folder with fields the schema does not know cannot be validated (as older clients see icon/color)', () => {
+  it('keeps a folder field the schema does not know, but still refuses an icon value it does not know', () => {
     const v = fixture();
     Object.assign(find(v, 'other'), { badge: 'x' });
-    expect(() => portable(v)).toThrow('Unsupported');
+    expect(find(materializeVault(portable(v)).vault!, 'other')).toMatchObject({ badge: 'x' });
     const w = fixture(); Object.assign(find(w, 'other'), { icon: 'rocket' });
     expect(() => validatePortableVault(w as never)).toThrow('Unsupported');
     expect(() => portable(w)).toThrow('Unsupported');
+  });
+});
+
+/** A vault from a later version: unknown fields on every level the sync touches. */
+function futureVault(): Vault {
+  const v = fixture();
+  const add = (target: unknown, extra: Record<string, unknown>) => Object.assign(target as object, extra);
+  add(v, { futureRoot: { a: [1, 2] } });
+  add(v.settings, { futureSettings: 1 });
+  add(find(v, 'other'), { futureFolder: 'f' });
+  add(ssh(v), { futureNode: { deep: true } });
+  add(ssh(v).authentication, { futureAuth: 'a' });
+  add(v.workspaces[0], { futureWorkspace: 'w' });
+  add(v.workspaces[0].layout, { futurePane: 1 });
+  return v;
+}
+
+describe('unknown fields from a later version (compatibility rule 6)', () => {
+  it('accepts them, keeps them in the portable form and restores them unchanged', () => {
+    const v = futureVault(); const split = splitVaultForSync(v);
+    expect(() => validatePortableVault(split.portable)).not.toThrow();
+    expect(split.portable.document).toMatchObject({ futureRoot: { a: [1, 2] }, settings: { futureSettings: 1 } });
+    const restored = materializeVault(split.portable, split.local);
+    expect(restored.vault).toEqual(v);
+    expect(materializeVault(split.portable).needsApproval).not.toContain('futureNode');
+  });
+  it('(1) merges an unknown node field added on one side with a rename on the other', () => {
+    const b = fixture(); const l = structuredClone(b); const r = structuredClone(b);
+    Object.assign(ssh(r), { future: 1 }); ssh(l).name = 'Renamed';
+    const result = merge(b, l, r);
+    expect(result.conflicts).toEqual([]);
+    expect(ssh(materializeVault(result.portable!).vault!)).toMatchObject({ future: 1, name: 'Renamed' });
+  });
+  it('(2) reports an unknown field against a host change as a configuration conflict and resolves per side', () => {
+    const b = fixture(); const l = structuredClone(b); const r = structuredClone(b);
+    ssh(l).host = 'left.invalid'; Object.assign(ssh(r), { future: 1 });
+    expect(merge(b, l, r).conflicts).toContainEqual({ scope: 'node', id: 'connection-dev-api', field: 'configuration-or-move' });
+    const pick = (side: 'left' | 'right') => ssh(materializeVault(resolveVaultConfigurationConflicts(portable(b), portable(l), portable(r), [{ id: ssh(b).id, side }])).vault!);
+    expect(pick('left')).not.toHaveProperty('future');
+    expect(pick('right')).toMatchObject({ future: 1 });
+  });
+  it('(3) removes an unknown node field the other side deleted', () => {
+    const b = fixture(); Object.assign(ssh(b), { future: 1 });
+    const l = structuredClone(b); const r = structuredClone(b); delete (ssh(r) as unknown as Record<string, unknown>).future;
+    const result = merge(b, l, r);
+    expect(result.conflicts).toEqual([]);
+    expect(ssh(materializeVault(result.portable!).vault!)).not.toHaveProperty('future');
+  });
+  it('(4) reports a deleted node against an edit of its unknown field', () => {
+    const b = fixture(); const l = structuredClone(b); const r = structuredClone(b);
+    (l.nodes[0] as FolderNode).children = [ssh(l)]; Object.assign(ssh(r, 'db'), { future: 2 });
+    expect(merge(b, l, r).conflicts).toContainEqual({ scope: 'node', id: 'db', field: 'delete-edit' });
+  });
+  it('(5) merges an unknown root field with a rename of the vault', () => {
+    const b = fixture(); const l = structuredClone(b); const r = structuredClone(b);
+    Object.assign(r, { futureRoot: 'x' }); l.name = 'Left name';
+    const result = merge(b, l, r);
+    expect(result.conflicts).toEqual([]);
+    expect(materializeVault(result.portable!).vault).toMatchObject({ futureRoot: 'x', name: 'Left name' });
+  });
+  it('(6) treats an unknown settings field against a theme change as a settings conflict', () => {
+    const b = fixture(); const l = structuredClone(b); const r = structuredClone(b);
+    Object.assign(r.settings, { future: 1 }); l.settings.theme = l.settings.theme === 'dark' ? 'light' : 'dark';
+    expect(merge(b, l, r).conflicts).toContainEqual(expect.objectContaining({ scope: 'vault' }));
+  });
+  it('(7) merges an unknown workspace field with a colour and conflicts with a layout change', () => {
+    const b = fixture(); const l = structuredClone(b); const r = structuredClone(b);
+    Object.assign(r.workspaces[0], { future: 1 }); l.workspaces[0].color = '#60a5fa';
+    const ok = merge(b, l, r);
+    expect(ok.conflicts).toEqual([]);
+    expect(materializeVault(ok.portable!).vault!.workspaces[0]).toMatchObject({ future: 1, color: '#60a5fa' });
+    const layout = structuredClone(b);
+    if (layout.workspaces[0].layout.type === 'pane') layout.workspaces[0].layout.connectionIds.push('db');
+    expect(merge(b, layout, r).conflicts).toContainEqual(expect.objectContaining({ scope: 'workspace' }));
+  });
+  it('(8) treats an unknown authentication field as part of the core', () => {
+    const b = fixture(); const l = structuredClone(b); const r = structuredClone(b);
+    ssh(l).host = 'left.invalid'; Object.assign(ssh(r).authentication, { future: 1 });
+    expect(merge(b, l, r).conflicts).toContainEqual({ scope: 'node', id: 'connection-dev-api', field: 'configuration-or-move' });
+  });
+  it('keeps the limits of json() for unknown values', () => {
+    const big = fixture(); Object.assign(big, { future: 'x'.repeat(600 * 1024) });
+    expect(() => portable(big)).toThrow('limit');
+    const deep = fixture(); let nested: Record<string, unknown> = {}; Object.assign(deep, { future: nested });
+    for (let i = 0; i < 50; i++) { const next = {}; nested.n = next; nested = next; }
+    expect(() => portable(deep)).toThrow('limit');
+    const unsafe = JSON.parse(JSON.stringify(fixture())); unsafe.future = JSON.parse('{"__proto__":{"polluted":true}}');
+    expect(() => portable(unsafe)).toThrow('unsafe');
+  });
+  it('still rejects a value of a known enumeration it does not know', () => {
+    const v = fixture(); Object.assign(ssh(v), { icon: 'future-icon' });
+    expect(() => portable(v)).toThrow('Unsupported');
+  });
+  describe('release (K3)', () => {
+    const cluster = (kube: Record<string, unknown> = {}, node: Record<string, unknown> = {}): Vault => {
+      const v = fixture();
+      v.nodes.push({ id: 'cluster', type: 'connection', protocol: 'kubernetes', name: 'cluster', tags: [], accessHosts: ['db'], kubeconfig: { source: 'path', path: '/local/kube', ...kube }, production: false, readOnly: false, ...node } as VaultNode);
+      return v;
+    };
+    it('a changed unknown field in kubeconfig asks for approval and holds the node', () => {
+      const local = splitVaultForSync(cluster({ future: 1 })).local;
+      const view = materializeVault(portable(cluster({ future: 2 })), local);
+      expect(view.needsApproval).toEqual(['cluster']);
+      expect((find(view.vault!, 'cluster') as { disabled?: boolean }).disabled).toBe(true);
+    });
+    it('a changed unknown field at node level, in authentication or in rdp does not', () => {
+      const local = splitVaultForSync(rich()).local;
+      const changed = rich(); Object.assign(ssh(changed), { future: 1 }); Object.assign(ssh(changed).authentication, { future: 1 });
+      const view = materializeVault(portable(changed), local);
+      expect(view.needsApproval).toEqual([]);
+      expect(Object.hasOwn(ssh(view.vault!), 'disabled')).toBe(false);
+      const withRdp = fixture(); withRdp.nodes.push({ id: 'desktop', type: 'connection', protocol: 'rdp', name: 'desktop', tags: [], host: 'd.internal', port: 3389, rdp: { clipboard: false } });
+      const rdpLocal = splitVaultForSync(withRdp).local;
+      Object.assign((find(withRdp, 'desktop') as unknown as { rdp: object }).rdp, { future: 1 });
+      const rdpView = materializeVault(portable(withRdp), rdpLocal);
+      expect(rdpView.needsApproval).toEqual([]);
+      expect((find(rdpView.vault!, 'desktop') as { disabled?: boolean }).disabled).toBeUndefined();
+    });
+  });
+});
+
+describe('device area stays on the device', () => {
+  const withDevice = (): Vault => {
+    const v = fixture();
+    const add = (target: unknown, device: Record<string, unknown>) => Object.assign(target as object, { device });
+    add(v, { root: 1 }); add(find(v, 'other'), { folder: { a: [1] } }); add(ssh(v), { node: 'n' }); add(v.workspaces[0], { ws: true });
+    return v;
+  };
+  it('splits device at all four levels and restores it', () => {
+    const v = withDevice(); const split = splitVaultForSync(v);
+    expect(JSON.stringify(split.portable)).not.toContain('"device"');
+    expect(split.local.device?.fields).toEqual({ device: { root: 1 } });
+    expect(split.local.folders?.other).toEqual({ guard: '', fields: { device: { folder: { a: [1] } } } });
+    expect(split.local.nodes['connection-dev-api'].fields.device).toEqual({ node: 'n' });
+    expect(split.local.workspaceWindows[v.workspaces[0].id].fields.device).toEqual({ ws: true });
+    expect(materializeVault(split.portable, split.local).vault).toEqual(v);
+  });
+  it('refuses device on each level of a portable form', () => {
+    const base = portable(fixture());
+    const inject = (edit: (d: Record<string, unknown>) => void) => {
+      const p = structuredClone(base) as unknown as { document: Record<string, unknown> }; edit(p.document); return p;
+    };
+    const nodes = (d: Record<string, unknown>) => d.nodes as Record<string, unknown>[];
+    const folderNode = (d: Record<string, unknown>) => nodes(d).find(n => n.id === 'other')!;
+    const connection = (d: Record<string, unknown>) => (nodes(d)[0].children as Record<string, unknown>[])[0];
+    for (const edit of [
+      (d: Record<string, unknown>) => { d.device = {}; },
+      (d: Record<string, unknown>) => { folderNode(d).device = {}; },
+      (d: Record<string, unknown>) => { connection(d).device = {}; },
+      (d: Record<string, unknown>) => { (d.workspaces as Record<string, unknown>[])[0].device = {}; },
+    ]) expect(() => validatePortableVault(inject(edit))).toThrow('Device fields refused');
+  });
+  it('restores a workspace device area without windows (B3)', () => {
+    const v = fixture(); Object.assign(v.workspaces[0], { device: { only: 1 } });
+    expect(v.workspaces[0].windows).toBeUndefined();
+    const split = splitVaultForSync(v);
+    expect(split.local.workspaceWindows[v.workspaces[0].id].fields).toEqual({ device: { only: 1 } });
+    expect(materializeVault(split.portable, split.local).vault).toEqual(v);
+  });
+  it('returns device of a connection with a changed target but disables it', () => {
+    const v = withDevice(); const local = splitVaultForSync(v).local;
+    const changed = withDevice(); ssh(changed).host = 'other.invalid';
+    const view = materializeVault(portable(changed), local);
+    expect(view.needsApproval).toEqual(['connection-dev-api']);
+    expect(ssh(view.vault!)).toMatchObject({ disabled: true, device: { node: 'n' } });
+  });
+  it('creates neither folders nor device bindings for a vault without device', () => {
+    const { local } = splitVaultForSync(fixture());
+    expect(local).not.toHaveProperty('folders'); expect(local).not.toHaveProperty('device');
   });
 });

@@ -21,17 +21,17 @@
 
 Shellherd keeps all your servers, desktops and clusters in one window. Connections and their credentials live in a single encrypted vault file (`.term`) that you can carry around, back up or keep in sync – no account and no cloud service required.
 
-## New in 0.44.0
+## New in 0.45.0
 
-**Close a whole view at once:** right-click a view → **Close view with connections** ends all its sessions with at most one prompt. The prompt itself can be switched off under Settings → Connections.
+**Sync keeps fields from newer versions:** a device on 0.45 accepts vault states with fields it does not know yet and keeps them when it saves and syncs. A new vault field in a later version then no longer stops devices on 0.45 or newer from syncing.
 
 Recent releases also brought:
 
+- **0.44** – “Close view with connections” ends all sessions of a view with at most one prompt.
 - **0.43** – a workspace switcher with one active workspace, “changed” marker, Save / Save as, a guard before switching, a manager to rename, duplicate and delete, workspace colors and the connections of each workspace at a glance.
 - **0.42** – folders with their own icon (20 to choose from) and color.
 - **0.41** – several users per sync server: setup code for the first admin, invitation links and a Team tab in the settings.
 - **0.40** – a tabbed connection editor with Delete in the action bar.
-- **0.39** – tree rows without buttons, a grouped right-click menu and a configurable double-click.
 
 See the [full changelog](CHANGELOG.en.md).
 

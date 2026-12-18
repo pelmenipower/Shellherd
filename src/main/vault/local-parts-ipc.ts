@@ -50,8 +50,9 @@ export async function restoreLocalParts(deps: LocalPartsDeps): Promise<RestoreLo
   const backup = deps.sessions.openWithSessionKey(await read(real));
   const current = deps.sessions.getSnapshot();
   const merged = mergeLocalParts(current.vault, backup);
-  const counts = { toolbar: merged.toolbar, windows: merged.windows, nodes: merged.nodes, skipped: merged.skipped };
-  if (merged.toolbar + merged.windows + merged.nodes === 0) {
+  // device areas have no own line yet (0.45 adds no UI text)
+  const counts = { toolbar: merged.toolbar, windows: merged.windows, nodes: merged.nodes + merged.device, skipped: merged.skipped };
+  if (merged.toolbar + merged.windows + merged.nodes + merged.device === 0) {
     return { canceled: false, filePath: current.filePath, vault: current.vault, revision: current.revision, ...counts };
   }
   const saved = await deps.saveCurrent(merged.vault, current.revision);

@@ -43,6 +43,16 @@ describe('restoreLocalParts', () => {
     expect(deps.pickFile).toHaveBeenCalledWith(DIR);
   });
 
+  it('saves a backup whose only gain is device on a workspace and reports nodes: 1', async () => {
+    const ws = { id: 'w', name: 'w', layout: { type: 'pane', connectionIds: [] } };
+    const withWs = (extra: Record<string, unknown>): Vault => ({ ...vault(), workspaces: [{ ...ws, ...extra }] }) as Vault;
+    const { deps, saveCurrent } = setup({}, withWs({ device: { future: 1 } }));
+    (deps.sessions.getSnapshot as ReturnType<typeof vi.fn>).mockReturnValue({ filePath: VAULT, vault: withWs({}), revision: 7 });
+    const result = await restoreLocalParts(deps);
+    expect(saveCurrent).toHaveBeenCalledWith(expect.anything(), 7);
+    expect(result).toMatchObject({ canceled: false, nodes: 1, toolbar: 0, windows: 0, skipped: 0 });
+  });
+
   it('returns canceled when no file is chosen', async () => {
     const { deps, saveCurrent } = setup({ pickFile: async () => undefined });
     expect(await restoreLocalParts(deps)).toEqual({ canceled: true });

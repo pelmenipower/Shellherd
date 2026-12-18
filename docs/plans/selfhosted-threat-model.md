@@ -243,7 +243,7 @@ flowchart LR
 | SEC-02 | Jedes Pairing bindet verifizierte Geräteidentität, Zweck und Rechte; Änderungen erfordern erneute autorisierte Prüfung |
 | SEC-03 | Sync-, Identitäts- und Sitzungsschlüssel sind getrennt; Sitzungsfreigabe gewährt keinen Vault-Zugriff |
 | SEC-04 | Manipulierte, kontextfremde, wiederholte oder veraltete Nachrichten werden nach dokumentierten Regeln verworfen; kein stiller Protokoll-Downgrade |
-| SEC-05 | Datenänderungen und Konflikte werden authentifiziert; kein stiller Datenverlust oder Ersetzen neuerer bekannter Zustände |
+| SEC-05 | Datenänderungen und Konflikte werden authentifiziert. Der Sync verwirft nie still: Felder, die ein Gerät nicht kennt, werden unverändert bewahrt, mit ihrer Einheit gemerged und nie interpretiert; ein Dokument, das die Schemaprüfung nicht übersteht (unbekannter Diskriminanten- oder Aufzählungswert, verletzte Grenze), wird als Ganzes übersprungen und gezählt, nie teilweise übernommen. Das Schema darf nichts normalisieren (`equal(raw, normalized)` bleibt Invariante). Nebenfenster und der gesperrte Renderer bekommen nur deklarierte Felder und nie den gerätelokalen Bereich `device`. |
 | SEC-06 | Teilnehmer- und Steuerungsrechte werden am autorisierenden Endgerät durchgesetzt; Serverantworten allein erteilen keine Rechte |
 | SEC-07 | Stoppen wirkt am Quellgerät sofort: keine weitere Bildfreigabe oder Eingabeannahme für die entzogene Sitzung; Wiederverbindung benötigt neue Autorisierung |
 | SEC-08 | Keine Nutzinhalte oder Geheimnisse in Logs, temporären Dateien, Telemetrie, automatischen Crash-Uploads, URLs oder Prozessargumenten |

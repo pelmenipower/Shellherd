@@ -63,6 +63,17 @@ describe('catalog', () => {
   });
 });
 
+describe('catalog projection', () => {
+  it('sends neither unknown fields nor device areas to secondary windows', () => {
+    const node = { id: 'c', type: 'connection', protocol: 'ssh', name: 'S', host: 'h', port: 22, tags: [], future: 'x', device: { a: 1 }, authentication: { method: 'agent', future: 'y' } };
+    const folder = { id: 'f', type: 'folder', name: 'F', future: 'z', device: { b: 2 }, children: [node] };
+    vi.mocked(vaultSessionManager.getSnapshot).mockReturnValue({ vault: { nodes: [folder], settings: { confirmBeforeClosingSession: true } } } as never);
+    const text = JSON.stringify(catalog().nodes);
+    expect(text).not.toMatch(/future|"device"/);
+    expect(text).toContain('"host":"h"');
+  });
+});
+
 describe('TabConnectionSchema', () => {
   it('rejects the welcome page, which never travels between windows', () => {
     expect(TabConnectionSchema.safeParse({ id: 'welcome', name: 'x', protocol: 'cmd', address: '', view: 'welcome' }).success).toBe(false);
