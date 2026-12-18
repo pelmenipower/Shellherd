@@ -180,14 +180,14 @@ describe('VaultSessionManager', () => {
     } finally { manager.lock(); }
   });
 
-  it('drops unknown fields from the session vault on save', async () => {
+  it('keeps unknown fields in the session vault on save', async () => {
     const { filePath, password } = await createTestVault();
     const manager = new VaultSessionManager();
     try {
       const { vault } = await manager.unlock(filePath, password);
       const saved = await manager.save({ ...vault, unknownField: 1 } as Vault, 1);
-      expect(saved.vault).not.toHaveProperty('unknownField');
-      expect(manager.getSnapshot().vault).not.toHaveProperty('unknownField');
+      expect(saved.vault).toHaveProperty('unknownField', 1);
+      expect(manager.getSnapshot().vault).toHaveProperty('unknownField', 1);
     } finally { manager.lock(); }
   });
 

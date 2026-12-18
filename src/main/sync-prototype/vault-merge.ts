@@ -140,8 +140,8 @@ function checkedVault(input: unknown): ObjectValue {
   const raw = object(json(input)); const parsed = VaultSchema.safeParse(raw);
   requireValue(parsed.success, 'Unsupported sync vault schema');
   const normalized = object(json(parsed.data));
-  // Existing local readers tolerate unknown properties. Sync must not silently discard them.
-  requireValue(equal(raw, normalized), 'Unsupported or normalized sync fields');
+  // Loose schemas keep unknown fields (docs/compatibility.md rule 6). Zod must still neither add, drop nor rewrite anything.
+  requireValue(equal(raw, normalized), 'Sync schema must not normalize');
   validateReferences(parsed.data); return normalized;
 }
 function core(data: ObjectValue): ObjectValue {
