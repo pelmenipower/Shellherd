@@ -3,12 +3,12 @@ import { normalizeDeviceName, DEVICE_NAME_MAX } from '../../../shared/device-nam
 import { formatDateTime } from '../../../shared/format';
 import type { VaultSessionResult } from '../../../shared/ipc';
 import { formatRecoveryCode, normalizeRecoveryCode, RECOVERY_CODE_INPUT_MAX } from '../../../shared/recovery-code';
-import type { SyncLabCertificate, SyncLabErrorCode, SyncLabReply, SyncLabRequest, SyncLabState } from '../../../shared/sync-lab';
+import type { SyncErrorParams, SyncLabCertificate, SyncLabErrorCode, SyncLabReply, SyncLabRequest, SyncLabState } from '../../../shared/sync-lab';
 import { needsPrivateNetwork, normalizeSyncServerUrl } from '../../../shared/sync-server-url.mjs';
 import { useNativeSurfaceBlock } from '../native-surface';
 import { useT } from '../i18n';
 import { SERVER_PASSWORD_MIN } from '../../../shared/password-suggest';
-import { canRevoke, certificateReady, createReady, deferVaultChange, enrollReady, importReady, inviteReady, needsRecoveryCode, nextAutoStep, parseServerInput, passwordTooShort, recoveryCodeValid, startEnrollMode, submitCreate, suggestServerPassword, syncErrorKeys, type AutoStep, type EnrollMode } from '../sync-lab-view';
+import { canRevoke, certificateReady, createReady, deferVaultChange, enrollReady, importReady, inviteReady, needsRecoveryCode, nextAutoStep, parseServerInput, passwordTooShort, recoveryCodeValid, startEnrollMode, submitCreate, suggestServerPassword, syncErrorKeys, failureOf, SERVER_VERSION_KEY, type AutoStep, type EnrollMode, type SyncLabFailure } from '../sync-lab-view';
 import '../sync-lab.css';
 
 type SyncDevice = NonNullable<SyncLabState['devices']>[number];
@@ -22,6 +22,24 @@ type EnrolledVia = { enrolledVia?: 'password' | 'invite'; invitedBy?: string };
 function enrolledHow(t: Translate, device: EnrolledVia): string {
   if (device.enrolledVia !== 'invite') return t('syncLab:deviceEnrolledByPassword');
   return device.invitedBy !== undefined ? t('syncLab:deviceEnrolledBy', { name: device.invitedBy }) : t('syncLab:deviceEnrolledByUnknown');
+}
+
+/** An error text with its placeholders (the version of a too-old error). */
+export function ErrorLine({ failure }: { failure: SyncLabFailure }) {
+  const { t } = useT();
+  return <p className="field-error" role="alert">{t(syncErrorKeys[failure.code], { ...failure.params })}</p>;
+}
+
+/** Version of the server, known after the sign-in. */
+export function ServerVersionLine({ version }: { version: string }) {
+  const { t } = useT();
+  return <p className="sync-lab-caption">{t(SERVER_VERSION_KEY, { version })}</p>;
+}
+
+/** A newer device saved a state this version skipped; the sync itself went on. */
+export function AppTooOldNotice({ version }: { version: string }) {
+  const { t } = useT();
+  return <p className="sync-lab-notice">{t(syncErrorKeys.syncAppTooOld, { version })}</p>;
 }
 
 /** One-time recovery code; the parent owns the state and drops it on "noted" and on unmount. No copy button on purpose. */
@@ -195,7 +213,12 @@ export function SyncLabDialog({ onClose, vaultName, onVaultChanged, initialServe
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null); const [heldVault, setHeldVault] = useState<VaultSessionResult | null>(null); const [inviteCode, setInviteCode] = useState<string | null>(null);
   const [enrollMode, setEnrollMode] = useState<EnrollMode | null>(null); const [enrollCode, setEnrollCode] = useState('');
   const [state, setState] = useState<SyncLabState>({ phase: 'idle' });
-  const [error, setError] = useState<SyncLabErrorCode | null>(null);
+  const [failure, setFailure] = useState<SyncLabFailure | null>(null);
+  const error = failure?.code ?? null;
+  const setError = (next: SyncLabErrorCode | null | ((current: SyncLabErrorCode | null) => SyncLabErrorCode | null), params?: SyncErrorParams): void => {
+    if (typeof next === 'function') setFailure(current => { const code = next(current?.code ?? null); return code === null ? null : code === current?.code ? current : failureOf(code); });
+    else setFailure(next === null ? null : failureOf(next, params));
+  };
   const [privateChecked, setPrivateChecked] = useState(() => initialServerUrl !== undefined && needsPrivateNetwork(initialServerUrl));
   const [certificate, setCertificate] = useState<SyncLabCertificate | null>(null); const [certChecked, setCertChecked] = useState(false); const tried = useRef<AutoStep[]>([]);
   const [setupCode, setSetupCode] = useState(''); const [createUser, setCreateUser] = useState(''); const [createPassword, setCreatePassword] = useState(''); const passwordSeeded = useRef(false);
@@ -217,7 +240,7 @@ export function SyncLabDialog({ onClose, vaultName, onVaultChanged, initialServe
     try {
       const reply = await window.desktopApi.syncLabAction({ ...draft, clientId } as SyncLabRequest);
       if (!mounted.current) return false;
-      if (!reply.ok) { setError(reply.code); if (reply.state) setState(reply.state); return false; }
+      if (!reply.ok) { setError(reply.code, reply.params); if (reply.state) setState(reply.state); return false; }
       setState(reply.state);
       if (reply.recoveryCode) setRecoveryCode(reply.recoveryCode);
       if (reply.inviteCode) setInviteCode(reply.inviteCode);
@@ -236,7 +259,7 @@ export function SyncLabDialog({ onClose, vaultName, onVaultChanged, initialServe
       if (!mounted.current) return;
       const discovery = await window.desktopApi.syncLabAction({ kind: 'connect', clientId, serverUrl: normalized, ...(privateNetwork ? { privateNetwork: true } : {}), ...(link ? { joinLink: serverUrl.trim() } : {}) });
       if (!mounted.current) return;
-      if (!discovery.ok) { setError(discovery.code); setCertificate(discovery.certificate ?? null); setCertChecked(discovery.certificate?.fromLink === true); return; }
+      if (!discovery.ok) { setError(discovery.code, discovery.params); setCertificate(discovery.certificate ?? null); setCertChecked(discovery.certificate?.fromLink === true); return; }
       setCertificate(null);
       if (discovery.state.server?.authentication !== 'enrolled-device') { setError('unavailable'); return; }
       setState(discovery.state);
@@ -297,7 +320,6 @@ export function SyncLabDialog({ onClose, vaultName, onVaultChanged, initialServe
     await exec(draft, reply => { if (!reply.vaultChanged) return; if (deferVaultChange(reply)) setHeldVault(reply.vaultChanged); else onVaultChanged(reply.vaultChanged); });
     if (kind === 'removeForeign' && mounted.current) setRemoveVersions(false); // The destructive opt-in holds for one run only (m4).
   }
-  const errorText = error && t(syncErrorKeys[error]);
   const signedIn = Boolean(state.account?.signedIn);
   // Chip and "Jetzt synchronisieren": connect, sign in and sync without further clicks; the first failure or question stops the chain.
   useEffect(() => {
@@ -330,7 +352,7 @@ export function SyncLabDialog({ onClose, vaultName, onVaultChanged, initialServe
       <li aria-current={state.phase === 'idle' ? 'step' : undefined}>{t('syncLab:stepServer')}</li>
       <li aria-current={busy ? 'step' : undefined}>{t('syncLab:stepAuthorize')}</li><li aria-current={state.account?.signedIn ? 'step' : undefined}>{t('syncLab:stepSync')}</li>
     </ol>
-    {errorText && !(certificate && error === 'certificate') && <p className="field-error" role="alert">{errorText}</p>}
+    {failure && !(certificate && error === 'certificate') && <ErrorLine failure={failure} />}
     {certificate && (error === 'certificate' || error === 'certificateChanged') && <CertificateConfirm certificate={certificate} checked={certChecked} busy={busy} onChange={setCertChecked} onTrust={() => void trust()} />}
     {recoveryCode && <RecoveryCodeNotice code={recoveryCode} onNoted={() => { setRecoveryCode(null); if (heldVault) onVaultChanged(heldVault); }} />}
     {inviteCode && <InviteCodeNotice code={inviteCode} onDone={() => setInviteCode(null)} />}
@@ -394,6 +416,7 @@ export function SyncLabDialog({ onClose, vaultName, onVaultChanged, initialServe
     {signedIn && state.server && state.account && <section className="sync-server-ready" role="status">
       <h3>{t('syncLab:readyTitle')}</h3>
       <dl><dt>{t('syncLab:serverUrl')}</dt><dd>{state.server.serverUrl}</dd></dl>
+      {state.server.version && <ServerVersionLine version={state.server.version} />}
       <p>{t('syncLab:signedInDevice', { name: state.account.device.name, username: state.account.username })}</p>
       {!state.account.device.persistent && <p className="sync-lab-notice">{t('syncLab:identityTemporary')}</p>}
       {state.account.role === 'admin' && <p className="sync-lab-notice sync-lab-notice-info">{t('syncLab:signedInAdmin')}</p>}
@@ -432,6 +455,7 @@ export function SyncLabDialog({ onClose, vaultName, onVaultChanged, initialServe
         {(state.sync.skipped ?? 0) > 0 && <p>{t('syncLab:skipped', { count: state.sync.skipped })}</p>}
         {(state.sync.unknownAuthors ?? 0) > 0 && <p>{t('syncLab:unknownAuthors', { count: state.sync.unknownAuthors })}</p>}
         {(state.sync.quarantined ?? 0) > 0 && <p>{t('syncLab:quarantined', { count: state.sync.quarantined })}</p>}
+        {state.sync.tooNew && <AppTooOldNotice version={state.sync.tooNew} />}
         {(state.sync.skipped ?? 0) > 0 && <RemoveForeign versions={removeVersions} busy={busy} onVersions={setRemoveVersions} onRemove={() => void sync('removeForeign')} />}
         {state.sync.removedForeign !== undefined && state.sync.removedForeign >= 0 && <p>{t('syncLab:removedForeign', { count: state.sync.removedForeign })}</p>}
         {state.sync.approvals > 0 && <p>{t('syncLab:approvalsNeeded', { count: state.sync.approvals })}</p>}

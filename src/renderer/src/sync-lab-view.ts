@@ -1,4 +1,4 @@
-import type { SyncLabErrorCode, SyncLabState, SyncTeamLink } from '../../shared/sync-lab';
+import type { SyncErrorParams, SyncLabErrorCode, SyncLabState, SyncTeamLink } from '../../shared/sync-lab';
 import { parseJoinLink, type JoinLink } from '../../shared/join-link';
 import { SERVER_PASSWORD_MIN, generatePassword } from '../../shared/password-suggest';
 import { isDeviceName, normalizeDeviceName } from '../../shared/device-name';
@@ -98,3 +98,7 @@ export const syncErrorKeys = {
 } as const satisfies Record<SyncLabErrorCode, string>;
 
 export const SERVER_VERSION_KEY = 'syncLab:serverVersion' as const;
+
+/** An error shown in the dialog: the code plus the placeholders (a version) of its text. */
+export interface SyncLabFailure { code: SyncLabErrorCode; params?: SyncErrorParams }
+export function failureOf(code: SyncLabErrorCode, params?: SyncErrorParams): SyncLabFailure { return params ? { code, params } : { code }; }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canRevoke, certificateReady, createReady, deferVaultChange, enrollReady, importReady, inviteReady, needsRecoveryCode, nextAutoStep, parseServerInput, passwordTooShort, recoveryCodeValid, startEnrollMode, submitCreate, suggestServerPassword, syncErrorKeys, teamLinkInput, teamLinkStatus, type AutoStep } from './sync-lab-view';
+import { canRevoke, certificateReady, createReady, deferVaultChange, enrollReady, importReady, inviteReady, needsRecoveryCode, nextAutoStep, parseServerInput, passwordTooShort, recoveryCodeValid, startEnrollMode, submitCreate, suggestServerPassword, syncErrorKeys, failureOf, SERVER_VERSION_KEY, teamLinkInput, teamLinkStatus, type AutoStep } from './sync-lab-view';
 
 const CODE = '0123456789abcdef0123456789abcdef';
 describe('sync lab view rules', () => {
@@ -189,5 +189,17 @@ describe('account creation helpers', () => {
     expect(cleared).toBe(0);
     await submitCreate(async () => true, () => { cleared += 1; });
     expect(cleared).toBe(1);
+  });
+});
+
+describe('failureOf and the version keys', () => {
+  it('keeps the params only when the reply carried them', () => {
+    expect(failureOf('syncClientTooOld', { version: '0.46.0' })).toEqual({ code: 'syncClientTooOld', params: { version: '0.46.0' } });
+    expect(failureOf('connection')).toEqual({ code: 'connection' });
+    expect(failureOf('connection')).not.toHaveProperty('params');
+  });
+  it('has literal keys for the three version errors and the server version', () => {
+    expect(syncErrorKeys.syncAppTooOld).toBe('syncLab:errors.syncAppTooOld');
+    expect(SERVER_VERSION_KEY).toBe('syncLab:serverVersion');
   });
 });
