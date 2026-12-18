@@ -115,6 +115,14 @@ it('reports appTooOld when nothing readable is left for a joining device and nev
   await expect(importB(f)).rejects.toMatchObject({ code: 'appTooOld', params: { version: '0.47.0' } });
 }, 20000);
 
+it('reports appTooOld instead of history when a too new compaction covers the missing parent of a joining device (M1)', async () => {
+  const f = await fixture(); await publish(f); const [v1, w1] = versionsOf(f)[0];
+  const v3 = forge(f, w1, { parents: [v1] }, { name: 'Kept in the retain window' });
+  forge(f, w1, { parents: [v1], compacts: [v1], minAppVersion: '0.47.0' }); f.data.delete(v1);
+  expect(f.data.has(v3)).toBe(true);
+  await expect(importB(f)).rejects.toMatchObject({ code: 'appTooOld', params: { version: '0.47.0' } });
+}, 20000);
+
 it('imports the readable head with a tooNew hint when other states are too new (K1)', async () => {
   const f = await fixture(); await publish(f); const [v1, w1] = versionsOf(f)[0];
   const future = forge(f, w1, { parents: [v1], minAppVersion: '0.47.0' }, { name: 'From the future' });

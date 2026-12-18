@@ -293,7 +293,11 @@ function pull(listing: string[], wires: Map<string, string>, graph: Graph, acked
   const compacted = graph.compacted; for (const id of loaded) if (graph.values.has(id) && compacted.has(id)) graph.drop(id);
   const tooNew = maxVersion(graph.tooNew.values());
   if (!acked.filter(id => !listing.includes(id)).every(id => graph.compacted.has(id))) throw new SyncFailure(tooNew ? 'appTooOld' : 'history', tooNew ? { version: tooNew } : undefined);
-  graph.validate();
+  // A parent hidden behind a too new compaction looks like missing history; name the real cause.
+  try { graph.validate(); } catch (error) {
+    if (error instanceof SyncFailure && error.code === 'history' && tooNew) throw new SyncFailure('appTooOld', { version: tooNew });
+    throw error;
+  }
   if (tooNew && graph.values.size === 0) throw new SyncFailure('appTooOld', { version: tooNew });
   return { received: listing.filter(id => graph.values.has(id)), skipped: foreign.length, foreign, stale: listing.filter(id => graph.compacted.has(id) && !graph.held.has(id) && !graph.tooNew.has(id)), quarantined: graph.held.size, unknownAuthors, ...(tooNew ? { tooNew } : {}) };
 }

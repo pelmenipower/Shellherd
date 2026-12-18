@@ -3,14 +3,15 @@ import { isVersion } from '../../src/shared/version-compare.mjs';
 const check = ok => { if (!ok) throw Error('Sync transport rejected'); };
 /** Bounded read of a 426 body (at most 256 bytes, JSON only); anything off yields undefined (B7). */
 async function readMinClient(response) {
+  let reader;
   try {
     if (response.headers.has('content-encoding') || !/^application\/json(?:;|$)/i.test(response.headers.get('content-type') ?? '')) return undefined;
     const length = response.headers.get('content-length'); if (length && Number(length) > 256) return undefined;
-    const reader = response.body.getReader(); const chunks = []; let bytes = 0;
+    reader = response.body.getReader(); const chunks = []; let bytes = 0;
     while (true) { const item = await reader.read(); if (item.done) break; bytes += item.value.length; if (bytes > 256) return undefined; chunks.push(item.value); }
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     return isVersion(body?.minClient) ? body.minClient : undefined;
-  } catch { return undefined; }
+  } catch { return undefined; } finally { await reader?.cancel().catch(() => {}); }
 }
 export async function boundedJson(url, options = {}, maxBytes = 2 * 1024 * 1024, timeoutMs = 5000, fetchImpl = globalThis.fetch) {
   const signal = options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);

@@ -1,6 +1,6 @@
 # Block 0: Bedrohungsmodell und Sicherheitsabnahme
 
-Stand: 2026-12-09 (H6). Arbeitsentwurf; Anforderungen, keine bereits implementierten Garantien. Der aktuelle Umsetzungsstand steht in den Abschnitten „Stand der Befunde“ bis „Stand H6“; die Sicherheitsregeln und Abnahmetests weiter unten sind Anforderungen, keine Zusagen.
+Stand: 2026-12-18 (0.46: Mindestversion; H6). Arbeitsentwurf; Anforderungen, keine bereits implementierten Garantien. Der aktuelle Umsetzungsstand steht in den Abschnitten „Stand der Befunde“ bis „Stand H6“; die Sicherheitsregeln und Abnahmetests weiter unten sind Anforderungen, keine Zusagen.
 Übergeordneter [Arbeitsplan](selfhosted-e2ee.md).
 
 Ergänzung aus Block 1: [Protokoll- und Offline-Sync-Entwurf](selfhosted-protocol.md). Die lokale Datei bleibt offline führend; Clients konsolidieren konkurrierende Änderungen nach Wiederverbindung. Prototypbeschränkungen zu Recovery, Verwaltungsautorität und Publikationsfreigaben stehen im Block-1-Entwurf.
@@ -282,7 +282,8 @@ Die folgenden Tests sind spezifiziert, noch nicht ausgeführt. Block 1 muss dara
 - **Mindestversion (0.46):** Die Version ist nirgends signiert; sie ist eine Meldungshilfe, keine Sicherheitsgrenze.
   - Ein bösartiger oder kompromittierter Server kann über `minClient` oder 426 jeden Abgleich verweigern. Das konnte er schon vorher (Verfügbarkeit); die Meldung führt nur zu einem signierten Update.
   - Ein Schlüsselinhaber, auch ein widerrufenes Gerät mit altem Schlüssel, kann Objekte mit hoher `minAppVersion` ablegen. Wirkung: der Hinweis „braucht x.y.z“ statt „nicht lesbare Objekte“; der Abgleich läuft weiter, das Objekt kommt weder in den Graphen noch in den Checkpoint. Keine neue Macht. Der Autorenstempel bindet `minAppVersion` nicht; das folgt mit einem späteren Stempel.
-  - Nur eine zu neue Keybox und ein Import ohne lesbaren Stand brechen ab; beides setzt den Schlüssel voraus.
+  - Abgebrochen wird nur, wenn nichts Lesbares weiterführt: bei einer zu neuen Keybox, bei Import oder Beitritt ohne lesbaren Stand, wenn bestätigte Stände fehlen und zugleich zu neue Objekte da sind, und bei einem Checkpoint mit einem zu neuen Objekt (Downgrade). Alle Fälle setzen den Schlüssel voraus.
+  - Ein Schlüsselinhaber mit zusätzlicher Löschmacht (bösartiger Server plus altes Gerät) kann mit einem zu neuen Objekt den Hinweis auf eine manipulierte Historie (`history`) in „aktualisiere Shellherd“ (`appTooOld`) verwandeln. Der Lauf bleibt fatal, es geht nichts verloren, nur das Warnsignal ist verdeckt. Abhilfe folgt mit dem Autorenstempel, der `minAppVersion` bindet (Bruch B).
   - `rotateSyncKey` sieht zu neue Objekte als „ungesehen“ und meldet weiter `rotateBlocked`; „Fremde Objekte entfernen“ löscht sie nicht. Das gilt heute genauso für Objekte widerrufener Geräte.
   - Apps vor 0.46 senden keine Version und gelten als 0.45.0; ein `minClient` unter 0.46.0 wirkt auf sie nicht, und sie sehen bei einer Ablehnung nur einen Verbindungsfehler.
   - Der Server nennt seine Version nur in der Sitzungsantwort an ein eingeschriebenes Gerät, nie anonym.

@@ -441,6 +441,13 @@ describe('426 body', () => {
     expect((await reject(JSON.stringify({ minClient: '0.47.0', pad: 'x'.repeat(300) }))).minClient).toBeUndefined();
     const bad = await reject('{nope'); expect(bad.status).toBe(426); expect(bad.minClient).toBeUndefined();
   });
+  it('cancels the body stream when a streamed 426 body exceeds the limit', async () => {
+    let cancelled = false;
+    const stream = new ReadableStream({ pull(controller) { controller.enqueue(new Uint8Array(200)); }, cancel() { cancelled = true; } });
+    const error = await reject(stream);
+    expect(error.status).toBe(426); expect(error.minClient).toBeUndefined();
+    expect(cancelled).toBe(true);
+  });
   it('does not read the body of other statuses', async () => {
     const error = await reject(JSON.stringify({ minClient: '0.47.0' }), { 'content-type': 'application/json' }, 400);
     expect(error.status).toBe(400); expect(error.minClient).toBeUndefined();

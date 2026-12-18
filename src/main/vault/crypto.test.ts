@@ -2,6 +2,7 @@ import { createDecipheriv } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 
 import { exampleVault } from '../../shared/vault/example';
+import { requiredAppVersion } from '../../shared/vault/required-version';
 import { encryptVault, encryptVaultWithKey, unlockVault, unlockVaultWithKey } from './crypto';
 import type { EncryptedVaultFile } from '../../shared/vault/file-format';
 import type { Vault } from '../../shared/vault/types';
@@ -114,6 +115,15 @@ describe('minAppVersion on save (B1, K4)', () => {
 
   it('writes no field when only a rule below the floor applies', () => {
     expect('minAppVersion' in save(structuredClone(exampleVault))).toBe(false);
+  });
+
+  it('writes no field for a direct inline kubeconfig although the 0.32.0 rule applies (B1)', () => {
+    const vault: Vault = structuredClone(exampleVault);
+    vault.nodes.push({ id: 'k8s-inline', type: 'connection', protocol: 'kubernetes', name: 'K', tags: [], accessHosts: [], kubeconfig: { source: 'inline', text: 'apiVersion: v1' }, production: false, readOnly: false } as Vault['nodes'][number]);
+    expect(requiredAppVersion(vault)).toBe('0.32.0'); // the rule matches, the floor discards it
+    const file = encryptVaultWithKey(vault, key, kdf);
+    expect('minAppVersion' in rawPayload(file, key)).toBe(false);
+    expect(unlockVaultWithKey(file, Buffer.from(key)).vault.nodes.some(node => node.id === 'k8s-inline')).toBe(true);
   });
 
   it('writes the computed field for an injected rule and refuses it as too new', () => {
