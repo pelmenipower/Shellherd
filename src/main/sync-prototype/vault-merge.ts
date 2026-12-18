@@ -17,11 +17,17 @@ interface Binding { guard: string; fields: ObjectValue }
 export interface DeviceBindings {
   version: 1;
   vaultId: string;
+  /** Connections only; `fields.device` carries the connection's device area. */
   nodes: Record<string, Binding>;
+  /** Folders that have a device area; `fields` is exactly `{ device }`. Absent when none has one. */
+  folders?: Record<string, Binding>;
+  /** Workspaces with `windows` and/or `device`. */
   workspaceWindows: Record<string, Binding>;
   toolbar?: Binding;
   retiredData?: Binding;
   ai?: Binding;
+  /** Root `vault.device`; `fields` is exactly `{ device }`. */
+  device?: Binding;
   sessionPolicy: ObjectValue;
 }
 export interface VaultMergeConflict {
@@ -161,9 +167,12 @@ function splitDocument(source: ObjectValue): { portable: PortableVault; local: D
   function strip(items: Json[]) {
     for (const value of items) {
       const node = object(value);
-      if (node.type === 'folder') { strip(list(node.children)); continue; }
+      if (node.type === 'folder') {
+        if (node.device !== undefined) { (local.folders ??= dictionary<Binding>())[text(node.id)] = { guard: '', fields: { device: node.device } }; delete node.device; }
+        strip(list(node.children)); continue;
+      }
       const fields: ObjectValue = {};
-      for (const field of ['workingDirectory', 'autoUpload', 'login', 'forwards', 'containers', 'disabled']) {
+      for (const field of ['workingDirectory', 'autoUpload', 'login', 'forwards', 'containers', 'disabled', 'device']) {
         if (node[field] !== undefined) { fields[field] = node[field]; delete node[field]; }
       }
       if ((node.protocol === 'ssh' || node.protocol === 'sftp') && object(node.authentication).method === 'privateKey') {
@@ -183,8 +192,11 @@ function splitDocument(source: ObjectValue): { portable: PortableVault; local: D
   strip(list(document.nodes));
   for (const value of list(document.workspaces)) {
     const workspace = object(value);
-    if (workspace.windows !== undefined) { local.workspaceWindows[text(workspace.id)] = { guard: '', fields: { windows: workspace.windows } }; delete workspace.windows; }
+    const fields: ObjectValue = {};
+    for (const field of ['windows', 'device']) if (workspace[field] !== undefined) { fields[field] = workspace[field]; delete workspace[field]; }
+    if (Object.keys(fields).length) local.workspaceWindows[text(workspace.id)] = { guard: '', fields };
   }
+  if (document.device !== undefined) { local.device = { guard: '', fields: { device: document.device } }; delete document.device; }
   if (document.toolbar !== undefined) { local.toolbar = { guard: '', fields: { toolbar: document.toolbar } }; delete document.toolbar; }
   if (document.workflows !== undefined) { local.retiredData = { guard: '', fields: { workflows: document.workflows } }; delete document.workflows; }
   if (document.ai !== undefined) local.ai = { guard: guard(document.ai), fields: { ai: document.ai } };
@@ -192,6 +204,7 @@ function splitDocument(source: ObjectValue): { portable: PortableVault; local: D
   for (const [id, node] of flat.nodes) if (node.data.type === 'connection') local.nodes[id].guard = targetGuard(node);
   const documentGuard = guard(document);
   for (const binding of Object.values(local.workspaceWindows)) binding.guard = documentGuard;
+  if (local.device) local.device.guard = documentGuard;
   if (local.toolbar) local.toolbar.guard = documentGuard;
   if (local.retiredData) local.retiredData.guard = documentGuard;
   return { portable: { format: 'shellherd-sync-vault', version: 1, document }, local };
@@ -248,6 +261,7 @@ export function materializeVault(input: unknown, local?: DeviceBindings): { vaul
     const policy = object(json(local.sessionPolicy));
     for (const key of ['autoLockMinutes', 'confirmBeforeClosingSession', 'timeouts']) if (policy[key] !== undefined) object(restored.settings)[key] = policy[key];
   }
+  if (local?.device) restored.device = copy(local.device.fields.device);
   if (document.ai !== undefined && local?.ai?.guard !== guard(document.ai)) {
     // Keep the device's own AI settings when the shared ones changed; approval is still needed (K6).
     const own = local?.ai?.fields.ai;
@@ -257,14 +271,17 @@ export function materializeVault(input: unknown, local?: DeviceBindings): { vaul
   function hydrate(items: Json[]) {
     for (const value of items) {
       const node = object(value); const id = text(node.id);
-      if (node.type === 'folder') { hydrate(list(node.children)); continue; }
+      if (node.type === 'folder') {
+        const own = local?.folders?.[id]?.fields.device; if (own !== undefined) node.device = copy(own);
+        hydrate(list(node.children)); continue;
+      }
       connectionIds.add(id);
       const binding = local?.nodes[id]; const trusted = binding?.guard === targetGuard(flat.nodes.get(id)!);
       const fields = binding ? object(json(binding.fields)) : {};
       if (!trusted) { node.disabled = true; needsApproval.push(id); }
       else if (fields.disabled === undefined) delete node.disabled;
       else node.disabled = fields.disabled;
-      for (const key of ['workingDirectory', 'autoUpload', 'login', 'forwards', 'containers']) if (fields[key] !== undefined) node[key] = fields[key];
+      for (const key of ['workingDirectory', 'autoUpload', 'login', 'forwards', 'containers', 'device']) if (fields[key] !== undefined) node[key] = fields[key];
       if ((node.protocol === 'ssh' || node.protocol === 'sftp') && object(node.authentication).method === 'privateKey') {
         if (typeof fields.keyPath !== 'string' || !fields.keyPath) needsBindings.push(id);
         else { object(node.authentication).keyPath = fields.keyPath; if (fields.passphrase !== undefined) object(node.authentication).passphrase = fields.passphrase; }
@@ -280,7 +297,8 @@ export function materializeVault(input: unknown, local?: DeviceBindings): { vaul
   let droppedToolbarItems = 0;
   for (const value of list(restored.workspaces)) {
     const workspace = object(value); const binding = local?.workspaceWindows[text(workspace.id)];
-    if (binding) workspace.windows = pruneWindows(copy(binding.fields.windows) as unknown as NonNullable<Workspace['windows']>, connectionIds) as unknown as Json;
+    if (binding?.fields.windows !== undefined) workspace.windows = pruneWindows(copy(binding.fields.windows) as unknown as NonNullable<Workspace['windows']>, connectionIds) as unknown as Json;
+    if (binding?.fields.device !== undefined) workspace.device = copy(binding.fields.device);
   }
   if (local?.toolbar) {
     const toolbar = object(copy(local.toolbar.fields.toolbar)); const items = list(toolbar.items);

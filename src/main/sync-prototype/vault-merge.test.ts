@@ -519,3 +519,54 @@ describe('unknown fields from a later version (compatibility rule 6)', () => {
     });
   });
 });
+
+describe('device area stays on the device', () => {
+  const withDevice = (): Vault => {
+    const v = fixture();
+    const add = (target: unknown, device: Record<string, unknown>) => Object.assign(target as object, { device });
+    add(v, { root: 1 }); add(find(v, 'other'), { folder: { a: [1] } }); add(ssh(v), { node: 'n' }); add(v.workspaces[0], { ws: true });
+    return v;
+  };
+  it('splits device at all four levels and restores it', () => {
+    const v = withDevice(); const split = splitVaultForSync(v);
+    expect(JSON.stringify(split.portable)).not.toContain('"device"');
+    expect(split.local.device?.fields).toEqual({ device: { root: 1 } });
+    expect(split.local.folders?.other).toEqual({ guard: '', fields: { device: { folder: { a: [1] } } } });
+    expect(split.local.nodes['connection-dev-api'].fields.device).toEqual({ node: 'n' });
+    expect(split.local.workspaceWindows[v.workspaces[0].id].fields.device).toEqual({ ws: true });
+    expect(materializeVault(split.portable, split.local).vault).toEqual(v);
+  });
+  it('refuses device on each level of a portable form', () => {
+    const base = portable(fixture());
+    const inject = (edit: (d: Record<string, unknown>) => void) => {
+      const p = structuredClone(base) as unknown as { document: Record<string, unknown> }; edit(p.document); return p;
+    };
+    const nodes = (d: Record<string, unknown>) => d.nodes as Record<string, unknown>[];
+    const folderNode = (d: Record<string, unknown>) => nodes(d).find(n => n.id === 'other')!;
+    const connection = (d: Record<string, unknown>) => (nodes(d)[0].children as Record<string, unknown>[])[0];
+    for (const edit of [
+      (d: Record<string, unknown>) => { d.device = {}; },
+      (d: Record<string, unknown>) => { folderNode(d).device = {}; },
+      (d: Record<string, unknown>) => { connection(d).device = {}; },
+      (d: Record<string, unknown>) => { (d.workspaces as Record<string, unknown>[])[0].device = {}; },
+    ]) expect(() => validatePortableVault(inject(edit))).toThrow('Device fields refused');
+  });
+  it('restores a workspace device area without windows (B3)', () => {
+    const v = fixture(); Object.assign(v.workspaces[0], { device: { only: 1 } });
+    expect(v.workspaces[0].windows).toBeUndefined();
+    const split = splitVaultForSync(v);
+    expect(split.local.workspaceWindows[v.workspaces[0].id].fields).toEqual({ device: { only: 1 } });
+    expect(materializeVault(split.portable, split.local).vault).toEqual(v);
+  });
+  it('returns device of a connection with a changed target but disables it', () => {
+    const v = withDevice(); const local = splitVaultForSync(v).local;
+    const changed = withDevice(); ssh(changed).host = 'other.invalid';
+    const view = materializeVault(portable(changed), local);
+    expect(view.needsApproval).toEqual(['connection-dev-api']);
+    expect(ssh(view.vault!)).toMatchObject({ disabled: true, device: { node: 'n' } });
+  });
+  it('creates neither folders nor device bindings for a vault without device', () => {
+    const { local } = splitVaultForSync(fixture());
+    expect(local).not.toHaveProperty('folders'); expect(local).not.toHaveProperty('device');
+  });
+});
