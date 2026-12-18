@@ -34,6 +34,13 @@ export interface ConnectionTimeouts {
   connectSeconds: number;
 }
 
+/**
+ * Reserved device-local area (0.45). Never synced: split off like keyPath, restored by materializeVault and refused in
+ * the portable form. Future device-local fields live only here, and every reader validates its entry with its own
+ * schema. To remove an entry, delete its key inside `device`; omitting `device` on save keeps it (preserveUnknownFields).
+ */
+export type DeviceArea = Record<string, unknown>;
+
 interface ConnectionBase {
   id: string;
   type: 'connection';
@@ -45,6 +52,7 @@ interface ConnectionBase {
   icon?: ConnectionIconName;
   /** Greyed out and never opened (single, folder or workspace) until re-enabled. */
   disabled?: boolean;
+  device?: DeviceArea;
 }
 
 /** A local folder mirrored into a server folder while its file view is open; one way, never deletes. */
@@ -178,6 +186,7 @@ export interface FolderNode {
   /** User colour of the folder icon, #RRGGBB; absent = default colour. Not inherited by children. */
   color?: string;
   children: VaultNode[];
+  device?: DeviceArea;
 }
 
 export type VaultNode = FolderNode | ConnectionNode;
@@ -201,6 +210,7 @@ export interface Vault {
   /** Legacy data only; retained on save, no longer used by the application. */
   workflows?: unknown;
   toolbar?: import('../toolbar').ToolbarConfig;
+  device?: DeviceArea;
 }
 
 export type AiProviderKind = 'openai' | 'azure' | 'anthropic' | 'gemini';
@@ -237,6 +247,7 @@ export interface Workspace {
   views?: WorkspaceView[];
   /** Detached windows with screen position (DIP) and their own layout. */
   windows?: WorkspaceWindow[];
+  device?: DeviceArea;
 }
 
 export interface WorkspaceView {

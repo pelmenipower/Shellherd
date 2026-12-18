@@ -47,6 +47,7 @@ import { newClusterFromSsh } from './cluster-form';
 import type { KubeProbeResult, KubeViewSnapshot } from '../../shared/kubernetes';
 import type { AutoUploadBinding, KubernetesConnectionNode, TreeActionGroup } from '../../shared/vault/types';
 import { connectionsIn, NEW_CONNECTION_KINDS, redactVault } from '../../shared/vault/connections';
+import { knownVaultFields } from '../../shared/vault/unknown-fields';
 import { AppError } from '../../shared/errors';
 import type { UnlockVaultResult, VaultSyncedInfo } from '../../shared/ipc';
 import { formatNumber } from '../../shared/format';
@@ -859,7 +860,7 @@ export default function App() {
     lockEpoch.current += 1;
     lockReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setLocked({ minutes, vaultId: vault.id });
-    setVault(current => current && redactVault(current));
+    setVault(current => current && redactVault(knownVaultFields(current)));
     setPendingSshAction(current => current && (current.type === 'openWorkspace' || current.type === 'closeWorkspace') ? null : current);
     setAppDialog(null); setSyncLabOpen(false); setRemoteLabOpen(false); settingsReturnFocus.current = null; treeReturnNodeId.current = null;
     // A clean editor holds the connection's stored secret in its draft; a dirty one is the user's unsaved input and stays.

@@ -33,6 +33,18 @@ describe('parseVaultDocument', () => {
     expect(parseVaultDocument(structuredClone(exampleVault))).toEqual({ vault: exampleVault });
   });
 
+  it('keeps unknown fields of a version 2 document on root, folder, connection and workspace', () => {
+    const doc = structuredClone(exampleVault) as unknown as Record<string, any>;
+    doc.future = 1;
+    doc.nodes = [{ id: 'f', type: 'folder', name: 'F', future: 2, children: [{ id: 'c', type: 'connection', protocol: 'cmd', name: 'C', tags: [], future: 3 }] }];
+    doc.workspaces = [{ ...doc.workspaces[0], future: 4 }];
+    const parsed = parseVaultDocument(doc).vault as any;
+    expect(parsed.future).toBe(1);
+    expect(parsed.nodes[0].future).toBe(2);
+    expect(parsed.nodes[0].children[0].future).toBe(3);
+    expect(parsed.workspaces[0].future).toBe(4);
+  });
+
   it('rejects newer and unknown versions instead of guessing', () => {
     expect(() => parseVaultDocument({ ...exampleVault, version: 3 })).toThrow(expect.objectContaining({ code: 'core.vaultVersionTooNew', params: { version: 3 } }));
     expect(() => parseVaultDocument({ ...exampleVault, version: 'x' })).toThrow(expect.objectContaining({ code: 'core.vaultFormatUnsupported' }));

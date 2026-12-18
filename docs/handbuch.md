@@ -1105,6 +1105,10 @@ Ab 0.41 hat ein Sync-Server mehrere Benutzer, zum Beispiel für ein Team im Firm
 
 **Bestehender Server.** Ein Server mit einem Konto wird beim ersten Start des neuen Images automatisch migriert: Das alte Konto wird Admin und behält Benutzernamen, Passwort, Geräte und Daten. Alte Geräte arbeiten unverändert weiter; weitere Geräte meldest du wie bisher mit „Mit Benutzername und Passwort“ oder „Mit Anmeldecode“ an. „Neuen Zugang anlegen“ und den Tab „Team“ gibt es nur auf einem Server mit Mehrbenutzer-Unterstützung; auf einem älteren Server blendet Shellherd beides aus. Einzelheiten und der Rückweg stehen in `server/README.md`, Abschnitt „Mehrere Benutzer“.
 
+### Ältere Geräte und neue Felder
+
+Ab Shellherd 0.45 übernimmt ein Gerät Sync-Stände auch dann, wenn sie Felder enthalten, die seine Version noch nicht kennt. Es bewahrt diese Felder unverändert, auch wenn du auf diesem Gerät Verbindungen, Ordner oder Einstellungen bearbeitest, und lädt sie beim nächsten Sync wieder hoch. Geräte mit 0.44 oder älter lehnen solche Stände weiterhin ab; halte deshalb alle Geräte mindestens auf 0.45. Neue Verbindungsarten, Symbole oder Farben brauchen weiterhin die neue Version auf allen Geräten.
+
 ## Prozessgrenzen und Lebenszyklus
 
 - Main: verschlüsselte Dateien, Vault-Session-Key, `ssh2`, Host-Key-Prüfung.

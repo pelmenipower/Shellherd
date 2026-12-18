@@ -179,6 +179,93 @@ describe('VaultSchema', () => {
   });
 });
 
+describe('unknown fields are kept (compatibility rule 6)', () => {
+  const ssh = { id: 'c', type: 'connection', protocol: 'ssh', name: 'S', host: 'h', port: 22, tags: [], authentication: { method: 'agent' } };
+  const settings = { theme: 'dark', autoLockMinutes: 5, confirmBeforeClosingSession: true };
+  const keeps = (schema: { parse(value: unknown): unknown }, value: object) => expect(schema.parse(value)).toEqual(value);
+  const uuid = '3f2b1c4e-5a6d-4e7f-8a9b-0c1d2e3f4a5b';
+
+  it('keeps future on the vault root, settings and its sub-objects, ai and providers', () => {
+    const input = {
+      ...exampleVault, future: 1,
+      settings: { ...settings, future: 1, terminal: { ...DEFAULT_TERMINAL_SETTINGS, future: 1 }, viewColors: { files: 'red', future: 1 },
+        treeActions: { ssh: { doubleClick: 'files', future: 1 }, future: 1 },
+        timeouts: { idleMinutes: 5, keepaliveSeconds: 10, keepaliveCount: 3, connectSeconds: 20, future: 1 } },
+      ai: { future: 1, providers: [{ id: 'p', name: 'P', kind: 'openai', model: 'm', future: 1 }] },
+    };
+    expect(VaultSchema.parse(input)).toEqual(input);
+  });
+
+  it('keeps future on folders, workspaces, panes, splits, views, windows and bounds', () => {
+    const pane = { type: 'pane', connectionIds: [], future: 1 };
+    const view = { name: 'V', layout: pane, future: 1 };
+    const workspace = {
+      id: 'w', name: 'W', future: 1, layout: { type: 'split', direction: 'horizontal', ratio: 0.5, first: pane, second: pane, future: 1 },
+      views: [view],
+      windows: [{ bounds: { x: 0, y: 0, width: 400, height: 300, future: 1 }, layout: pane, views: [view], future: 1 }],
+    };
+    keeps(WorkspaceSchema, workspace);
+    keeps(FolderNodeSchema, { id: 'f', type: 'folder', name: 'F', future: 1, children: [] });
+  });
+
+  it('keeps future on every protocol variant and every authentication method', () => {
+    for (const authentication of [{ method: 'agent', future: 1 }, { method: 'password', password: 'x', future: 1 }, { method: 'privateKey', keyPath: '/k', future: 1 }]) {
+      keeps(ConnectionNodeSchema, { ...ssh, future: 1, authentication });
+    }
+    keeps(ConnectionNodeSchema, { ...ssh, protocol: 'sftp', future: 1 });
+    keeps(ConnectionNodeSchema, { id: 'r', type: 'connection', protocol: 'rdp', name: 'R', host: 'h', port: 3389, tags: [], future: 1, rdp: { clipboard: true, future: 1 } });
+    keeps(ConnectionNodeSchema, { id: 'l', type: 'connection', protocol: 'bash', name: 'L', tags: [], future: 1 });
+    keeps(ConnectionNodeSchema, { id: 'a', type: 'connection', protocol: 'aicli', tool: 'claude', name: 'A', tags: [], future: 1 });
+  });
+
+  it('keeps future in login, containers, timeouts, forwards and autoUpload', () => {
+    keeps(ConnectionNodeSchema, { ...ssh, login: { sudo: true, future: 1 }, containers: { sudo: true, future: 1 }, timeouts: { idleMinutes: 5, future: 1 },
+      forwards: [{ id: uuid, kind: 'dynamic', localPort: 1080, auto: false, future: 1 }],
+      autoUpload: [{ id: uuid, localPath: 'C:\\a', remotePath: '/a', excludes: [], enabled: true, future: 1 }] });
+  });
+
+  it('keeps future on every kubeconfig source', () => {
+    const base = { id: 'k', type: 'connection', protocol: 'kubernetes', name: 'K', tags: [], production: false, readOnly: false, future: 1 };
+    keeps(ConnectionNodeSchema, { ...base, accessHosts: ['h'], kubeconfig: { source: 'auto', future: 1 } });
+    keeps(ConnectionNodeSchema, { ...base, accessHosts: ['h'], kubeconfig: { source: 'path', path: '/k', future: 1 } });
+    keeps(ConnectionNodeSchema, { ...base, accessHosts: [], kubeconfig: { source: 'inline', text: 'a', future: 1 } });
+    keeps(ConnectionNodeSchema, { ...base, accessHosts: [], kubeconfig: { source: 'file', path: '/k', future: 1 } });
+  });
+
+  it('keeps names that belong to another variant (K9)', () => {
+    keeps(ConnectionNodeSchema, { ...ssh, authentication: { method: 'agent', keyPath: '/k' } });
+    keeps(ConnectionNodeSchema, { id: 'k', type: 'connection', protocol: 'kubernetes', name: 'K', tags: [], production: false, readOnly: false, accessHosts: ['h'], kubeconfig: { source: 'auto', path: '/k' } });
+  });
+
+  it('still rejects what is strict or an unknown value of a known field', () => {
+    const pane = { type: 'pane', connectionIds: ['a'] };
+    expect(WorkspacePaneSchema.safeParse({ ...pane, containerTabs: [{ index: 0, mode: 'shell', target: { kind: 'container', id: 'x' }, future: 1 }] }).success).toBe(false);
+    expect(WorkspacePaneSchema.safeParse({ ...pane, kubeTabs: [{ index: 0, view: {}, future: 1 }] }).success).toBe(false);
+    expect(ConnectionNodeSchema.safeParse({ ...ssh, protocol: 'future' }).success).toBe(false);
+    expect(ConnectionNodeSchema.safeParse({ id: 'k', type: 'connection', protocol: 'kubernetes', name: 'K', tags: [], production: false, readOnly: false, accessHosts: ['h'], kubeconfig: { source: 'future' } }).success).toBe(false);
+    expect(ConnectionNodeSchema.safeParse({ ...ssh, icon: 'future' }).success).toBe(false);
+  });
+
+  it('does not let a __proto__ key from JSON reach the output', () => {
+    const parsed = VaultSchema.parse(JSON.parse(JSON.stringify({ ...exampleVault }).replace(/^\{/, '{"__proto__":{"polluted":true},')));
+    expect(Object.getPrototypeOf(parsed)).toBe(Object.prototype);
+    expect(Object.hasOwn(parsed, '__proto__')).toBe(false);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
+  it('declares device on root, folder, connection and workspace, and rejects a non-object', () => {
+    const device = { future: { a: 1 } };
+    expect(VaultSchema.parse({ ...exampleVault, device }).device).toEqual(device);
+    expect(FolderNodeSchema.parse({ id: 'f', type: 'folder', name: 'F', children: [], device }).device).toEqual(device);
+    expect(ConnectionNodeSchema.parse({ ...ssh, device })).toMatchObject({ device });
+    expect(WorkspaceSchema.parse({ ...exampleVault.workspaces[0], device }).device).toEqual(device);
+    expect(VaultSchema.safeParse({ ...exampleVault, device: 5 }).success).toBe(false);
+    expect(FolderNodeSchema.safeParse({ id: 'f', type: 'folder', name: 'F', children: [], device: 5 }).success).toBe(false);
+    expect(ConnectionNodeSchema.safeParse({ ...ssh, device: [] }).success).toBe(false);
+    expect(WorkspaceSchema.safeParse({ ...exampleVault.workspaces[0], device: 'x' }).success).toBe(false);
+  });
+});
+
 describe('EncryptedVaultFileSchema', () => {
   it('rejects dangerous Argon2 memory settings', () => {
     const file = {
@@ -265,9 +352,9 @@ describe('autoUpload bindings', () => {
         expect(ssh(many.slice(0, 16)).success).toBe(true);
     });
 
-    it('strips unknown binding fields instead of rejecting them', () => {
+    it('keeps unknown binding fields instead of rejecting them', () => {
         const parsed = ssh([{ ...binding, future: 1 }]);
-        expect(parsed.success && parsed.data.protocol === 'ssh' ? parsed.data.autoUpload?.[0] : undefined).toEqual(binding);
+        expect(parsed.success && parsed.data.protocol === 'ssh' ? parsed.data.autoUpload?.[0] : undefined).toEqual({ ...binding, future: 1 });
     });
 });
 
@@ -306,10 +393,10 @@ describe('jump host and port forwards', () => {
         expect(ssh({ forwards: [{ ...remote, remotePort: 0 }] }).success).toBe(false);
     });
 
-    it('drops forwards on SFTP instead of rejecting the connection', () => {
+    it('keeps forwards on SFTP as an unknown field instead of rejecting the connection', () => {
         const parsed = sftp({ forwards: [local] });
         expect(parsed.success).toBe(true);
-        expect(JSON.stringify(parsed.data)).not.toContain('forwards');
+        expect(parsed.data).toMatchObject({ forwards: [local] });
     });
 });
 
@@ -356,9 +443,9 @@ describe('VaultSettingsSchema viewColors', () => {
     it('rejects an unknown color', () => {
         expect(VaultSettingsSchema.safeParse({ ...base, viewColors: { files: 'pink' } }).success).toBe(false);
     });
-    it('drops an unknown kind instead of failing', () => {
+    it('keeps an unknown kind instead of failing', () => {
         const parsed = VaultSettingsSchema.parse({ ...base, viewColors: { files: 'red', future: 'blue' } });
-        expect(parsed.viewColors).toEqual({ files: 'red' });
+        expect(parsed.viewColors).toEqual({ files: 'red', future: 'blue' });
     });
     it('is valid without the block', () => {
         expect(VaultSettingsSchema.safeParse(base).success).toBe(true);
@@ -385,8 +472,8 @@ describe('VaultSettingsSchema treeActions', () => {
         expect(VaultSettingsSchema.safeParse({ ...base, treeActions: { ssh: { doubleClick: '' } } }).success).toBe(false);
         expect(VaultSettingsSchema.safeParse({ ...base, treeActions: { ssh: { quick: ['x'.repeat(41)] } } }).success).toBe(false);
     });
-    it('drops an unknown group instead of failing', () => {
-        expect(VaultSettingsSchema.parse({ ...base, treeActions: { ssh: {}, future: {} } }).treeActions).toEqual({ ssh: {} });
+    it('keeps an unknown group instead of failing', () => {
+        expect(VaultSettingsSchema.parse({ ...base, treeActions: { ssh: {}, future: {} } }).treeActions).toEqual({ ssh: {}, future: {} });
     });
     it('survives the local VaultSchema roundtrip (K13)', () => {
         const vault: Vault = structuredClone(exampleVault);

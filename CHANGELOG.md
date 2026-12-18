@@ -5,6 +5,11 @@ MAJOR für inkompatible Änderungen (z. B. am Vault-Format), MINOR für neue Fun
 Jede Version braucht hier einen Abschnitt `## [x.y.z] – JJJJ-MM-TT`; der Build bricht sonst ab.
 Ein harter Kompatibilitätsbruch steht als erster Punkt einer Version mit **Bruch:** (Mindestversionen, Update-Reihenfolge, Rückweg), eine Ankündigung mit Veraltet:; Regeln in [docs/compatibility.md](docs/compatibility.md).
 
+## [0.45.0] – 2026-12-18
+
+- Geändert: Der Vault-Sync übernimmt Stände mit Feldern, die diese Version nicht kennt, und bewahrt sie unverändert beim Zusammenführen, beim Speichern und beim Hochladen. Neue optionale Vault-Felder späterer Versionen brechen den Sync dann nicht mehr.
+- Hinweis zum Sync: Geräte mit Shellherd 0.44 oder älter lehnen Stände mit unbekannten Feldern weiterhin ab. Bring alle Geräte auf 0.45, bevor eine spätere Version neue Vault-Felder mitbringt.
+
 ## [0.44.0] – 2026-12-17
 
 - Neu: Rechtsklick auf eine Ansicht → „Ansicht mit Verbindungen schließen“ schließt alle Tabs der Ansicht und beendet ihre Sitzungen. Es kommt höchstens eine Nachfrage für die ganze Ansicht, sie nennt die Zahl der laufenden Verbindungen. „Ansicht schließen“ verschiebt die Tabs weiter in die Nachbaransicht.

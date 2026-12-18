@@ -1049,6 +1049,10 @@ Since 0.41 a sync server has several users, for example for a team in a company 
 
 **Existing server.** A server with one account is migrated automatically when the new image starts for the first time: the old account becomes admin and keeps its user name, password, devices and data. Old devices keep working unchanged; you enroll further devices as before with “With user name and password” or “With enrollment code”. “Create new account” and the “Team” tab exist only on a server with multi-user support; on an older server Shellherd hides both. Details and the way back are in `server/README.md`, section “Mehrere Benutzer” (German).
 
+### Older devices and new fields
+
+From Shellherd 0.45 on, a device accepts sync states even if they contain fields its version does not know yet. It keeps these fields unchanged, also when you edit connections, folders or settings on this device, and uploads them again with the next sync. Devices with 0.44 or older still refuse such states, so keep all devices on 0.45 or later. New connection types, icons or colors still need the new version on every device.
+
 ## Process boundaries and lifecycle
 
 - Main: encrypted files, vault session key, `ssh2`, host key verification.

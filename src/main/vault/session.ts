@@ -11,6 +11,7 @@ import {
 } from './storage';
 
 import { VaultSchema } from '../../shared/vault/schema';
+import { preserveUnknownFields } from '../../shared/vault/unknown-fields';
 
 import type { EncryptedVaultFile } from '../../shared/vault/file-format';
 import type { Vault } from '../../shared/vault/types';
@@ -148,7 +149,7 @@ export class VaultSessionManager {
     this.saving++;
     try {
       const updatedVault: Vault = {
-        ...VaultSchema.parse(vault),
+        ...preserveUnknownFields(session.vault, VaultSchema.parse(vault)),
         updatedAt: nextStamp(session.vault.updatedAt),
       };
 
