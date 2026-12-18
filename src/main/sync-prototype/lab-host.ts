@@ -7,7 +7,9 @@ import { isDeviceName } from '../../shared/device-name';
 import { normalizeRecoveryCode } from '../../shared/recovery-code';
 import { VAULT_PASSWORD_MIN_LENGTH } from '../../shared/vault-password';
 import { FINGERPRINT_RE } from '../../shared/sync-lab';
-import type { SyncAdminUser, SyncLabErrorCode, SyncLabReply, SyncLabState, SyncTeamLink } from '../../shared/sync-lab';
+import type { SyncAdminUser, SyncErrorParams, SyncLabErrorCode, SyncLabReply, SyncLabState, SyncTeamLink } from '../../shared/sync-lab';
+import { APP_VERSION } from '../../shared/app-version';
+import { compareVersions, isVersion, maxVersion } from '../../shared/version-compare.mjs';
 import { formatJoinLink, parseJoinLink } from '../../shared/join-link';
 import { normalizeSyncServerUrl } from '../../shared/sync-server-url.mjs';
 import { inviteEnrollSecret } from './vault-sync-crypto';
@@ -39,7 +41,7 @@ export interface AccountDriver {
   enrollWithInvite(identity: RemoteIdentity, input: { secret: string; name: string; ephemeral: boolean }): Promise<{ username: string } & Record<string, unknown>>;
   invite(identity: RemoteIdentity, input: { secret: string; object: string | null }): Promise<{ expiresAt: number }>;
   createAccount(identity: RemoteIdentity, input: { kind: 'setup' | 'team'; secret: string; username: string; password: string; name: string; ephemeral: boolean }): Promise<{ username: string; namespace: string; role: 'admin' | 'member' }>;
-  openSession(identity: RemoteIdentity): Promise<{ signedIn: true; expiresAt: number; device: string; username?: string; namespace?: string; role?: 'admin' | 'member' }>;
+  openSession(identity: RemoteIdentity): Promise<{ signedIn: true; expiresAt: number; device: string; username?: string; namespace?: string; role?: 'admin' | 'member'; serverVersion?: string }>;
   adminUsers(): Promise<(Omit<SyncAdminUser, 'createdVia'> & { createdVia: string })[]>;
   adminUser(identity: RemoteIdentity, input: { username: string; action: 'disable' | 'enable' | 'remove' }): Promise<unknown>;
   adminTeamLinks(): Promise<SyncTeamLink[]>;
@@ -56,8 +58,27 @@ export type SyncVaultOutcome = VaultSyncResult | { removedForeign: number } | { 
 const digestOf = (key: Buffer, password: string): Buffer => createHmac('sha256', key).update(password.normalize('NFKC')).digest();
 type ServerInfo = NonNullable<SyncLabState['server']>;
 type Loaded = { identity: RemoteIdentity; persistent: boolean };
-type Failure = { code: 'connection' | 'unavailable' | 'identity' | 'authentication' | 'limit' | 'stale' | 'enrolledElsewhere' | 'syncRoster' | 'invite' | 'enrollmentLocked' | 'accountDisabled' };
-const failure = (code: Failure['code']): Failure & { host: true } => ({ code, host: true });
+type Failure = { code: 'connection' | 'unavailable' | 'identity' | 'authentication' | 'limit' | 'stale' | 'enrolledElsewhere' | 'syncRoster' | 'invite' | 'enrollmentLocked' | 'accountDisabled' | 'syncClientTooOld' | 'syncServerTooOld'; params?: SyncErrorParams };
+const failure = (code: Failure['code'], params?: SyncErrorParams): Failure & { host: true } => ({ code, host: true, ...(params ? { params } : {}) });
+/**
+ * Server features this version cannot run without, each with the server image version that first had it (E2).
+ * A flag the client only hides needs no entry; one without which the sync is unsafe does.
+ */
+export const REQUIRED_SERVER_FEATURES: readonly { readonly name: 'enrolledDevice' | 'deviceSessions' | 'invites' | 'objectEpochs'; readonly since: string; present(info: ServerInfo): boolean }[] = [
+  { name: 'enrolledDevice', since: '0.34.0', present: info => info.authentication === 'enrolled-device' },
+  { name: 'deviceSessions', since: '0.34.0', present: info => info.deviceSessions === true },
+  { name: 'invites', since: '0.34.0', present: info => info.invites === true },
+  { name: 'objectEpochs', since: '0.34.0', present: info => info.objectEpochs === true },
+];
+/** maxVersion of `since` over the missing features; undefined when all are present. */
+export function serverTooOldVersion(info: ServerInfo): string | undefined {
+  return maxVersion(REQUIRED_SERVER_FEATURES.filter(feature => !feature.present(info)).map(feature => feature.since));
+}
+/** The params of a sync failure, only with a valid version: the texts never show a placeholder (B7). */
+const paramsOf = (error: unknown): { params: SyncErrorParams } | Record<string, never> => {
+  const version = error && typeof error === 'object' && 'params' in error && error.params && typeof error.params === 'object' && 'version' in error.params ? error.params.version : undefined;
+  return isVersion(version) ? { params: { version } } : {};
+};
 const isFailure = (error: unknown): error is Failure & { host: true } => !!error && typeof error === 'object' && 'host' in error && error.host === true;
 const statusOf = (error: unknown): number | undefined => error && typeof error === 'object' && 'status' in error && typeof error.status === 'number' ? error.status : undefined;
 const codeOf = (error: unknown): string | undefined => error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' ? error.code : undefined;
@@ -65,7 +86,7 @@ const codeOf = (error: unknown): string | undefined => error && typeof error ===
 const viaOf = (via: string): SyncAdminUser['createdVia'] => via === 'migrated' ? 'migrated' : via.startsWith('team') ? 'team' : 'setup';
 const USERNAME_NEW = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}$/;
 const syncCodes = { locked: 'syncLocked', changed: 'syncChanged', history: 'syncHistory', wrongVault: 'syncWrongVault', recovery: 'syncRecovery', limit: 'syncLimit', conflict: 'syncConflict', bindings: 'syncBindings', syncKey: 'syncKey', recoveryCode: 'syncRecoveryCode', migrate: 'syncMigrate',
-  rotated: 'syncRotated', rotateBlocked: 'syncRotateBlocked', rotateRaced: 'syncRotateRaced', inviteKey: 'syncInviteKey',
+  rotated: 'syncRotated', rotateBlocked: 'syncRotateBlocked', rotateRaced: 'syncRotateRaced', inviteKey: 'syncInviteKey', appTooOld: 'syncAppTooOld',
   foreignKey: 'syncForeignKey', otherServer: 'syncOtherServer', platform: 'syncPlatform', interactive: 'syncInteractive' } as const;
 interface Connection {
   owner: number; clientId: string; controller: AbortController; info?: ServerInfo; busy?: boolean;
@@ -74,6 +95,8 @@ interface Connection {
   inviteCode?: Buffer; invitesIssued: number; ownInvited?: ReadonlySet<string>; rotationAdvised?: boolean; hints?: Hints;
   /** Storage namespace of the signed-in user; absent (old server) means the server namespace (B1). */
   vaultNamespace?: string; role?: 'admin' | 'member'; admin?: SyncLabState['admin'];
+  /** Server version from the session reply, valid x.y.z only. */
+  serverVersion?: string;
   /** Team link secret and its certificate fingerprint: held only here, zeroed on wipe, close, reset and after the account exists. */
   joinToken?: Buffer; joinFingerprint?: string; joinLink?: NonNullable<SyncLabState['joinLink']>;
   store?: RemoteIdentityStore; loaded?: Loaded; enrolled?: SyncLabState['enrolled']; enrolledElsewhere?: string; expiresAt?: number; roster?: DeviceEntry[]; devices?: SyncLabState['devices'];
@@ -88,14 +111,15 @@ export class SyncLabHost {
     private readonly syncVault?: (account: AccountDriver, info: ServerInfo, signal: AbortSignal, request: SyncVaultRequest, device: SyncDevice | undefined) => Promise<SyncVaultOutcome | undefined>,
     private readonly matchesVaultPassword?: (password: string) => Promise<boolean | undefined>,
     private readonly identity?: () => RemoteIdentityStore,
-    private readonly trust?: HostTrust) {}
+    private readonly trust?: HostTrust,
+    private readonly appVersion: string = APP_VERSION) {}
   get enabled(): boolean { return Boolean(this.probe && this.accountFactory && this.identity); }
   /** True while a dialog or run holds the connection. */
   get active(): boolean { return this.#connection !== undefined; }
   /** Renderer-visible state of a connection; never contains keys, tokens or the recovery code. */
   #state(c: Connection): SyncLabState {
     return {
-      phase: 'serverReady', server: c.info,
+      phase: 'serverReady', server: c.info && c.serverVersion ? { ...c.info, version: c.serverVersion } : c.info,
       ...(c.signedIn ? { account: c.signedIn } : {}), ...(c.sync ? { sync: c.sync } : {}),
       ...(c.enrolled ? { enrolled: c.enrolled } : {}), ...(c.enrolledElsewhere ? { enrolledElsewhere: c.enrolledElsewhere } : {}),
       ...(c.loaded ? { identity: { fingerprint: c.loaded.identity.id, persistent: c.loaded.persistent } } : {}), ...(c.devices ? { devices: c.devices } : {}),
@@ -110,6 +134,7 @@ export class SyncLabHost {
   }
   /** Maps a failed server action: 401 drops the session (enrollment stays, B6), everything else is reported. */
   #failed(c: Connection, error: unknown): SyncLabReply {
+    const old = this.#tooOld(c, error); if (old) return old;
     if (this.#connection !== c || (isFailure(error) && error.code === 'stale')) return { ok: false, code: 'stale' };
     if (isFailure(error)) return { ok: false, code: error.code };
     if (codeOf(error) === 'encoded') return { ok: false, code: 'encoded' };
@@ -120,13 +145,21 @@ export class SyncLabHost {
     }
     return { ok: false, code: status === 429 ? 'limit' : 'connection' };
   }
+  /** 426 from the server: the app is too old. Version from the 426 body, else the probe; without a valid one the caller reports a connection problem. Keeps all state. */
+  #tooOld(c: Connection, error: unknown): SyncLabReply | undefined {
+    if (this.#connection !== c || isFailure(error) || statusOf(error) !== 426) return undefined;
+    const fromBody = error && typeof error === 'object' && 'minClient' in error ? error.minClient : undefined;
+    const version = [fromBody, c.info?.minClient].find(isVersion);
+    return version === undefined ? undefined : { ok: false, code: 'syncClientTooOld', params: { version } };
+  }
   /** Takes expiry, role and storage namespace from a session reply; a changed namespace is a connection problem (B1). */
-  #apply(c: Connection, session: { expiresAt: number; namespace?: string; role?: 'admin' | 'member' }): void {
+  #apply(c: Connection, session: { expiresAt: number; namespace?: string; role?: 'admin' | 'member'; serverVersion?: string }): void {
     if (session.namespace !== undefined) {
       if (c.vaultNamespace !== undefined && c.vaultNamespace !== session.namespace) throw failure('connection');
       c.vaultNamespace = session.namespace;
     }
     c.expiresAt = session.expiresAt; c.role = session.role;
+    c.serverVersion = isVersion(session.serverVersion) ? session.serverVersion : undefined;
     if (c.signedIn) { const { role: _old, ...rest } = c.signedIn; c.signedIn = { ...rest, ...(c.role ? { role: c.role } : {}) }; }
   }
   /** Server info with the storage namespace of the user: the frame of `.sync-state` and the keybox (B1). */
@@ -209,7 +242,10 @@ export class SyncLabHost {
       if (this.trust) { attemptSince = await this.trust.beginAttempt(); this.#live(connection); }
       const info = await this.probe(url, privateNetwork, connection.controller.signal);
       this.#live(connection);
-      if (info.authentication !== 'enrolled-device' || info.deviceSessions !== true || info.invites !== true || info.objectEpochs !== true) throw failure('unavailable');
+      // The server's own policy first, then what this version needs from it; both name the version that is missing (E6).
+      if (isVersion(info.minClient) && compareVersions(this.appVersion, info.minClient) < 0) throw failure('syncClientTooOld', { version: info.minClient });
+      const serverVersion = serverTooOldVersion(info);
+      if (serverVersion !== undefined) throw failure('syncServerTooOld', { version: serverVersion });
       try { connection.store = this.identity(); connection.loaded = connection.store.load(); } catch { throw failure('identity'); }
       connection.info = info;
       const e = connection.store.enrollment(info.serverId, info.serverUrl);
@@ -239,7 +275,7 @@ export class SyncLabHost {
           return { ok: false, code: previous ? 'certificateChanged' : 'certificate', certificate };
         }
       }
-      return { ok: false, code: isFailure(error) && error.code !== 'stale' ? error.code : 'connection' };
+      return isFailure(error) && error.code !== 'stale' ? { ok: false, code: error.code, ...(error.params ? { params: error.params } : {}) } : { ok: false, code: 'connection' };
     }
   }
   /** Pins the certificate of the last rejected attempt after an explicit confirmation of the same dialog (K10). */
@@ -277,11 +313,13 @@ export class SyncLabHost {
       current.signedIn = this.#signedIn(current, username, deviceName, persistent);
       return { ok: true, state: this.#state(current) };
     } catch (error) {
+      const old = this.#tooOld(current, error);
       if (this.#connection === current) {
         current.account?.close(); current.account = undefined; current.expiresAt = undefined; current.roster = undefined; current.devices = undefined; current.hints = undefined; current.role = undefined;
         if (remembered) current.enrolled = { username, name: deviceName }; // The store knows the enrollment, so the dialog must not ask for the password again.
       }
       if (this.#connection !== current || (isFailure(error) && error.code === 'stale')) return { ok: false, code: 'stale' };
+      if (old) return old;
       const status = statusOf(error);
       return { ok: false, code: isFailure(error) ? error.code : codeOf(error) === 'encoded' ? 'encoded' : status === 401 ? 'authentication' : status === 429 ? 'limit' : status === 403 ? (enrolling ? 'enrollmentLocked' : 'accountDisabled') : 'connection' };
     } finally { current.busy = false; }
@@ -314,11 +352,13 @@ export class SyncLabHost {
       current.signedIn = this.#signedIn(current, username, deviceName, persistent);
       return { ok: true, state: this.#state(current) };
     } catch (error) {
+      const old = this.#tooOld(current, error);
       if (this.#connection === current) {
         current.account?.close(); current.account = undefined; current.expiresAt = undefined; current.roster = undefined; current.devices = undefined; current.hints = undefined; current.role = undefined;
         if (remembered !== undefined) current.enrolled = { username: remembered, name: deviceName };
       }
       if (this.#connection !== current || (isFailure(error) && error.code === 'stale')) return { ok: false, code: 'stale' };
+      if (old) return old;
       const status = statusOf(error);
       return { ok: false, code: isFailure(error) ? error.code : codeOf(error) === 'encoded' ? 'encoded' : status === 401 ? (enrolling ? 'invite' : 'authentication') : status === 429 ? 'limit' : 'connection' };
     } finally { current.busy = false; }
@@ -356,11 +396,13 @@ export class SyncLabHost {
       current.signedIn = this.#signedIn(current, username, deviceName, persistent);
       return { ok: true, state: this.#state(current) };
     } catch (error) {
+      const old = this.#tooOld(current, error);
       if (this.#connection === current) {
         current.account?.close(); current.account = undefined; current.expiresAt = undefined; current.roster = undefined; current.devices = undefined; current.hints = undefined; current.role = undefined;
         if (remembered) current.enrolled = { username, name: deviceName };
       }
       if (this.#connection !== current || (isFailure(error) && error.code === 'stale')) return { ok: false, code: 'stale' };
+      if (old) return old;
       if (isFailure(error)) return { ok: false, code: error.code };
       if (codeOf(error) === 'encoded') return { ok: false, code: 'encoded' };
       const status = statusOf(error);
@@ -404,6 +446,7 @@ export class SyncLabHost {
       }
       return { ok: true, state: this.#state(current), ...(teamLink ? { teamLink } : {}) };
     } catch (error) {
+      const old = this.#tooOld(current, error); if (old) return old;
       if (this.#connection === current && !isFailure(error)) {
         const status = statusOf(error);
         if (status === 403) return { ok: false, code: 'admin' };
@@ -429,8 +472,10 @@ export class SyncLabHost {
       current.signedIn = this.#signedIn(current, enrolled.username, enrolled.name, persistent);
       return { ok: true, state: this.#state(current) };
     } catch (error) {
+      const old = this.#tooOld(current, error);
       if (this.#connection === current) { current.account?.close(); current.account = undefined; current.expiresAt = undefined; current.roster = undefined; current.devices = undefined; current.hints = undefined; current.role = undefined; }
       if (this.#connection !== current || (isFailure(error) && error.code === 'stale')) return { ok: false, code: 'stale' };
+      if (old) return old;
       if (isFailure(error)) return { ok: false, code: error.code };
       const status = statusOf(error);
       return { ok: false, code: codeOf(error) === 'encoded' ? 'encoded' : status === 401 ? 'authentication' : status === 429 ? 'limit' : 'connection', ...(status === 401 ? { state: this.#state(current) } : {}) };
@@ -464,7 +509,7 @@ export class SyncLabHost {
       }
       await this.#roster(current, false);
       return { ok: true, state: this.#state(current) };
-    } catch (error) { return this.#failed(current, error); }
+    } catch (error) { const old = this.#tooOld(current, error); return old ?? this.#failed(current, error); }
     finally { current.busy = false; }
   }
   /** Marks a pin revoked locally (`revokedAt ??= now`); temporary devices vanish from the server roster on removal (K15). */
@@ -573,9 +618,10 @@ export class SyncLabHost {
       } else if (data.kind === 'removeForeign') { current.foreign = undefined; current.sync = { ...current.sync!, skipped: 0, removedForeign: 0 }; }
       return { ok: true, state: this.#state(current), ...(recoveryCode ? { recoveryCode } : {}), ...(result && 'snapshot' in result && result.snapshot ? { vaultChanged: result.snapshot } : {}) };
     } catch (error) {
+      const old = this.#tooOld(current, error); if (old) return old;
       if (this.#connection === current && !isFailure(error) && error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' && Object.hasOwn(syncCodes, error.code)) {
         if (error.code === 'inviteKey') this.#wipeInvite(current); // The keybox behind the code is gone; only the recovery code helps now.
-        return { ok: false, code: syncCodes[error.code as keyof typeof syncCodes], ...(error.code === 'inviteKey' ? { state: this.#state(current) } : {}) };
+        return { ok: false, code: syncCodes[error.code as keyof typeof syncCodes], ...(error.code === 'appTooOld' ? paramsOf(error) : {}), ...(error.code === 'inviteKey' ? { state: this.#state(current) } : {}) };
       }
       if (this.#connection === current && (statusOf(error) === 429 || statusOf(error) === 507)) return { ok: false, code: 'syncLimit' }; // Object write budget or quota.
       return this.#failed(current, error);

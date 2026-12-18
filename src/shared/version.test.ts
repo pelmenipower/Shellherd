@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { compareVersions, inlineCode, notesSince, parseChangelog } from './version';
+import { compareVersions, inlineCode, isVersion, maxVersion, notesSince, parseChangelog } from './version';
 
 const changelog = readFileSync(new URL('../../CHANGELOG.md', import.meta.url), 'utf8');
 const changelogEn = readFileSync(new URL('../../CHANGELOG.en.md', import.meta.url), 'utf8');
@@ -62,5 +62,18 @@ describe('inlineCode', () => {
     for (const release of parseChangelog(changelog))
       for (const item of release.items)
         for (const part of inlineCode(item)) expect(part.text).not.toContain('`');
+  });
+});
+
+describe('isVersion and maxVersion', () => {
+  it('accepts only x.y.z without leading zeros and at most four digits', () => {
+    for (const ok of ['0.0.0', '0.46.0', '9999.9999.9999']) expect(isVersion(ok)).toBe(true);
+    for (const bad of ['1.2', '01.0.0', '10000.0.0', ' 0.46.0', '0.46.0 ', '1.2.3.4', '', 47, undefined, null]) expect(isVersion(bad)).toBe(false);
+  });
+  it('returns the largest valid version and skips invalid entries', () => {
+    expect(maxVersion(['0.10.0', '0.9.9', undefined, 'abc', '0.46.0'])).toBe('0.46.0');
+    expect(maxVersion([])).toBeUndefined();
+    expect(maxVersion([undefined, 'x'])).toBeUndefined();
+    expect(maxVersion(new Set(['1.0.0', '0.99.0']))).toBe('1.0.0');
   });
 });

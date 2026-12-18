@@ -26,3 +26,5 @@ src/*
 !src/shared/
 src/shared/*
 !src/shared/sync-server-url.mjs
+!src/shared/version-compare.mjs
+!package.json

@@ -1128,3 +1128,10 @@ it('adopts an epoch whose rotator was revoked later when another trusted device 
   roster.revoked.set(A.id, Date.now());
   expect(await synchronizeVault(f.b, f.remote, withDevice(B.dev), signal(), { recoveryCode })).toMatchObject({ status: 'synced' });
 }, 90000);
+
+it('writes no minAppVersion for an inline kubeconfig: the 0.32.0 rule lies below the floor, so 0.45 keeps reading the state (B1)', async () => {
+  const f = await fixture(); const vault = f.a.getSnapshot().vault; const api = vault.nodes[0]; if (api.type !== 'folder') throw Error('Fixture'); const kube = { ...structuredClone(api.children[0]), id: 'kube-inline', protocol: 'kubernetes', accessHosts: [], kubeconfig: { source: 'inline', text: 'apiVersion: v1' }, production: false, readOnly: false } as unknown as VaultNode;
+  await save(f.a, { ...vault, nodes: [...vault.nodes, kube] });
+  await publish(f);
+  const [, wire] = versions(f.data)[0]; expect(openSyncObject(wire, 'version', f.key!, context, 1)).not.toHaveProperty('minAppVersion');
+}, 15000);

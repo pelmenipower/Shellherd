@@ -459,6 +459,8 @@ services:
     environment:
       # Public origin as clients reach it. Proofs are bound to it.
       SHELLHERD_SERVER_ORIGIN: "https://$host"
+      # Minimum client version (x.y.z); the value comes from a .env file next to this file, which the installer never touches.
+      SHELLHERD_SERVER_MIN_CLIENT: \${SHELLHERD_SERVER_MIN_CLIENT:-}
       # Only the Caddy container (fixed address below) may set X-Forwarded-For.
       SHELLHERD_SERVER_TRUSTED_PROXY: "172.31.87.2"
     # No published port: Caddy reaches server:8787 inside the project network.
@@ -598,6 +600,8 @@ services:
     environment:
       # Public origin as clients reach it. Proofs are bound to it.
       SHELLHERD_SERVER_ORIGIN: "$origin"
+      # Minimum client version (x.y.z); the value comes from a .env file next to this file, which the installer never touches.
+      SHELLHERD_SERVER_MIN_CLIENT: \${SHELLHERD_SERVER_MIN_CLIENT:-}
 EOF
   if [[ $mode == proxy ]]; then
     cat <<'EOF'

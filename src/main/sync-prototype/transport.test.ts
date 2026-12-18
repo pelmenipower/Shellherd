@@ -88,3 +88,24 @@ describe('boundedJson fetchImpl', () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 });
+
+describe('client version through the transport', () => {
+  it('passes clientVersion to every account request but never to the probe', async () => {
+    const identity = generateRemoteIdentity();
+    const ses = fakeSession(url => url.endsWith('/v1/info') ? json(infoBody) : url.endsWith('/v1/challenge') ? json({ nonce: 'b'.repeat(64) }) : json({ token: 'c'.repeat(64), expiresAt: Date.now() + 1000, device: identity.id }));
+    const transport = createSyncTransport({ userData, sessionFor: () => ses as never });
+    await transport.probe.probeSyncServer('https://sync.example.net', { allowLoopbackHttp: true, allowPrivateHttp: false, signal: new AbortController().signal });
+    const store = new transport.account.AccountStore(info, { signal: new AbortController().signal, clientVersion: '0.46.0' });
+    await store.openSession(identity);
+    const headers = ses.fetch.mock.calls.map(call => (call[1].headers ?? {}) as Record<string, string>);
+    expect(headers[0]['x-shellherd-client']).toBeUndefined();
+    expect(headers.slice(1).map(h => h['x-shellherd-client'])).toEqual(['0.46.0', '0.46.0']);
+  });
+  it('sends no header without the option', async () => {
+    const identity = generateRemoteIdentity();
+    const ses = fakeSession(url => url.endsWith('/v1/challenge') ? json({ nonce: 'b'.repeat(64) }) : json({ token: 'c'.repeat(64), expiresAt: Date.now() + 1000, device: identity.id }));
+    const transport = createSyncTransport({ userData, sessionFor: () => ses as never });
+    await new transport.account.AccountStore(info, { signal: new AbortController().signal }).openSession(identity);
+    for (const call of ses.fetch.mock.calls) expect(Object.keys((call[1].headers ?? {}) as object)).not.toContain('x-shellherd-client');
+  });
+});

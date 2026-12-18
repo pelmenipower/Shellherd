@@ -614,3 +614,40 @@ describe('SyncCoordinator admin status (K12)', () => {
     expect(admin(t)).toBe(true);
   });
 });
+
+describe('SyncCoordinator minimum versions', () => {
+  const failParams = (code: Extract<SyncLabReply, { ok: false }>['code'], version: string): SyncLabReply => ({ ok: false, code, params: { version } });
+  const statusOf = async (configure: (t: ReturnType<typeof setup>) => void) => {
+    const t = setup(); configure(t); t.coordinator.unlocked(); await flush();
+    return { t, vault: t.coordinator.status().vault };
+  };
+  it('passes the params of a failed step as reasonParams, from connect, openSession and performSync', async () => {
+    for (const [step, code] of [['connect', 'syncClientTooOld'], ['connect', 'syncServerTooOld'], ['openSession', 'syncClientTooOld'], ['performSync', 'syncAppTooOld']] as const) {
+      const { vault } = await statusOf(t => { t.replies[step] = failParams(code, '0.47.0'); });
+      expect(vault).toMatchObject({ phase: 'attention', reason: code, reasonParams: { version: '0.47.0' } });
+    }
+  });
+  it('maps sync.tooNew to attention syncAppTooOld with the version', async () => {
+    const { vault } = await statusOf(t => { t.replies.performSync = synced({ tooNew: '0.47.0' }); });
+    expect(vault).toMatchObject({ phase: 'attention', reason: 'syncAppTooOld', reasonParams: { version: '0.47.0' } });
+  });
+  it('ranks conflict, bindings and review above tooNew', async () => {
+    expect((await statusOf(t => { t.replies.performSync = synced({ tooNew: '0.47.0', status: 'conflict' }); })).vault).toMatchObject({ phase: 'conflict' });
+    expect((await statusOf(t => { t.replies.performSync = synced({ tooNew: '0.47.0', status: 'bindings' }); })).vault).toMatchObject({ reason: 'syncBindings' });
+    const review = (await statusOf(t => { t.replies.performSync = synced({ tooNew: '0.47.0', quarantined: 1 }); })).vault;
+    expect(review).toMatchObject({ reason: 'review' }); expect(review).not.toHaveProperty('reasonParams');
+  });
+  it('has no reasonParams without a reason and clears them with the state', async () => {
+    const { t, vault } = await statusOf(t => { t.replies.performSync = synced(); });
+    expect(vault).toMatchObject({ phase: 'synced' }); expect(vault).not.toHaveProperty('reasonParams');
+    t.replies.performSync = synced({ tooNew: '0.47.0' }); t.coordinator.unlocked(); await flush();
+    expect(t.coordinator.status().vault).toHaveProperty('reasonParams');
+    t.coordinator.locked(); t.coordinator.status();
+    t.replies.performSync = synced(); t.coordinator.unlocked(); await flush();
+    expect(t.coordinator.status().vault).not.toHaveProperty('reasonParams');
+  });
+  it('drops params without a valid version', async () => {
+    const { vault } = await statusOf(t => { t.replies.connect = { ok: false, code: 'syncClientTooOld', params: { version: 'x' } } as SyncLabReply; });
+    expect(vault).toMatchObject({ reason: 'syncClientTooOld' }); expect(vault).not.toHaveProperty('reasonParams');
+  });
+});

@@ -11,6 +11,7 @@ import { synchronizeVault, importSyncedVault, removeForeignObjects, rotateSyncKe
 import type { SyncCommitInfo, VaultRemote } from './vault-sync';
 import type { VaultSessionManager, VaultSessionSnapshot } from '../vault/session';
 import { mainT } from '../i18n';
+import { APP_VERSION } from '../../shared/app-version';
 import { AppError } from '../../shared/errors';
 import { IPC_CHANNELS } from '../../shared/ipc';
 import type { SyncLabReply, SyncLabState } from '../../shared/sync-lab';
@@ -26,18 +27,20 @@ export function vaultPasswordMatcher(sessions?: Pick<VaultSessionManager, 'match
 }
 
 export interface TransportModule { probeSyncServer(url: string, options: { allowLoopbackHttp: boolean; allowPrivateHttp: boolean; signal: AbortSignal; fetch?: SyncFetch }): Promise<NonNullable<SyncLabState['server']>> }
-export interface AccountModule { AccountStore: new (info: NonNullable<SyncLabState['server']>, options: { signal: AbortSignal; fetch?: SyncFetch }) => AccountDriver }
+export interface AccountModule { AccountStore: new (info: NonNullable<SyncLabState['server']>, options: { signal: AbortSignal; fetch?: SyncFetch; clientVersion?: string }) => AccountDriver }
 
 /** Wires the transport modules to the vault sync; exported for tests. With `trust`, every request uses its fetch (K12). */
-export function buildSyncLabHost(transport: TransportModule, account: AccountModule, options: { sessions?: VaultSessionManager; identity?: RemoteIdentityStore; onCommitted?: SyncLabIpcOptions['onCommitted'] }, trust?: HostTrust & { fetch: SyncFetch }): SyncLabHost {
+export function buildSyncLabHost(transport: TransportModule, account: AccountModule, options: { sessions?: VaultSessionManager; identity?: RemoteIdentityStore; onCommitted?: SyncLabIpcOptions['onCommitted']; appVersion?: string }, trust?: HostTrust & { fetch: SyncFetch }): SyncLabHost {
+  // The only place that names the app version for the server and the sync core; the renderer never does (E3).
+  const appVersion = options.appVersion ?? APP_VERSION;
   return new SyncLabHost(
     (serverUrl, allowPrivateHttp, signal) => transport.probeSyncServer(serverUrl, { allowLoopbackHttp: true, allowPrivateHttp, signal, ...(trust ? { fetch: trust.fetch } : {}) }),
-    (info, signal) => new account.AccountStore(info, { signal, ...(trust ? { fetch: trust.fetch } : {}) }),
+    (info, signal) => new account.AccountStore(info, { signal, clientVersion: appVersion, ...(trust ? { fetch: trust.fetch } : {}) }),
     async (remote, info, signal, request, device) => {
       if (!options.sessions || !remote.get || !remote.put) throw Error('Sync unavailable');
       const vaultRemote: VaultRemote = { list: async () => await remote.list() as string[], get: (id: string) => remote.get!(id), put: (wire: string) => remote.put!(wire) };
       if (remote.remove) vaultRemote.remove = (id: string) => remote.remove!(id);
-      const context = device ? { ...info, device } : info;
+      const context = { ...info, ...(device ? { device } : {}), appVersion };
       if (request.kind === 'removeForeign') return { removedForeign: await removeForeignObjects(options.sessions, vaultRemote, info, request.ids, signal, { versions: request.versions === true }) };
       if (request.kind === 'importVault') return importSyncedVault(options.sessions, vaultRemote, context, 'inviteCode' in request ? { inviteCode: request.inviteCode } : { recoveryCode: request.recoveryCode }, request.password, signal, async () => {
         const parent = windowRegistry.main(); if (!parent || signal.aborted) return undefined;
@@ -53,7 +56,7 @@ export function buildSyncLabHost(transport: TransportModule, account: AccountMod
         automatic: request.kind === 'synchronize' ? request.automatic : undefined,
         ...(options.onCommitted ? { onCommitted: options.onCommitted } : {}),
       });
-    }, vaultPasswordMatcher(options.sessions), options.identity ? () => options.identity! : undefined, trust);
+    }, vaultPasswordMatcher(options.sessions), options.identity ? () => options.identity! : undefined, trust, appVersion);
 }
 
 /** Dispatcher guard (K16): only known kinds pass; the handlers validate each request strictly. */

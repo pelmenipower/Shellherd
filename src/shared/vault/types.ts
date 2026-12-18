@@ -211,6 +211,8 @@ export interface Vault {
   workflows?: unknown;
   toolbar?: import('../toolbar').ToolbarConfig;
   device?: DeviceArea;
+  /** Computed on save (requiredAppVersion); never kept in memory. */
+  minAppVersion?: string;
 }
 
 export type AiProviderKind = 'openai' | 'azure' | 'anthropic' | 'gemini';

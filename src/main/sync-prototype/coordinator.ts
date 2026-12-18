@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 
 import { AppError } from '../../shared/errors';
 import { needsPrivateNetwork } from '../../shared/sync-server-url.mjs';
-import type { SyncLabErrorCode, SyncLabReply } from '../../shared/sync-lab';
+import type { SyncErrorParams, SyncLabErrorCode, SyncLabReply } from '../../shared/sync-lab';
+import { isVersion } from '../../shared/version-compare.mjs';
 import { DEFAULT_SYNC_INTERVAL } from '../../shared/sync-status';
 import type { SyncAttentionReason, SyncIntervalMinutes, SyncPhase, SyncStatus, SyncVaultStatus } from '../../shared/sync-status';
 import { MAX_SYNC_LINKS } from '../app-settings';
@@ -33,16 +34,16 @@ export interface SyncCoordinatorOptions {
 }
 
 /** Outcome of a run: a phase, or a retry request for `syncChanged`. */
-type Outcome = { phase: SyncPhase; reason?: SyncAttentionReason; syncedAt?: true } | 'retry';
+type Outcome = { phase: SyncPhase; reason?: SyncAttentionReason; reasonParams?: SyncErrorParams; syncedAt?: true } | 'retry';
 
-function failureOutcome(code: SyncLabErrorCode): Outcome {
+function failureOutcome(code: SyncLabErrorCode, params?: SyncErrorParams): Outcome {
   switch (code) {
     case 'connection': case 'limit': case 'syncLimit': return { phase: 'offline' };
     case 'syncChanged': return 'retry';
     case 'syncLocked': case 'stale': return { phase: 'idle' };
     case 'syncConflict': return { phase: 'conflict' };
     // Includes certificate and certificateChanged: possibly a MITM, never "offline". Only the dialog may pin.
-    default: return { phase: 'attention', reason: code };
+    default: return { phase: 'attention', reason: code, ...(isVersion(params?.version) ? { reasonParams: { version: params.version } } : {}) };
   }
 }
 
@@ -55,6 +56,8 @@ function syncOutcome(reply: Extract<SyncLabReply, { ok: true }>): Outcome {
   // approvals and skipped are permanent states and no reason for red.
   if ((state.newDevices?.length ?? 0) > 0 || (state.revived?.length ?? 0) > 0 || state.rotationAdvised
     || (sync.quarantined ?? 0) > 0 || (sync.unknownAuthors ?? 0) > 0) return { phase: 'attention', reason: 'review' };
+  // A newer device saved a state this version skipped: the run went on, but the user should update (E12: after the safety notices).
+  if (isVersion(sync.tooNew)) return { phase: 'attention', reason: 'syncAppTooOld', reasonParams: { version: sync.tooNew } };
   return { phase: 'synced', syncedAt: true };
 }
 
@@ -73,6 +76,7 @@ export class SyncCoordinator {
   readonly #uuid: () => string;
   #phase: SyncPhase = 'idle';
   #reason: SyncAttentionReason | undefined;
+  #reasonParams: SyncErrorParams | undefined;
   #syncedAt: number | undefined;
   #timer: unknown;
   #poll: unknown;
@@ -107,16 +111,17 @@ export class SyncCoordinator {
     if (!base.beta || !this.#o.vault()) return base;
     const link = this.#link();
     const vault: SyncVaultStatus = link
-      ? { mode: 'server', serverUrl: link.serverUrl, phase: this.#phase, ...(this.#syncedAt !== undefined ? { syncedAt: this.#syncedAt } : {}), ...(this.#phase === 'attention' && this.#reason ? { reason: this.#reason } : {}), ...(this.#admin ? { admin: true as const } : {}) }
+      ? { mode: 'server', serverUrl: link.serverUrl, phase: this.#phase, ...(this.#syncedAt !== undefined ? { syncedAt: this.#syncedAt } : {}), ...(this.#phase === 'attention' && this.#reason ? { reason: this.#reason, ...(this.#reasonParams ? { reasonParams: this.#reasonParams } : {}) } : {}), ...(this.#admin ? { admin: true as const } : {}) }
       : { mode: 'local' };
     return { ...base, vault };
   }
 
   #emit(): SyncStatus { const status = this.status(); this.#o.send(status); return status; }
 
-  #setPhase(phase: SyncPhase, reason?: SyncAttentionReason): void {
+  #setPhase(phase: SyncPhase, reason?: SyncAttentionReason, reasonParams?: SyncErrorParams): void {
     this.#phase = phase;
     this.#reason = reason;
+    this.#reasonParams = reason ? reasonParams : undefined;
     this.#emit();
   }
 
@@ -166,6 +171,7 @@ export class SyncCoordinator {
   #reset(): void {
     this.#phase = 'idle';
     this.#reason = undefined;
+    this.#reasonParams = undefined;
     this.#syncedAt = undefined;
     this.#admin = false;
   }
@@ -199,6 +205,7 @@ export class SyncCoordinator {
     this.#o.settings.write({ vaultSync: [link, ...rest].slice(0, MAX_SYNC_LINKS) });
     this.#phase = 'synced';
     this.#reason = undefined;
+    this.#reasonParams = undefined;
     this.#syncedAt = this.#now();
     this.#admin = role === 'admin';
     this.#emit();
@@ -273,19 +280,19 @@ export class SyncCoordinator {
     const { clientId } = run;
     const connected = await host.connect(OWNER_MAIN, { kind: 'connect', clientId, serverUrl: link.serverUrl, ...(needsPrivateNetwork(link.serverUrl) ? { privateNetwork: true } : {}) });
     if (run.cancelled) return { phase: 'idle' };
-    if (!connected.ok) return failureOutcome(connected.code);
+    if (!connected.ok) return failureOutcome(connected.code, connected.params);
     if (connected.state.enrolledElsewhere) return { phase: 'attention', reason: 'enrolledElsewhere' };
     if (!connected.state.enrolled) return { phase: 'attention', reason: 'notEnrolled' };
     const opened = await host.openSession(OWNER_MAIN, { kind: 'openSession', clientId });
     if (run.cancelled) return { phase: 'idle' };
     if (!opened.ok) {
       if (opened.code === 'accountDisabled' || opened.code === 'authentication') this.#admin = false;
-      return failureOutcome(opened.code);
+      return failureOutcome(opened.code, opened.params);
     }
     this.#admin = opened.state.account?.role === 'admin';
     const result = await host.performSync(OWNER_MAIN, { kind: 'synchronize', clientId }, { automatic: true });
     if (run.cancelled) return { phase: 'idle' };
-    return result.ok ? syncOutcome(result) : failureOutcome(result.code);
+    return result.ok ? syncOutcome(result) : failureOutcome(result.code, result.params);
   }
 
   #finish(outcome: Outcome): void {
@@ -299,7 +306,7 @@ export class SyncCoordinator {
     }
     this.#changedStreak = 0;
     if (outcome.syncedAt) this.#syncedAt = this.#now();
-    this.#setPhase(outcome.phase, outcome.reason);
+    this.#setPhase(outcome.phase, outcome.reason, outcome.reasonParams);
     this.#schedulePoll();
   }
 }

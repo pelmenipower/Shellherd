@@ -17,6 +17,8 @@ services:
     environment:
       # Public origin as clients reach it (scheme and host, no path, e.g. https://sync.example.home). Proofs are bound to it.
       SHELLHERD_SERVER_ORIGIN: ${SHELLHERD_SERVER_ORIGIN:?Öffentliche Origin setzen, z. B. https://sync.example.home}
+      # Minimum client version (x.y.z), set in a .env file next to this file. Empty means no minimum.
+      SHELLHERD_SERVER_MIN_CLIENT: ${SHELLHERD_SERVER_MIN_CLIENT:-}
       # Behind the host reverse proxy: with the fixed project network below, the proxy reaches the container from the gateway address.
       # Remove for direct operation without a proxy.
       SHELLHERD_SERVER_TRUSTED_PROXY: "172.31.87.1"

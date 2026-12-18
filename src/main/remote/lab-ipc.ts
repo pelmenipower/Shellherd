@@ -9,6 +9,7 @@ import { REMOTE_MEDIA_CHANNELS, type RemoteMediaReply } from '../../shared/remot
 import { formatFingerprint } from '../../shared/remote-signal';
 import { brandIconPath } from '../brand';
 import { mainT } from '../i18n';
+import { APP_VERSION } from '../../shared/app-version';
 import { localeStore } from '../locale';
 import { decidePermission, registerPermissionHandlers } from '../permissions';
 import type { PermissionDetails } from '../permissions';
@@ -142,14 +143,14 @@ export async function registerRemoteLabIpc(options: { isUnlocked(): boolean; mat
         probeSyncServer(url: string, options: { allowLoopbackHttp: boolean; allowPrivateHttp: boolean; signal: AbortSignal }): Promise<RemoteServerInfo>;
       };
       const accounts = await import(/* @vite-ignore */ script('account-transport.mjs')) as {
-        AccountStore: new (info: RemoteServerInfo, options: { signal: AbortSignal }) => RemoteAccount;
+        AccountStore: new (info: RemoteServerInfo, options: { signal: AbortSignal; clientVersion?: string }) => RemoteAccount;
       };
       const client = await import(/* @vite-ignore */ script('rendezvous-client.mjs')) as {
         RendezvousPeer: new (store: RemoteAccount, identity: RemoteIdentity) => RemotePeer;
       };
       const deps: RemoteDeps = {
         probe: (serverUrl, allowPrivateHttp, signal) => transport.probeSyncServer(serverUrl, { allowLoopbackHttp: true, allowPrivateHttp, signal }),
-        createAccount: (info, signal) => new accounts.AccountStore(info, { signal }),
+        createAccount: (info, signal) => new accounts.AccountStore(info, { signal, clientVersion: APP_VERSION }),
         createPeer: (account, identity) => new client.RendezvousPeer(account, identity),
         identity: () => options.identity,
         presence: (transportLike, name, handlers) => new PresenceLoop(transportLike, name, timers, handlers),

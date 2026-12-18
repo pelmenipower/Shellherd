@@ -1,6 +1,6 @@
 # Block 1: Protokollentscheidung und Offline-Sync
 
-Stand: 2026-12-09 (H6; mehrere Benutzer pro Server siehe „Mehrere Benutzer pro Server (H6)“; H4: Hülle, Keybox, Epochen, Anmeldecode und Nachweis siehe „Schlüsselepochen, Anmeldecodes und Nachweis v4 (H4)“, davor „Origin-Bindung und Nachweisformat (H3.1)“). Architekturentscheidung und Linux-Entwicklungsprototyp; keine produktiv freigegebene oder auditierte Protokollimplementierung. Verknüpft mit [Plan](selfhosted-e2ee.md) und [Bedrohungsmodell](selfhosted-threat-model.md).
+Stand: 2026-12-18 (0.46: Mindestversion, siehe „Mindestversion von App und Server (0.46)“; H6; mehrere Benutzer pro Server siehe „Mehrere Benutzer pro Server (H6)“; H4: Hülle, Keybox, Epochen, Anmeldecode und Nachweis siehe „Schlüsselepochen, Anmeldecodes und Nachweis v4 (H4)“, davor „Origin-Bindung und Nachweisformat (H3.1)“). Architekturentscheidung und Linux-Entwicklungsprototyp; keine produktiv freigegebene oder auditierte Protokollimplementierung. Verknüpft mit [Plan](selfhosted-e2ee.md) und [Bedrohungsmodell](selfhosted-threat-model.md).
 
 Aktuelle Sync-Entscheidung: Server-URL, Benutzername und Serverpasswort genügen seit H3 nur noch für die einmalige Einschreibung eines Geräts (seit H4 alternativ ein Anmeldecode von einem eingeschriebenen Gerät, und mit `invite-only` nur noch dieser); danach genügt dessen Signaturschlüssel für den Speicherzugriff. Das andere Vault-Passwort bleibt ausschließlich lokal; Fingerprintvergleich und Gerätefreigabe entfallen im normalen Sync. Der [Kontotransport](../../scripts/sync-prototype/README.md) implementiert gehashte Serverzugangsdaten, zeitlich begrenzte Sitzungen und unveränderliche verschlüsselte Objekte. Manueller `.term`-Abgleich, Import, authentifizierte Vorgänger und Offline-Konsolidierung sind im explizit aktivierten Linux-Entwicklungsprototyp angebunden. Produktivfreigabe, Windows und allgemeine Konflikt-/Pfadfreigaben fehlen noch. Die nachfolgenden Noise-/Geräte-Mitgliedschaftsabschnitte dokumentieren frühere, weiterhin isoliert getestete Experimente für mögliche spätere Freigaben. Sie sind keine Voraussetzung oder Produktivfreigabe des Kontosyncs.
 
@@ -224,6 +224,16 @@ Spec `docs/superpowers/specs/2026-12-09-server-multi-user-design.md`, Validierun
 **Client-Transport.** `AccountStore.createAccount`, `adminUsers`, `adminUser`, `adminTeamLinks`, `adminCreateTeamLink` und `adminRevokeTeamLink` ergänzen den Transport; ein privater Helfer `signed` ersetzt den Code der signierten Anfragen, die Signaturen bleiben byte-gleich. `list`, `get`, `put` und `remove` verwenden den Speicher-Namespace. Antworten mit `content-encoding` lehnt der Client mit `code: 'encoded'` ab.
 
 **Grenzen.** Siehe Bedrohungsmodell „Stand H6“. Alle Benutzer teilen einen Serverprozess; ein Gerät kann nur in einem Benutzer aktiv sein; kein Lab-Bruch für Einzelkonten.
+
+## Mindestversion von App und Server (0.46)
+
+Spec `docs/superpowers/specs/1d91c3b8/376f60c1-mindestversion-design.md`, Validierungs-Anhang `…-validation.md` geht vor. Additiv: Hülle, Nachweise, Einschreibung und Sitzungs-Body bleiben; ein Client ohne Header und ein Server ohne die neuen Felder verhalten sich wie bisher.
+
+- **Header `X-Shellherd-Client: x.y.z`:** Der `AccountStore` setzt ihn auf jede Anfrage außer `GET /v1/info`, nur wenn die Option `clientVersion` gesetzt ist (nur der Main der App). Gültig ist nur `x.y.z` mit je höchstens vier Ziffern ohne führende Null. Er ist nicht signiert.
+- **`/v1/info`:** zusätzlich `clientVersion: true` und, falls der Betreiber es verlangt, `minClient`. Keine Server-Version.
+- **426:** Ist `minClient` gesetzt, lehnt der Server jede Anfrage außer `GET /v1/info` und `GET /v1/challenge` mit 426 und dem Body `{ "error": "client-too-old", "minClient": "x.y.z" }` ab, wenn der Header kleiner ist. Ein fehlender Header gilt als `0.45.0` (`LEGACY_CLIENT`); ein ungültiger oder doppelter Header ergibt 400. Ohne `minClient` wird der Header vollständig ignoriert. Die Prüfung kostet nur die bereits genommenen Rate-Limit-Budgets (je Quelle und global), keinen Fehlversuch und keinen Backoff. 426 ist der einzige Status mit eigenem Body. Der `Upgrade`-Header nach RFC 9110 wird bewusst nicht gesendet, weil es kein Protokoll gibt, auf das umgestellt werden könnte.
+- **`POST /v1/session`:** Die Antwort hat zusätzlich `serverVersion`, wenn der Server sie kennt. Keine andere Route nennt sie.
+- **Nutzlast:** Die `version`- und `keybox`-Nutzlast darf ein Feld `minAppVersion` tragen (nur bei Bedarf, über `MIN_APP_VERSION_FLOOR`); sie wird `loose` gelesen, der Checkpoint bleibt `strict`.
 
 ## Rendezvous-Kanal (H2, Entwicklungsprototyp)
 

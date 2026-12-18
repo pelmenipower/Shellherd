@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { SyncAttentionReason, SyncPhase } from '../../shared/sync-status';
 import { syncBadgeView, showSyncBadge } from './sync-badge';
 
-const server = (phase: SyncPhase, extra: { reason?: SyncAttentionReason; syncedAt?: number } = {}) => ({ mode: 'server' as const, serverUrl: 'https://s.example/', phase, ...extra });
+const server = (phase: SyncPhase, extra: { reason?: SyncAttentionReason; reasonParams?: { version: string }; syncedAt?: number } = {}) => ({ mode: 'server' as const, serverUrl: 'https://s.example/', phase, ...extra });
 
 describe('syncBadgeView', () => {
   it('maps every phase to a literal text key and tone', () => {
@@ -22,6 +22,11 @@ describe('syncBadgeView', () => {
     expect(syncBadgeView(server('attention', { reason: 'syncInteractive' }))).toMatchObject({ titleKey: 'syncLab:errors.syncInteractive' });
     expect(syncBadgeView(server('attention', { reason: 'authentication' }))).toMatchObject({ titleKey: 'syncLab:errors.authentication' });
     expect(syncBadgeView(server('attention'))).toEqual({ textKey: 'syncLab:chip.attention', tone: 'danger' });
+  });
+  it('passes the version of a too-old reason as title params', () => {
+    expect(syncBadgeView(server('attention', { reason: 'syncClientTooOld', reasonParams: { version: '99.0.0' } }))).toEqual({ textKey: 'syncLab:chip.attention', titleKey: 'syncLab:errors.syncClientTooOld', titleParams: { version: '99.0.0' }, tone: 'danger' });
+    expect(syncBadgeView(server('attention', { reason: 'syncAppTooOld' }))).not.toHaveProperty('titleParams');
+    expect(syncBadgeView(server('attention', { reasonParams: { version: '1.0.0' } }))).not.toHaveProperty('titleParams');
   });
   it('has no view for a local vault', () => {
     expect(syncBadgeView({ mode: 'local' })).toBeUndefined();

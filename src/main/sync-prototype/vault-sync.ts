@@ -16,6 +16,8 @@ import { VAULT_PASSWORD_MIN_LENGTH } from '../../shared/vault-password';
 import type { EncryptedVaultFile } from '../../shared/vault/file-format';
 import type { Vault } from '../../shared/vault/types';
 import { connectionDelta } from '../../shared/vault/connection-delta';
+import { REQUIRED_VERSION_RULES, effectiveMinAppVersion, minAppVersionOf, requiredAppVersion } from '../../shared/vault/required-version';
+import { compareVersions, maxVersion } from '../../shared/version-compare.mjs';
 import type { ConnectionDelta } from '../../shared/vault/connection-delta';
 export interface VaultRemote { list(): Promise<string[]>; get(id: string): Promise<string>; put(wire: string): Promise<string>; /** true = removed, false = already absent (404). */ remove?(id: string): Promise<boolean> }
 export interface VaultSyncResult {
@@ -31,6 +33,8 @@ export interface VaultSyncResult {
   compacted?: number;
   /** Ids of unreadable account objects of this run; main-only, never copied into renderer state. */
   foreign?: string[];
+  /** highest minAppVersion of states this version skipped; never counted in skipped/foreign */
+  tooNew?: string;
   /** Shown once after a key bootstrap or replacement; must never be stored in state. */
   recoveryCode?: string;
   /** Newly accepted versions whose author is not in the device list. */
@@ -51,6 +55,8 @@ export interface SyncOptions {
 }
 interface Author { device: string; at: number; signature: string }
 interface Version { kind: 'shellherd-sync-version-v2'; parents: string[]; portable: PortableVault; compacts?: string[]; author?: Author; /** Hash of the portable as stored (for the author signature). */ digest?: string }
+/** First version that reads a payload feature needing `minAppVersion`; undefined while none exists (the floor makes lower values pointless). */
+export const SYNC_PAYLOAD_SINCE: string | undefined = undefined;
 export const SYNC_RETAIN = 16; export const SYNC_COMPACT_AT = 32; export const SYNC_COMPACTS_MAX = 256;
 /** The account holds at most 100 objects; a rotation needs room for two more (K7). */
 const ROTATE_LISTING_MAX = 98; const ADOPTS_MAX = 512; const INVITES_MAX = 16; const INVITE_KEEP_MS = 20 * 60_000;
@@ -62,10 +68,11 @@ const listingSchema = z.array(hex64).max(100).refine(a => new Set(a).size === a.
 /** Server listing; more than the 100-object quota reports `limit`, anything else malformed throws. */
 const listingIds = { parse(value: unknown): string[] { if (Array.isArray(value) && value.length > 100) throw new SyncFailure('limit'); return listingSchema.parse(value); } };
 const authorSchema = z.object({ device: hex64, at: z.number().refine(Number.isSafeInteger).refine(n => n >= 0), signature: base64(64) }).strict();
-const versionSchema = z.object({ kind: z.literal('shellherd-sync-version-v2'), parents: ids.refine(a => a.length <= 16), portable: z.unknown(), compacts: z.array(hex64).max(SYNC_COMPACTS_MAX).refine(a => new Set(a).size === a.length).optional(), author: authorSchema.optional() }).strict();
+// Loose on purpose: newer versions may add fields (minAppVersion is read before parsing, never declared); only declared fields are kept.
+const versionSchema = z.looseObject({ kind: z.literal('shellherd-sync-version-v2'), parents: ids.refine(a => a.length <= 16), portable: z.unknown(), compacts: z.array(hex64).max(SYNC_COMPACTS_MAX).refine(a => new Set(a).size === a.length).optional(), author: authorSchema.optional() });
 const epochSchema = z.number().int().min(1).max(SYNC_EPOCH_MAX);
 const adoptsSchema = z.array(hex64).max(ADOPTS_MAX).refine(a => new Set(a).size === a.length);
-const keyboxSchema = z.object({ kind: z.literal('shellherd-sync-keybox-v2'), method: z.enum(['recovery', 'invite']), epoch: epochSchema, syncKey: base64(32), createdBy: hex64.nullable(), adopts: adoptsSchema }).strict();
+const keyboxSchema = z.looseObject({ kind: z.literal('shellherd-sync-keybox-v2'), method: z.enum(['recovery', 'invite']), epoch: epochSchema, syncKey: base64(32), createdBy: hex64.nullable(), adopts: adoptsSchema });
 const invitesSchema = z.array(z.object({ id: hex64, at: z.number().refine(Number.isSafeInteger).refine(n => n >= 0) }).strict()).max(INVITES_MAX);
 const pendingSchema = z.object({ before: z.string(), after: z.string(), localHeads: ids, working: z.unknown(), projection: z.unknown() }).strict();
 const stateSchema = z.object({ kind: z.literal('shellherd-sync-state-v3'), epoch: epochSchema, syncKey: base64(32), adopts: adoptsSchema, keybox: hex64.optional(), /** Objects of a rolled back rotation whose delete failed; the next sync removes them before anything else (m4). */ rollback: ids.optional(), invites: invitesSchema.optional(), versions: z.array(z.string().max(1048576)).max(100), acked: ids, localHeads: ids, working: z.unknown(), projection: z.unknown(), pending: pendingSchema.optional() }).strict();
@@ -83,6 +90,8 @@ class Graph {
   readonly values = new Map<string, Version>(); readonly wires = new Map<string, string>();
   /** Quarantined versions: neither part of the graph nor of the checkpoint; their `compacts` excuse nothing (C9). */
   readonly held = new Map<string, Version>();
+  /** Objects (id to needed version) this app version must not read; neither part of the graph nor foreign, never deleted. */
+  readonly tooNew = new Map<string, string>();
   private bytes = 0; private compactedCache?: Set<string>;
   constructor(readonly key: Buffer, readonly context: SyncContext, readonly epoch: number, private vaultId?: string) {}
   /** `null` = unreadable or foreign object; capacity overruns throw `limit`. */
@@ -91,7 +100,9 @@ class Graph {
     let raw: z.infer<typeof versionSchema>; let portable: PortableVault; let digest: string | undefined;
     try {
       const envelope = parseSyncEnvelope(wire); if (envelope?.kind !== 'version' || envelope.epoch !== this.epoch) return null;
-      raw = versionSchema.parse(openSyncObject(wire, 'version', this.key, this.context, this.epoch));
+      const opened = openSyncObject(wire, 'version', this.key, this.context, this.epoch); const need = minAppVersionOf(opened);
+      if (need && this.context.appVersion && compareVersions(need, this.context.appVersion) > 0) { this.tooNew.set(id, need); return null; }
+      raw = versionSchema.parse(opened);
       if (this.context.device && raw.author) digest = hashWire(stable(raw.portable));
       portable = validatePortableVault(raw.portable); ensure(typeof portable.document.id === 'string', 'wrongVault');
       if (this.vaultId && portable.document.id !== this.vaultId) return null;
@@ -99,11 +110,18 @@ class Graph {
     } catch (error) { if (error instanceof SyncFailure && error.code === 'limit') throw error; return null; }
     ensure(this.values.size + this.held.size < 100 && this.bytes + Buffer.byteLength(wire) <= 32 * 1048576, 'limit');
     if (!this.vaultId) this.vaultId = portable.document.id;
-    this.values.set(id, { ...raw, portable, ...(digest ? { digest } : {}) }); this.wires.set(id, wire); this.bytes += Buffer.byteLength(wire); this.compactedCache = undefined; return id;
+    this.values.set(id, { kind: raw.kind, parents: raw.parents, portable, ...(raw.compacts ? { compacts: raw.compacts } : {}), ...(raw.author ? { author: raw.author } : {}), ...(digest ? { digest } : {}) }); this.wires.set(id, wire); this.bytes += Buffer.byteLength(wire); this.compactedCache = undefined; return id;
   }
-  add(wire: string): string { const id = this.tryAdd(wire); ensure(id !== null, 'wrongVault'); return id; }
+  add(wire: string): string {
+    const id = this.tryAdd(wire);
+    if (id === null) { const need = this.tooNew.get(hashWire(wire)); if (need) throw new SyncFailure('appTooOld', { version: need }); throw new SyncFailure('wrongVault'); }
+    return id;
+  }
   create(portable: PortableVault, parents: string[], compacts?: string[]): string {
-    const validated = validatePortableVault(portable); const sorted = [...parents].sort(); const document: Record<string, unknown> = { kind: 'shellherd-sync-version-v2', parents: sorted, portable: validated, ...(compacts?.length ? { compacts } : {}) };
+    const validated = validatePortableVault(portable); const sorted = [...parents].sort();
+    // The rules are passed explicitly so a test can inject them; the floor keeps old readers able to open the object (B1).
+    const need = effectiveMinAppVersion(maxVersion([requiredAppVersion(validated.document, REQUIRED_VERSION_RULES), SYNC_PAYLOAD_SINCE]));
+    const document: Record<string, unknown> = { kind: 'shellherd-sync-version-v2', parents: sorted, portable: validated, ...(compacts?.length ? { compacts } : {}), ...(need ? { minAppVersion: need } : {}) };
     const device = this.context.device;
     if (device) {
       const at = Date.now(); const signature = device.sign(authorMessage(this.context, this.epoch, sorted, compacts?.length ? compacts : undefined, hashWire(stable(validated)), device.id, at)); ensure(signature.length === 64, 'wrongVault');
@@ -181,7 +199,8 @@ function secretOf(options: { recoveryCode?: string; inviteCode?: string }): Code
 }
 function sealKeybox(syncKey: Buffer, code: string, method: KeyboxMethod, epoch: number, adopts: string[], context: SyncContext): string {
   const wrap = method === 'invite' ? inviteWrapKey(code, context, epoch) : keyboxWrapKey(code, context, epoch);
-  try { return sealSyncObject('keybox', { kind: 'shellherd-sync-keybox-v2', method, epoch, syncKey: syncKey.toString('base64'), createdBy: context.device?.id ?? null, adopts }, wrap, context, epoch); } finally { wrap.fill(0); }
+  const need = effectiveMinAppVersion(SYNC_PAYLOAD_SINCE);
+  try { return sealSyncObject('keybox', { kind: 'shellherd-sync-keybox-v2', method, epoch, syncKey: syncKey.toString('base64'), createdBy: context.device?.id ?? null, adopts, ...(need ? { minAppVersion: need } : {}) }, wrap, context, epoch); } finally { wrap.fill(0); }
 }
 interface OpenedKeybox { id: string; syncKey: Buffer; adopts: string[]; createdBy: string | null; method: KeyboxMethod }
 /** Tries every keybox of the epoch (sorted by id, at most the 100-object account quota) with the code; the caller zeroes the returned key (B10). */
@@ -190,9 +209,12 @@ function openKeyboxes(wires: Map<string, string>, ids: string[], secret: CodeSec
   try {
     for (const id of [...ids].sort().slice(0, 100)) {
       try {
-        const doc = keyboxSchema.parse(openSyncObject(wires.get(id)!, 'keybox', wrap, context, epoch));
+        // The key opened the object, so it belongs to this code: too new aborts the whole run (B3).
+        const opened = openSyncObject(wires.get(id)!, 'keybox', wrap, context, epoch); const need = minAppVersionOf(opened);
+        if (need && context.appVersion && compareVersions(need, context.appVersion) > 0) throw new SyncFailure('appTooOld', { version: need });
+        const doc = keyboxSchema.parse(opened);
         if (doc.method === secret.method && doc.epoch === epoch) return { id, syncKey: Buffer.from(doc.syncKey, 'base64'), adopts: doc.adopts, createdBy: doc.createdBy, method: doc.method };
-      } catch { /* not this code */ }
+      } catch (error) { if (error instanceof SyncFailure && error.code === 'appTooOld') throw error; /* not this code */ }
     }
     return undefined;
   } finally { wrap.fill(0); }
@@ -235,15 +257,27 @@ async function confirmKeybox(remote: VaultRemote, own: string, allowed: Set<stri
   return true;
 }
 /** Do not trust omissions of versions already received/acknowledged, even after restart. Foreign objects outside `acked` are skipped and counted. No pruning here. */
-function pull(listing: string[], wires: Map<string, string>, graph: Graph, acked: string[]): { received: string[]; skipped: number; foreign: string[]; stale: string[]; quarantined: number; unknownAuthors: number } {
-  const before = new Set(graph.values.keys()); const foreign: string[] = []; const loaded: string[] = [];
+function pull(listing: string[], wires: Map<string, string>, graph: Graph, acked: string[]): { received: string[]; skipped: number; foreign: string[]; stale: string[]; quarantined: number; unknownAuthors: number; tooNew?: string } {
+  const before = new Set(graph.values.keys()); const foreign: string[] = []; let loaded: string[] = [];
   for (const id of listing) {
     if (graph.values.has(id)) continue;
     const wire = wires.get(id); ensure(wire !== undefined);
     const kind = parseSyncEnvelope(wire)?.kind;
     if (kind === 'keybox') continue; // Never foreign, never a version, never acked.
     if (kind === 'version' && graph.tryAdd(wire) !== null) { loaded.push(id); continue; }
+    const need = graph.tooNew.get(id); // Too new is neither loaded nor foreign (and never removed).
+    if (need) { if (acked.includes(id)) throw new SyncFailure('appTooOld', { version: need }); continue; }
     ensure(!acked.includes(id), 'history'); foreign.push(id);
+  }
+  // A state on top of a too new one cannot be placed in the graph either; it needs at least what its parents need (B2).
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const id of loaded) {
+      const v = graph.values.get(id); const needs = v?.parents.flatMap(p => graph.tooNew.get(p) ?? []) ?? [];
+      if (!v || !needs.length) continue;
+      graph.drop(id); graph.tooNew.set(id, maxVersion(needs)!); changed = true;
+    }
+    loaded = loaded.filter(id => graph.values.has(id));
   }
   let unknownAuthors = 0;
   if (graph.context.device) {
@@ -257,9 +291,15 @@ function pull(listing: string[], wires: Map<string, string>, graph: Graph, acked
   }
   // Zombies: newly loaded versions that an existing (trusted) compaction already covers are discarded (the server kept them).
   const compacted = graph.compacted; for (const id of loaded) if (graph.values.has(id) && compacted.has(id)) graph.drop(id);
-  ensure(acked.filter(id => !listing.includes(id)).every(id => graph.compacted.has(id)), 'history');
-  graph.validate();
-  return { received: listing.filter(id => graph.values.has(id)), skipped: foreign.length, foreign, stale: listing.filter(id => graph.compacted.has(id) && !graph.held.has(id)), quarantined: graph.held.size, unknownAuthors };
+  const tooNew = maxVersion(graph.tooNew.values());
+  if (!acked.filter(id => !listing.includes(id)).every(id => graph.compacted.has(id))) throw new SyncFailure(tooNew ? 'appTooOld' : 'history', tooNew ? { version: tooNew } : undefined);
+  // A parent hidden behind a too new compaction looks like missing history; name the real cause.
+  try { graph.validate(); } catch (error) {
+    if (error instanceof SyncFailure && error.code === 'history' && tooNew) throw new SyncFailure('appTooOld', { version: tooNew });
+    throw error;
+  }
+  if (tooNew && graph.values.size === 0) throw new SyncFailure('appTooOld', { version: tooNew });
+  return { received: listing.filter(id => graph.values.has(id)), skipped: foreign.length, foreign, stale: listing.filter(id => graph.compacted.has(id) && !graph.held.has(id) && !graph.tooNew.has(id)), quarantined: graph.held.size, unknownAuthors, ...(tooNew ? { tooNew } : {}) };
 }
 export async function synchronizeVault(sessions: VaultSessionManager, remote: VaultRemote, context: SyncContext, signal: AbortSignal, options: SyncOptions = {}): Promise<VaultSyncResult> {
   const keepLocalRevision = options.keepLocalRevision; const automatic = options.automatic === true;
@@ -374,11 +414,11 @@ export async function synchronizeVault(sessions: VaultSessionManager, remote: Va
     // Older epochs are leftovers of a rotation: out of the working listing now, deleted only after a successful run (B2).
     const lower = idsOf(e => e.epoch < state.epoch);
     const current = listing.filter(id => { const e = envs.get(id); return e === null || e?.epoch === state.epoch; });
-    const { received, skipped, foreign, stale, quarantined, unknownAuthors } = pulled ?? pull(current, wires, graph, state.acked); check();
+    const { received, skipped, foreign, stale, quarantined, unknownAuthors, tooNew } = pulled ?? pull(current, wires, graph, state.acked); check();
     if (joinedKeybox && state.epoch > 1) vetEpoch(graph, joinedKeybox); // A device joining by code has no earlier epoch to compare with (M1).
     const outcome = (status: VaultSyncResult['status'], g: Graph, conflicts = 0, canKeepLocal = false, approvals = 0): VaultSyncResult => ({
       ...baseOutcome(status, g, conflicts, canKeepLocal, approvals, skipped), ...(foreign.length ? { foreign } : {}),
-      ...(recoveryCode ? { recoveryCode } : {}), ...(unknownAuthors ? { unknownAuthors } : {}), ...(quarantined ? { quarantined } : {}),
+      ...(recoveryCode ? { recoveryCode } : {}), ...(unknownAuthors ? { unknownAuthors } : {}), ...(quarantined ? { quarantined } : {}), ...(tooNew ? { tooNew } : {}),
     });
     const persist = async (): Promise<void> => { state.versions = [...graph.wires.values()]; await checkpoint!.write(state); check(); };
     // Clears the pending keybox marker right before a result (with the recovery code) is returned; an exception keeps it for the next run.
@@ -510,7 +550,9 @@ function newestVaultId(wires: Map<string, string>, syncKey: Buffer, context: Syn
       const envelope = parseSyncEnvelope(wire); if (envelope?.kind !== 'version' || envelope.epoch !== epoch) continue;
       let vault: string; let at: number;
       try {
-        const raw = versionSchema.parse(openSyncObject(wire, 'version', key, context, epoch)); const portable = validatePortableVault(raw.portable);
+        const opened = openSyncObject(wire, 'version', key, context, epoch); const need = minAppVersionOf(opened);
+        if (need && context.appVersion && compareVersions(need, context.appVersion) > 0) continue; // Too new: pull reports it, it does not pick the vault.
+        const raw = versionSchema.parse(opened); const portable = validatePortableVault(raw.portable);
         if (typeof portable.document.id !== 'string') continue; vault = portable.document.id; at = trustedAt(raw, context, epoch);
       } catch (error) { if (error instanceof SyncFailure && error.code === 'limit') throw error; continue; }
       if (!best || at > best.at || (at === best.at && id < best.id)) best = { id, at, vault };
@@ -535,10 +577,10 @@ export async function importSyncedVault(sessions: VaultSessionManager, remote: V
   let key: Buffer | undefined; let checkpoint: StateFile | undefined; let reserved: string | undefined; let written = false;
   try {
     // Objects of other epochs are ignored, not foreign.
-    const { skipped, foreign, quarantined, unknownAuthors } = pull(listing.filter(id => { const e = envs.get(id); return e === null || e?.epoch === epoch; }), wires, graph, []); check();
+    const { skipped, foreign, quarantined, unknownAuthors, tooNew } = pull(listing.filter(id => { const e = envs.get(id); return e === null || e?.epoch === epoch; }), wires, graph, []); check();
     ensure(graph.values.size > 0, 'history'); if (epoch > 1) vetEpoch(graph, opened); ensure(graph.heads().length === 1, 'conflict');
     const outcome = (status: VaultSyncResult['status'], g: Graph, conflicts = 0, canKeepLocal = false, approvals = 0): VaultSyncResult => ({
-      ...baseOutcome(status, g, conflicts, canKeepLocal, approvals, skipped), ...(foreign.length ? { foreign } : {}), ...(unknownAuthors ? { unknownAuthors } : {}), ...(quarantined ? { quarantined } : {}),
+      ...baseOutcome(status, g, conflicts, canKeepLocal, approvals, skipped), ...(foreign.length ? { foreign } : {}), ...(unknownAuthors ? { unknownAuthors } : {}), ...(quarantined ? { quarantined } : {}), ...(tooNew ? { tooNew } : {}),
     });
     const head = graph.heads()[0]; const target = graph.value(head).portable; const materialized = materializeVault(target);
     if (!materialized.vault) return outcome('bindings', graph, materialized.needsBindings.length);

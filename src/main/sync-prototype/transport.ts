@@ -19,7 +19,7 @@ export function createSyncTransport(options: { userData: string; sessionFor?: (g
   const trust = createTransportTrust({ sessionFor, store: new SyncTrustStore(join(options.userData, 'sync-trust.json')) });
   class TrustedAccountStore extends AccountStore {
     // The host passes the state's server info (rendezvous fields optional there); the store validates what it needs at runtime.
-    constructor(info: NonNullable<SyncLabState['server']>, accountOptions?: { signal?: AbortSignal }) { super(info as SyncServerInfo, { ...accountOptions, fetch: trust.fetch }); }
+    constructor(info: NonNullable<SyncLabState['server']>, accountOptions?: { signal?: AbortSignal; clientVersion?: string }) { super(info as SyncServerInfo, { ...accountOptions, fetch: trust.fetch }); }
   }
   return {
     probe: { probeSyncServer: (url, probeOptions) => probeSyncServer(url, { ...probeOptions, fetch: trust.fetch }) },

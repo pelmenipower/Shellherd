@@ -11,7 +11,7 @@ export function SyncBadge({ status, onOpen }: { status: SyncStatus | null; onOpe
   const view = showSyncBadge(status) && vault ? syncBadgeView(vault) : undefined;
   if (!view || vault?.mode !== 'server') return null;
   const text = t(view.textKey);
-  const title = view.titleKey ? t(view.titleKey, { time: vault.syncedAt !== undefined ? formatDateTime(vault.syncedAt, 'short') : '' }) : undefined;
+  const title = view.titleKey ? t(view.titleKey, { time: vault.syncedAt !== undefined ? formatDateTime(vault.syncedAt, 'short') : '', ...view.titleParams }) : undefined;
   return <button type="button" className="sync-badge" data-phase={vault.phase} title={title} aria-label={title ? `${text}. ${title}` : text} onClick={onOpen}>
     <span className="sync-badge-dot" aria-hidden="true" /><span className="sync-badge-text">{text}</span>
   </button>;

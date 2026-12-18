@@ -1053,6 +1053,18 @@ Since 0.41 a sync server has several users, for example for a team in a company 
 
 From Shellherd 0.45 on, a device accepts sync states even if they contain fields its version does not know yet. It keeps these fields unchanged, also when you edit connections, folders or settings on this device, and uploads them again with the next sync. Devices with 0.44 or older still refuse such states, so keep all devices on 0.45 or later. New connection types, icons or colors still need the new version on every device.
 
+### App or server too old
+
+From Shellherd 0.46 on, the sync says which version is missing instead of just failing:
+
+- **App too old:** A server can require a minimum app version. The sync chip and the dialog then show “This server requires Shellherd {version} or newer. Update Shellherd on this device; nothing is synced until then.” Update the app; your local vault stays unchanged.
+- **Server too old:** If the server lacks a capability this app needs, the message names the server image that has it (“It needs the server image version {version} or newer”). Run `install-server.sh` again or update the image (see `server/README.md`, “Image aktualisieren”, German).
+- **State from another device:** If another device saved a state this version cannot read, the sync does not take it over and names the required version. Update Shellherd on this device; your local vault is kept, and the other states keep syncing. The version named is the one the content needs, not the version of the device that saved it.
+- **Newer vault:** A vault file that needs a newer version cannot be opened (“This vault needs Shellherd {version} or newer”).
+- After signing in, the sync dialog shows “Server version {version}” if the server reports it.
+
+Devices on 0.45 or older send no version. If a server requires 0.46.0 or newer, they see only a connection error; bring them to 0.46. This version itself is not a break: it locks out no device that worked with 0.45. Upcoming versions change the sync (enrollment, trash, known devices only, key renewal when a device is removed); bring all devices and the server image to 0.46 beforehand.
+
 ## Process boundaries and lifecycle
 
 - Main: encrypted files, vault session key, `ssh2`, host key verification.

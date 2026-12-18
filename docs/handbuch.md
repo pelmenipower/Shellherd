@@ -1109,6 +1109,18 @@ Ab 0.41 hat ein Sync-Server mehrere Benutzer, zum Beispiel für ein Team im Firm
 
 Ab Shellherd 0.45 übernimmt ein Gerät Sync-Stände auch dann, wenn sie Felder enthalten, die seine Version noch nicht kennt. Es bewahrt diese Felder unverändert, auch wenn du auf diesem Gerät Verbindungen, Ordner oder Einstellungen bearbeitest, und lädt sie beim nächsten Sync wieder hoch. Geräte mit 0.44 oder älter lehnen solche Stände weiterhin ab; halte deshalb alle Geräte mindestens auf 0.45. Neue Verbindungsarten, Symbole oder Farben brauchen weiterhin die neue Version auf allen Geräten.
 
+### Zu alte App oder zu alter Server
+
+Ab Shellherd 0.46 sagt der Sync, welche Version fehlt, statt nur zu scheitern:
+
+- **Zu alte App:** Ein Server kann eine Mindestversion der App verlangen. Dann zeigen der Sync-Chip und der Dialog „Dieser Server verlangt Shellherd {Version} oder neuer. Aktualisiere Shellherd auf diesem Gerät; bis dahin wird nichts abgeglichen.“ Aktualisiere die App; dein lokaler Vault bleibt unverändert.
+- **Zu alter Server:** Fehlt dem Server eine Fähigkeit, die diese App braucht, nennt die Meldung das Server-Image, ab dem sie vorhanden ist („Er braucht das Server-Image ab Version {Version}“). Führe `install-server.sh` erneut aus oder aktualisiere das Image (siehe `server/README.md`, „Image aktualisieren“).
+- **Stand eines anderen Geräts:** Hat ein anderes Gerät einen Stand gespeichert, den diese Version nicht lesen kann, übernimmt der Abgleich ihn nicht und nennt die nötige Version. Aktualisiere Shellherd auf diesem Gerät; dein lokaler Vault bleibt erhalten, und die übrigen Stände werden weiter abgeglichen. Die genannte Version ist die, die der Inhalt braucht, nicht die Version des Geräts, das ihn gespeichert hat.
+- **Neuerer Vault:** Eine Vault-Datei, die eine neuere Version braucht, lässt sich nicht öffnen („Dieser Vault braucht Shellherd {Version} oder neuer“).
+- Nach der Anmeldung zeigt der Sync-Dialog „Server-Version {Version}“, sofern der Server sie meldet.
+
+Geräte mit 0.45 oder älter senden keine Version. Verlangt ein Server 0.46.0 oder neuer, sehen sie nur einen Verbindungsfehler; bring sie auf 0.46. Diese Version selbst ist kein Bruch: Sie sperrt kein Gerät aus, das mit 0.45 funktionierte. Kommende Versionen ändern den Sync (Einschreibung, Papierkorb, nur bekannte Geräte, Schlüsselerneuerung beim Entfernen eines Geräts); bring vorher alle Geräte und das Server-Image auf 0.46.
+
 ## Prozessgrenzen und Lebenszyklus
 
 - Main: verschlüsselte Dateien, Vault-Session-Key, `ssh2`, Host-Key-Prüfung.

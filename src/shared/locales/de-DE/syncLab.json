@@ -22,7 +22,10 @@
     "certificate": "Das Zertifikat des Servers ist nicht öffentlich beglaubigt. Vergleiche den Fingerabdruck und bestätige ihn nur, wenn er mit der Ausgabe des Installers übereinstimmt.",
     "certificateChanged": "Das Zertifikat des Servers hat sich geändert. Es wurde nichts übertragen.",
     "syncInteractive": "Dieser Abgleich braucht eine Bestätigung im Sync-Dialog, zum Beispiel für einen neuen Wiederherstellungscode. Öffne den Dialog und synchronisiere dort.",
-    "unavailable": "Dieser Server unterstützt die Geräteanmeldung nicht, oder der Sync ist ausgeschaltet.",
+    "syncClientTooOld": "Dieser Server verlangt Shellherd {{version}} oder neuer. Aktualisiere Shellherd auf diesem Gerät; bis dahin wird nichts abgeglichen.",
+    "syncServerTooOld": "Dieser Server ist zu alt für diese Shellherd-Version. Er braucht das Server-Image ab Version {{version}}. Führe install-server.sh erneut aus oder aktualisiere das Image.",
+    "syncAppTooOld": "Ein anderes Gerät hat einen Stand gespeichert, der Shellherd {{version}} oder neuer braucht. Diese Version übernimmt ihn nicht; aktualisiere Shellherd auf diesem Gerät. Dein lokaler Vault bleibt erhalten.",
+    "unavailable": "Der Sync ist ausgeschaltet oder auf diesem Gerät nicht verfügbar.",
     "invalid": "Die Eingabe ist ungültig. Verwende die Basis-URL deines Sync-Servers ohne Zugangsdaten, Suchparameter oder Pfad.",
     "stale": "Diese Einrichtung ist nicht mehr aktuell. Schließe den Dialog und öffne ihn erneut.",
     "connection": "Der Server konnte nicht bestätigt werden. Prüfe URL, HTTPS-Zertifikat und ob der Shellherd-Sync-Dienst erreichbar ist. Weiterleitungen werden nicht übernommen.",
@@ -178,5 +181,6 @@
   "suggestAgain": "Neu vorschlagen",
   "createAccount": "Zugang anlegen",
   "creatingAccount": "Zugang wird angelegt …",
-  "signedInAdmin": "Rolle: Admin. Benutzer und Einladungslinks verwaltest du in Einstellungen → Team."
+  "signedInAdmin": "Rolle: Admin. Benutzer und Einladungslinks verwaltest du in Einstellungen → Team.",
+  "serverVersion": "Server-Version {{version}}"
 }

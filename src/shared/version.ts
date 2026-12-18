@@ -1,3 +1,6 @@
+import { compareVersions } from './version-compare.mjs';
+export { compareVersions, isVersion, maxVersion, VERSION_RE } from './version-compare.mjs';
+
 /** Release notes of one version, read from CHANGELOG.md. */
 export interface ReleaseNotes { version: string; date: string; items: string[] }
 
@@ -28,17 +31,6 @@ export function inlineCode(text: string): { code: boolean; text: string }[] {
   }
   if (rest) parts.push({ code: false, text: rest });
   return parts;
-}
-
-/** Negative, zero or positive like a sort comparator; only `x.y.z`. */
-export function compareVersions(a: string, b: string): number {
-  const left = a.split('.').map(Number);
-  const right = b.split('.').map(Number);
-  for (let index = 0; index < 3; index += 1) {
-    const difference = (left[index] ?? 0) - (right[index] ?? 0);
-    if (difference) return difference;
-  }
-  return 0;
 }
 
 /** Notes of every version newer than `seen` up to `current`; all of `current` when nothing was seen yet. */

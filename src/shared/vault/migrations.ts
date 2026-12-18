@@ -2,6 +2,8 @@ import { AppError } from '../errors';
 import { z } from 'zod';
 import { SshConnectionNodeSchema, VaultSchema, VaultSettingsSchema, WorkspaceSchema } from './schema';
 import type { Vault, VaultNode } from './types';
+import { APP_VERSION } from '../app-version';
+import { minAppVersionOf, needsNewerApp, VAULT_NEEDS_NEWER_APP } from './required-version';
 
 export const CURRENT_VAULT_VERSION = 2;
 
@@ -48,7 +50,15 @@ export interface ParsedVault {
  * Validates a decrypted vault document and migrates older versions in memory.
  * IDs, folders, appearance, credentials and workspace references are kept unchanged.
  */
-export function parseVaultDocument(input: unknown): ParsedVault {
+export function parseVaultDocument(rawInput: unknown, appVersion: string = APP_VERSION): ParsedVault {
+  const need = minAppVersionOf(rawInput);
+  if (needsNewerApp(need, appVersion)) throw new AppError(VAULT_NEEDS_NEWER_APP, { version: need as string });
+  // The field is computed on save and never kept in memory, valid or not (K4).
+  let input = rawInput;
+  if (typeof rawInput === 'object' && rawInput !== null && !Array.isArray(rawInput)) {
+    const { minAppVersion: _dropped, ...rest } = rawInput as Record<string, unknown>;
+    input = rest;
+  }
   const version = typeof input === 'object' && input !== null ? (input as { version?: unknown }).version : undefined;
   if (version === CURRENT_VAULT_VERSION) return { vault: VaultSchema.parse(input) };
   if (version === 1) {

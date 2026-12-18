@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createAccount } from './sync-prototype/account-auth.mjs';
 import { AccountStore } from './sync-prototype/account-transport.mjs';
@@ -65,7 +66,10 @@ try {
   async function signIn(currentInfo, identity) { const store = new AccountStore(currentInfo); stores.push(store); await store.openSession(identity); return store; }
   const firstIdentity = createDeviceIdentity(); const first = new AccountStore(info); stores.push(first);
   assert.equal((await first.createAccount(firstIdentity, { kind: 'setup', secret: setupSecret, username: 'container-test', password, name: 'synthetic-device-' + ++devices, ephemeral: false })).role, 'admin');
-  await first.openSession(firstIdentity);
+  const firstSession = await first.openSession(firstIdentity);
+  // The image carries package.json and version-compare.mjs: the session reply names the server version, /v1/info never does.
+  assert.equal(firstSession.serverVersion, JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version);
+  assert.equal(info.clientVersion, true); assert.equal('serverVersion' in info, false);
   const { store: second, identity: secondIdentity } = await enroll(info);
   // The setup code is single use.
   await assert.rejects(() => new AccountStore(info).createAccount(createDeviceIdentity(), { kind: 'setup', secret: setupSecret, username: 'container-late', password, name: 'synthetic-late-device', ephemeral: false }), error => error.status === 401);

@@ -257,6 +257,15 @@ Allgemeine Regeln (Server bleibt rückwärts offen, Fähigkeiten über `/v1/info
 - **Clients ab 0.41** werden für alle neuen Zugänge, den Einrichtungscode und den Einladungslink gebraucht. Ältere Clients funktionieren weiter für den migrierten Admin (und für Konten, die vor der Migration bestanden). Ein gesperrter Zugang erscheint dort als Verbindungsfehler.
 - **Neuer Client, alter Server:** Fehlt `users` in `/v1/info`, blendet Shellherd „Neuen Zugang anlegen“ und den Tab „Team“ aus; die Anmeldung mit Benutzername und Passwort bleibt.
 - `GET /v1/devices` und `/v1/info` haben nur zusätzliche Felder (`users`, `setupOpen`); bestehende Schlüssel sind unverändert.
+- **Ab 0.46:** `/v1/info` hat zusätzlich `clientVersion: true` und, falls gesetzt, `minClient`; die Sitzungsantwort (`POST /v1/session`) hat `serverVersion`. Die App sendet bei jeder Anfrage außer `GET /v1/info` den Header `X-Shellherd-Client: x.y.z`. Der Proxy reicht ihn unverändert durch (keine Konfiguration nötig). Eine neue App meldet einen Server, dem eine Fähigkeit fehlt, mit der nötigen Image-Version (ab 0.34.0 gibt es alle vier Fähigkeiten), und zwar vor jeder Kontoanfrage.
+
+### Mindestversion der App
+
+Ein Server kann verlangen, dass die App mindestens eine Version hat, etwa nach der Ankündigung eines Bruchs im Team. Setze `SHELLHERD_SERVER_MIN_CLIENT=0.46.0` in eine Datei `.env` neben `compose.yaml` und starte den Server neu (`docker compose up -d`). Die Datei `shellherd-server.conf` nimmt diese Variable nicht auf. Die Compose-Dateien geben den Wert aus der `.env` an den Container weiter; der Installer schreibt `compose.yaml` bei jedem Lauf neu, die `.env` bleibt dabei unberührt. Ein leerer Wert gilt als nicht gesetzt. Beim Start nennt der Server die Zeile „Clients older than 0.46.0 are refused (426).“
+
+Ältere Apps erhalten dann die Antwort 426 und melden „Dieser Server verlangt Shellherd 0.46.0 oder neuer“. Apps vor 0.46 senden keine Version und gelten als 0.45.0; sie sehen nur einen Verbindungsfehler. Ein Wert unter 0.46.0 wirkt auf sie nicht. Nur `GET /v1/info` und `GET /v1/challenge` sind von der Prüfung ausgenommen; die Ablehnung kostet nur die bereits genommenen Rate-Limit-Budgets (je Quelle und global), zählt nie als Fehlversuch und löst keinen Backoff aus. Die Antwort 426 nennt nur die verlangte Mindestversion, nie die Version des Servers.
+
+Der Header `X-Shellherd-Client` wird vom Proxy unverändert durchgereicht; Shellherd und die mitgelieferten Proxy-Beispiele protokollieren ihn nicht. Er ist nicht signiert und keine Sicherheitsgrenze, sondern nur eine Hilfe für eine verständliche Meldung.
 
 ## Limits pro Quelle
 
@@ -569,6 +578,8 @@ Tags `node:22-bookworm-slim` auflösen (`docker buildx imagetools inspect
 node:22-bookworm-slim`), in der `FROM`-Zeile und im Kommentar darüber (Tag,
 Datum) ersetzen, neu bauen und `node scripts/check-server-container.mjs`
 ausführen. Danach `docker compose -f server/compose.yaml up -d --build`.
+
+Ab 0.46 gehören `src/shared/version-compare.mjs` und `package.json` (Server-Version für die Sitzungsantwort) zum Image; das Dockerfile kopiert beide. Eine gesetzte Mindestversion der App (Abschnitt „Mindestversion der App“) bleibt beim Aktualisieren erhalten, weil sie in der `.env` steht. Meldet eine neue App „Dieser Server ist zu alt“, erneuere das Image mit `install-server.sh` oder wie oben.
 
 **Veröffentlichtes Image.** Jedes Release veröffentlicht das Image `ghcr.io/pelmenipower/shellherd-server` mit den Tags `v<version>` und `latest`. Den Digest nennt `server-image.txt` im Release. Prüfen:
 

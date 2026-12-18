@@ -1,7 +1,7 @@
 import type { SyncDevice } from './vault-sync-crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { generateKeyPairSync, verify } from 'node:crypto';
-import { SyncLabHost, weakEd25519 } from './lab-host';
+import { SyncLabHost, weakEd25519, REQUIRED_SERVER_FEATURES, serverTooOldVersion } from './lab-host';
 import { inviteEnrollSecret } from './vault-sync-crypto';
 import { formatJoinLink } from '../../shared/join-link';
 import type { AccountDriver, DeviceEntry } from './lab-host';
@@ -39,11 +39,11 @@ const accountOf = (identity: RemoteIdentity, over: Partial<Record<keyof AccountD
 const enrolledOf = (over: Record<string, unknown> = {}) => ({ serverId, namespace: 'space', serverUrl: `${url}/`, username: 'alice', name: 'Laptop', enrolledAt: 1, ...over });
 const sync = { status: 'synced' as const, versions: 1, conflicts: 0, canKeepLocal: false, approvals: 0 };
 /** Host with injected fakes; `connected` runs connect and (optionally) sign-in. */
-const harness = (opts: { enrollment?: unknown; persistent?: boolean; account?: Partial<Record<keyof AccountDriver, unknown>>; syncVault?: (...a: any[]) => Promise<any>; matches?: (p: string) => Promise<boolean | undefined>; info?: (u: string) => Promise<any>; trust?: HostTrust } = {}) => {
+const harness = (opts: { enrollment?: unknown; persistent?: boolean; account?: Partial<Record<keyof AccountDriver, unknown>>; syncVault?: (...a: any[]) => Promise<any>; matches?: (p: string) => Promise<boolean | undefined>; info?: (u: string) => Promise<any>; trust?: HostTrust; appVersion?: string } = {}) => {
   const ids = storeOf(undefined, opts.enrollment, opts.persistent);
   const account = accountOf(ids.identity, opts.account);
   const createAccount = vi.fn(() => account);
-  const host = new SyncLabHost(opts.info ?? infoOf, createAccount, opts.syncVault as never, opts.matches, () => ids.asStore, opts.trust);
+  const host = new SyncLabHost(opts.info ?? infoOf, createAccount, opts.syncVault as never, opts.matches, () => ids.asStore, opts.trust, opts.appVersion ?? '0.46.0');
   const signedIn = async () => { await host.connect(1, connectCommand); return host.signIn(1, signInCommand); };
   return { host, account, createAccount, ...ids, signedIn };
 };
@@ -128,7 +128,7 @@ describe('connect and enrollment state', () => {
   it('requires enrolled-device authentication with device sessions', async () => {
     for (const info of [{ authentication: 'password' as const, deviceSessions: true }, { authentication: 'enrolled-device' as const, deviceSessions: undefined }, { authentication: 'device' as const, deviceSessions: true }]) {
       const { host, store } = harness({ info: async serverUrl => ({ ...(await infoOf(serverUrl)), ...info }) });
-      expect(await host.connect(1, connectCommand)).toEqual({ ok: false, code: 'unavailable' });
+      expect(await host.connect(1, connectCommand)).toEqual({ ok: false, code: 'syncServerTooOld', params: { version: '0.34.0' } });
       expect(store.load).not.toHaveBeenCalled();
       expect(host.request(1, { kind: 'status', clientId }).ok).toBe(false);
     }
@@ -607,7 +607,7 @@ describe('H4 key epochs: enrollment code, roster pins, rotation', () => {
   it('needs invites and object epochs from the server', async () => {
     for (const missing of ['invites', 'objectEpochs']) {
       const { host } = harness({ info: async (u: string) => ({ ...(await infoOf(u)), [missing]: false }) });
-      expect(await host.connect(1, connectCommand)).toEqual({ ok: false, code: 'unavailable' });
+      expect(await host.connect(1, connectCommand)).toEqual({ ok: false, code: 'syncServerTooOld', params: { version: '0.34.0' } });
     }
   });
   it('maps a 403 from the password enrollment to enrollmentLocked', async () => {
@@ -1243,5 +1243,97 @@ describe('multi-user server: storage namespace, accounts, admin', () => {
       const h = admin('admin', { adminUsers: vi.fn().mockRejectedValue(Object.assign(Error('x'), { code: 'encoded' })) }); await open(h);
       expect(await h.host.admin(1, { kind: 'adminUsers', clientId })).toEqual({ ok: false, code: 'encoded' });
     });
+  });
+});
+
+describe('minimum versions', () => {
+  const withInfo = (extra: Record<string, unknown>, appVersion?: string) => ({ info: async (serverUrl: string) => ({ ...(await infoOf(serverUrl)), ...extra }), ...(appVersion ? { appVersion } : {}) });
+  const tooOld = { status: 426, minClient: '0.47.0' };
+  const expected = { ok: false, code: 'syncClientTooOld', params: { version: '0.47.0' } };
+  it('lists the required features with since 0.34.0 and names the highest missing version', async () => {
+    expect(REQUIRED_SERVER_FEATURES.map(f => [f.name, f.since])).toEqual([['enrolledDevice', '0.34.0'], ['deviceSessions', '0.34.0'], ['invites', '0.34.0'], ['objectEpochs', '0.34.0']]);
+    const full = await infoOf(url);
+    expect(serverTooOldVersion(full)).toBeUndefined();
+    expect(serverTooOldVersion({ ...full, invites: false })).toBe('0.34.0');
+  });
+  it('refuses a server whose minClient is above the app version before any identity or session', async () => {
+    const { host, store, createAccount } = harness(withInfo({ clientVersion: true, minClient: '0.47.0' }));
+    expect(await host.connect(1, connectCommand)).toEqual(expected);
+    expect(store.load).not.toHaveBeenCalled(); expect(createAccount).not.toHaveBeenCalled(); expect(host.active).toBe(false);
+  });
+  it('checks minClient independent of the clientVersion flag and before the features', async () => {
+    const { host } = harness(withInfo({ minClient: '0.47.0', invites: false }));
+    expect(await host.connect(1, connectCommand)).toEqual(expected);
+  });
+  it('accepts a minClient equal to or below the app version', async () => {
+    for (const minClient of ['0.46.0', '0.45.0']) {
+      const { host } = harness(withInfo({ clientVersion: true, minClient }));
+      expect(await host.connect(1, connectCommand)).toMatchObject({ ok: true }); host.reset();
+    }
+  });
+  it('keeps unavailable for a host without wiring', async () => {
+    expect(await new SyncLabHost().connect(1, connectCommand)).toEqual({ ok: false, code: 'unavailable' });
+  });
+  it('shows the server version from the session reply in state.server.version', async () => {
+    const h = harness({ enrollment: enrolledOf(), account: { openSession: vi.fn(async () => ({ signedIn: true as const, expiresAt: Date.now() + 600000, device: 'x', serverVersion: '0.46.1' })) } });
+    await h.host.connect(1, connectCommand);
+    expect(await h.host.openSession(1, { kind: 'openSession', clientId })).toMatchObject({ ok: true, state: { server: { version: '0.46.1' } } });
+    const h2 = harness({ enrollment: enrolledOf() }); await h2.host.connect(1, connectCommand);
+    const plain = await h2.host.openSession(1, { kind: 'openSession', clientId });
+    expect(plain.ok && plain.state.server && 'version' in plain.state.server).toBe(false);
+  });
+
+  describe('426 in every handler (K7)', () => {
+    it('signIn', async () => {
+      const h = harness({ account: { enroll: vi.fn().mockRejectedValue(tooOld) } }); await h.host.connect(1, connectCommand);
+      expect(await h.host.signIn(1, signInCommand)).toEqual(expected);
+    });
+    it('signInWithInvite', async () => {
+      const h = harness({ account: { enrollWithInvite: vi.fn().mockRejectedValue(tooOld) } }); await h.host.connect(1, connectCommand);
+      expect(await h.host.signInWithInvite(1, { kind: 'signInWithInvite', clientId, code: '1234-5678-9abc-def0-1234-5678-9abc-def0', deviceName: 'Laptop' })).toMatchObject(expected);
+    });
+    it('createAccount', async () => {
+      const h = harness({ ...withInfo({ users: true }), account: { createAccount: vi.fn().mockRejectedValue(tooOld) } }); await h.host.connect(1, connectCommand);
+      const reply = await h.host.createAccount(1, { kind: 'createAccount', clientId, username: 'alice', password: 'p'.repeat(24), deviceName: 'Laptop', setupCode: '1234-5678-9abc-def0-1234-5678-9abc-def0' });
+      expect(reply).toMatchObject(expected);
+    });
+    it('openSession keeps the enrollment', async () => {
+      const h = harness({ enrollment: enrolledOf(), account: { openSession: vi.fn().mockRejectedValue(tooOld) } }); await h.host.connect(1, connectCommand);
+      expect(await h.host.openSession(1, { kind: 'openSession', clientId })).toEqual(expected);
+      expect(h.store.forgetEnrollment).not.toHaveBeenCalled();
+    });
+    it('admin', async () => {
+      const h = harness({ ...withInfo({ users: true }), account: { adminUsers: vi.fn().mockRejectedValue(tooOld) } });
+      h.account.openSession.mockImplementation((async () => ({ signedIn: true as const, expiresAt: Date.now() + 600000, device: h.identity.id, role: 'admin' as const })) as never);
+      await h.signedIn();
+      expect(await h.host.admin(1, { kind: 'adminUsers', clientId })).toEqual(expected);
+    });
+    it('devices', async () => {
+      const h = harness({}); await h.signedIn();
+      h.account.devices.mockRejectedValue(tooOld);
+      expect(await h.host.devices(1, { kind: 'listDevices', clientId })).toEqual(expected);
+    });
+    it('performSync (the sync call and the roster)', async () => {
+      const h = harness({ syncVault: async () => { throw tooOld; } }); await h.signedIn();
+      expect(await h.host.performSync(1, { kind: 'synchronize', clientId })).toEqual(expected);
+      h.account.devices.mockRejectedValue(tooOld);
+      expect(await h.host.performSync(1, { kind: 'synchronize', clientId })).toEqual(expected);
+    });
+    it('falls back to info.minClient and reports connection without any valid version', async () => {
+      const a = harness({ ...withInfo({ minClient: '0.46.0' }), account: { enroll: vi.fn().mockRejectedValue({ status: 426 }) } }); await a.host.connect(1, connectCommand);
+      expect(await a.host.signIn(1, signInCommand)).toEqual({ ok: false, code: 'syncClientTooOld', params: { version: '0.46.0' } });
+      for (const bad of [{ status: 426 }, { status: 426, minClient: '1.2' }, { status: 426, minClient: 5 }]) {
+        const b = harness({ account: { enroll: vi.fn().mockRejectedValue(bad) } }); await b.host.connect(1, connectCommand);
+        expect(await b.host.signIn(1, signInCommand)).toEqual({ ok: false, code: 'connection' });
+      }
+    });
+  });
+
+  it('maps appTooOld with a valid version to syncAppTooOld with params and never without one', async () => {
+    const { SyncFailure } = await import('./sync-core');
+    const h = harness({ syncVault: async () => { throw new SyncFailure('appTooOld', { version: '0.47.0' }); } }); await h.signedIn();
+    expect(await h.host.performSync(1, { kind: 'synchronize', clientId })).toEqual({ ok: false, code: 'syncAppTooOld', params: { version: '0.47.0' } });
+    const bad = harness({ syncVault: async () => { throw new SyncFailure('appTooOld', { version: 'x' }); } }); await bad.signedIn();
+    expect(await bad.host.performSync(1, { kind: 'synchronize', clientId })).toEqual({ ok: false, code: 'syncAppTooOld' });
   });
 });

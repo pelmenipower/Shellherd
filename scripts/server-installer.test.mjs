@@ -127,6 +127,8 @@ services:
     environment:
       # Public origin as clients reach it. Proofs are bound to it.
       SHELLHERD_SERVER_ORIGIN: "${origin}"
+      # Minimum client version (x.y.z); the value comes from a .env file next to this file, which the installer never touches.
+      SHELLHERD_SERVER_MIN_CLIENT: \${SHELLHERD_SERVER_MIN_CLIENT:-}
 ${proxy
     ? `      # Behind the host reverse proxy: the proxy reaches the container from the gateway of the fixed network below.
       SHELLHERD_SERVER_TRUSTED_PROXY: "172.31.87.1"`
@@ -346,7 +348,9 @@ describe.runIf(process.platform === 'linux')('Linux Docker server installer', ()
           expect(compose).toContain(needle);
         }
         expect(compose).not.toMatch(/^\s*SHELLHERD_SERVER_TRUSTED_PROXY:/m);
-        for (const needle of ['ipam', 'networks:', 'build:', '${']) expect(compose).not.toContain(needle);
+        for (const needle of ['ipam', 'networks:', 'build:']) expect(compose).not.toContain(needle);
+        // The only interpolation is the optional minimum client version with an empty default; nothing else needs a .env.
+        expect(compose.replaceAll('${SHELLHERD_SERVER_MIN_CLIENT:-}', '')).not.toContain('${');
         expect(read('shellherd-server.conf')).toBe(
           '# Written by install-server.sh. Not read by Docker Compose.\nMODE=local\nORIGIN=http://127.0.0.1:8787\nPORT=8787\nIMAGE=shellherd-server:local\nVERSION=local\n',
         );
@@ -739,6 +743,8 @@ services:
     environment:
       # Public origin as clients reach it. Proofs are bound to it.
       SHELLHERD_SERVER_ORIGIN: "https://${host}"
+      # Minimum client version (x.y.z); the value comes from a .env file next to this file, which the installer never touches.
+      SHELLHERD_SERVER_MIN_CLIENT: \${SHELLHERD_SERVER_MIN_CLIENT:-}
       # Only the Caddy container (fixed address below) may set X-Forwarded-For.
       SHELLHERD_SERVER_TRUSTED_PROXY: "172.31.87.2"
     # No published port: Caddy reaches server:8787 inside the project network.

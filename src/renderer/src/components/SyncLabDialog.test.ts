@@ -2,7 +2,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { DeviceNotices, EnrolledElsewhere, InviteCodeNotice, RotateConfirm, RemoveForeign, RecoveryCodeNotice, SyncDeviceList, SyncLabDialog, CertificateConfirm, CreateAccountForm, EnrollToggle } from './SyncLabDialog';
+import { DeviceNotices, EnrolledElsewhere, InviteCodeNotice, RotateConfirm, RemoveForeign, RecoveryCodeNotice, SyncDeviceList, SyncLabDialog, CertificateConfirm, CreateAccountForm, EnrollToggle, ErrorLine, ServerVersionLine, AppTooOldNotice } from './SyncLabDialog';
 
 const CODE = '0123456789abcdef0123456789abcdef';
 const device = (over: Record<string, unknown>) => ({ id: 'x', name: 'Laptop', enrolledAt: 1, revokedAt: null, ephemeral: false, self: false, enrolledVia: 'password' as const, ...over });
@@ -170,5 +170,28 @@ describe('multi-user enrollment', () => {
     expect(markup).toContain('Der Fingerabdruck stimmt mit dem Einladungslink überein.');
     expect(markup.indexOf('mit dem Einladungslink')).toBeLessThan(markup.indexOf('type="checkbox"'));
     expect(markup).toContain('checked=""');
+  });
+});
+
+describe('version texts', () => {
+  it('fills the version into the error text inside the alert', () => {
+    const markup = renderToStaticMarkup(createElement(ErrorLine, { failure: { code: 'syncClientTooOld', params: { version: '99.0.0' } } }));
+    expect(markup).toContain('role="alert"');
+    expect(markup).toContain('field-error');
+    expect(markup).toContain('Shellherd 99.0.0 oder neuer');
+    expect(markup).not.toContain('{{');
+  });
+  it('renders an error without params unchanged', () => {
+    expect(renderToStaticMarkup(createElement(ErrorLine, { failure: { code: 'connection' } }))).toContain('role="alert"');
+  });
+  it('shows the server version as a caption', () => {
+    const markup = renderToStaticMarkup(createElement(ServerVersionLine, { version: '0.46.1' }));
+    expect(markup).toContain('sync-lab-caption');
+    expect(markup).toContain('Server-Version 0.46.1');
+  });
+  it('shows the too-new hint as a notice with the version', () => {
+    const markup = renderToStaticMarkup(createElement(AppTooOldNotice, { version: '0.47.0' }));
+    expect(markup).toContain('sync-lab-notice');
+    expect(markup).toContain('Shellherd 0.47.0 oder neuer');
   });
 });
