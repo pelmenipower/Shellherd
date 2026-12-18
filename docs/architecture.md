@@ -218,6 +218,7 @@ Manche Daten stehen im Vault, gelten aber nur für dieses Gerät, weil sie Pfade
 - je Workspace `windows`;
 - `toolbar` und `workflows`;
 - die Sitzungsrichtlinie `settings.autoLockMinutes`, `confirmBeforeClosingSession`, `timeouts`.
+- Neue gerätelokale Felder stehen ab 0.45 ausschließlich unter `device` (Wurzel, Ordner, Verbindung, Workspace). Der Sync trennt `device` ab wie `keyPath`, setzt es beim Übernehmen wieder ein und lehnt eine portable Form mit `device` ab. Wer einen Eintrag aus `device` liest, prüft ihn mit einem eigenen Schema.
 
 `ai` bleibt Teil des geteilten Dokuments, ist aber freigabepflichtig: Ändert ein anderes Gerät die KI-Anbieter, behält das Gerät seine eigenen, bis der Nutzer die geänderten freigibt (`needsApproval`).
 
@@ -225,8 +226,9 @@ Außerhalb des Vaults, nur lokal: alles aus 3.1 unter „Kleine Dateien im Benut
 
 ### 5.3 Schema-Strenge und ältere Clients
 
-- Die Vault-Schemas sind absichtlich nicht `.strict()`. Eine ältere Version öffnet einen Vault einer neueren, ignoriert aber unbekannte Felder und **entfernt sie beim nächsten Speichern**. Der Kommentar „not .strict(): an older version must still open a vault a newer one extended“ steht an mehreren Stellen in `schema.ts`; im CHANGELOG steht der Hinweis „Ältere Shellherd-Versionen entfernen … beim Speichern“ je Feature.
-- Der Sync ist strenger: `checkedVault` in `vault-merge.ts` verlangt, dass das Dokument nach der Schema-Prüfung unverändert bleibt (`equal(raw, normalized)`), „Sync must not silently discard“. Ein Gerät mit älterem Schema **übernimmt** deshalb einen Stand mit unbekannten Feldern **nicht**, meldet übersprungene, nicht lesbare Objekte und später einen Fehler zur Historie. Das ist der Grund für die Hinweise zu Ordner- und Workspace-Farben (0.42, 0.43). Neue Felder brauchen daher jedes Mal einen Hinweis im CHANGELOG, und alle Geräte müssen aktualisiert werden.
+- Die Objekt-Schemas des Vault-Baums sind ab 0.45 `loose` (`z.looseObject`): Unbekannte Felder bleiben beim Laden, Speichern und im Sync erhalten. Beim Speichern aus dem Renderer setzt `preserveUnknownFields` (`src/shared/vault/unknown-fields.ts`) Felder wieder ein, die ein Editor beim Neuaufbau weggelassen hat; Nebenfenster und der gesperrte Renderer bekommen nur deklarierte Felder. Versionen bis 0.44 entfernen unbekannte Felder beim Speichern.
+- Der Sync bewahrt unbekannte Felder: `checkedVault` verlangt weiter `equal(raw, normalized)`, das Schema darf also nichts normalisieren. Unbekanntes gehört zur Einheit, in der es steht (Kern eines Knotens oder Workspace, Wurzelfeld), und wird nie interpretiert. Geräte mit 0.44 oder älter übernehmen solche Stände weiterhin nicht.
+- Weiterhin ein Sync-Bruch: neue Werte einer Diskriminante (`protocol`, `kubeconfig.source`, `authentication.method`, `forwards[].kind`, Layout-`type`) oder einer Aufzählung (Symbole, Ansichtsfarben, `theme`, `cursorStyle`, `tool`, `kind`, `runtime`) und neue Felder in den `.strict()`-Einträgen `containerViews`, `containerTabs` und `kubeTabs`.
 - Ein Vault mit direktem Kubernetes-Zugang (`kubeconfig.source` `inline` oder `file`, 0.32) lässt sich in älteren Versionen gar nicht öffnen, weil die Diskriminante unbekannt ist.
 - Vertrag der IDs: Werte, die im Vault stehen (Symbolnamen, Baum-Aktions-IDs, Ansichtsfarben), werden nur ergänzt, nie umbenannt oder entfernt.
 - Das äußere Dateiformat (`EncryptedVaultFile`) ist unverändert seit der ersten Version; eine Formatänderung wäre eine MAJOR-Version.
@@ -253,6 +255,7 @@ Drei-Wege-Merge aus Basis, links und rechts auf der portablen Form (`PortableVau
 - **Je Knoten** (Ordner oder Verbindung) gilt: Hat eine Seite nichts geändert, gewinnt die andere. Haben beide den Kern geändert, ist es ein Konflikt (`configuration-or-move`). Kern ist alles außer den **Metadaten** `name`, `comment`, `tags`, `color`, `icon`; diese fünf Felder werden **feldweise** gemerged. Dadurch lassen sich Ordnerfarbe auf Gerät A und Umbenennen auf Gerät B vereinen.
 - **Löschen gegen Ändern** und gleiche ID auf beiden Seiten neu angelegt sind Konflikte (`delete-edit`, `id-collision`).
 - **Workspaces:** Kern (Layout, Ansichten, Name, Kommentar) **atomar**; nur `color` wird feldweise gemerged (`workspaceMetadata`). Unterschiedliche Änderungen am Kern auf beiden Seiten sind ein Konflikt.
+- Unbekannte Felder eines Knotens oder Workspace gehören zum atomaren Kern; ein unbekanntes Feld in `kubeconfig` zählt zum Ziel und verlangt eine Freigabe.
 - **Übrige Felder der Vault-Wurzel** (zum Beispiel `settings`, `ai`, `name`): als Ganzes pro Feld, mit `pick`; Einstellungen werden also nicht feldweise zusammengeführt.
 - **Reihenfolge:** Eine einseitige Umsortierung bleibt; gleichzeitige Ergänzungen hängen sich nach stabiler ID sortiert an; widersprüchliche Reihenfolgen sind ein Konflikt (`order`).
 - Das Ergebnis muss Struktur, Zyklenfreiheit und Verweise erfüllen (`structure`, `references`), sonst blockiert es.
@@ -339,9 +342,9 @@ Pflicht für jedes neue Feature und jede größere Änderung (`CLAUDE.md`, Skill
 
 Zwischen den Stufen gibt es keine Rückfragen. Entscheidungen stehen als `Ruling: <was> — <warum> — <Kosten, falls falsch>` im Ledger `.superpowers/sdd/<batch>/<id>-<thema>/progress.md` (ältere Ledger liegen unter `.superpowers/sdd/<datum>-<thema>/`). `.superpowers/` steht in `.gitignore`; Ledger werden mit `git add -f` eingecheckt. Die Agenten mit festen Modellen liegen in `.claude/agents/`. Die Reihenfolge der Spezifikationsunterlagen: Validierung vor Spec vor Plan. Agenten löschen nichts außerhalb ihrer Task, nutzen keine Worktrees mit `node_modules`-Junction und führen gegen echte Cluster nichts Veränderndes aus.
 
-## 8. Stand bis 0.44.0
+## 8. Stand bis 0.45.0
 
-Version 0.44.0 vom 2026-12-17 (`package.json`, `CHANGELOG.md`). „Seit“ nennt die Version, in der der Bereich zum ersten Mal im CHANGELOG steht. Spätere Ergänzungen stehen in der Spalte „Status“.
+Version 0.45.0 vom 2026-12-18 (`package.json`, `CHANGELOG.md`). „Seit“ nennt die Version, in der der Bereich zum ersten Mal im CHANGELOG steht. Spätere Ergänzungen stehen in der Spalte „Status“.
 
 | Bereich | Seit | Status |
 |---|---|---|
@@ -373,6 +376,7 @@ Version 0.44.0 vom 2026-12-17 (`package.json`, `CHANGELOG.md`). „Seit“ nennt
 | Ordner mit Symbol und Farbe | 0.42.0 | stabil; ältere Clients siehe unten |
 | Workspace-Umschalter, Verwaltung, Farbe, Speichern-Dialog | 0.43.0 | stabil; ältere Clients siehe unten |
 | Ansicht mit Verbindungen schließen, Einstellung unter Verbindungen | 0.44.0 | stabil; nur Hauptfenster |
+| Sync bewahrt unbekannte Vault-Felder (`loose`-Schemas, Bereich `device`) | 0.45.0 | Beta; Geräte mit 0.44 oder älter lehnen solche Stände weiter ab, siehe 5.3 |
 | Vault-Sync mit eigenem Server | Entwicklung seit 0.32.0, Release-App seit 0.36.0 | **Beta**, ohne unabhängigen Sicherheitsreview; Sitzungen bleiben offen seit 0.38.0 |
 | Server-Installer (HTTPS mit Caddy), signiertes Image | 0.34.0, 0.36.0 | Beta |
 | Mehrbenutzer-Server, Einrichtungscode, Team-Links | 0.41.0 | Beta |

@@ -4,6 +4,11 @@ All notable changes to Shellherd (called Terminus up to 0.9.0). Version numbers 
 MAJOR for incompatible changes (e.g. to the vault format), MINOR for new features, PATCH for bug fixes.
 Every version needs a section `## [x.y.z] – YYYY-MM-DD` here; the build fails otherwise.
 
+## [0.45.0] – 2026-12-18
+
+- Changed: Vault sync now accepts states with fields this version does not know and keeps them unchanged when merging, saving and uploading. New optional vault fields of later versions no longer break the sync.
+- Note on sync: Devices with Shellherd 0.44 or older still refuse states with unknown fields. Bring all devices to 0.45 before a later version adds new vault fields.
+
 ## [0.44.0] – 2026-12-17
 
 - New: Right-click a view → “Close view with connections” closes all tabs of the view and ends their sessions. At most one prompt appears for the whole view, stating the number of running connections. “Close view” still moves the tabs on to the neighboring view.
