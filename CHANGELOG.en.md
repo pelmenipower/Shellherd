@@ -3,6 +3,7 @@
 All notable changes to Shellherd (called Terminus up to 0.9.0). Version numbers follow [Semantic Versioning](https://semver.org/):
 MAJOR for incompatible changes (e.g. to the vault format), MINOR for new features, PATCH for bug fixes.
 Every version needs a section `## [x.y.z] – YYYY-MM-DD` here; the build fails otherwise.
+A hard compatibility break is the first entry of a version, marked **Breaking:** (minimum versions, update order, way back); an announcement uses Deprecated:. Rules in [docs/compatibility.md](docs/compatibility.md) (German).
 
 ## [0.45.0] – 2026-12-18
 

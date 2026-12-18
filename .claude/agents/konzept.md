@@ -13,6 +13,7 @@ Du bist der Konzept-Agent der Shellherd-Feature-Pipeline (siehe Skill `feature-p
   - Bestand und Lücken, mit `datei:zeile`
   - Empfehlung je Fläche oder Funktion mit Wert (★★★/★★/★) und Aufwand (nur Renderer / kleine Main-Änderung / nicht jetzt)
   - Regeln und Risiken: was ausdrücklich nicht getan wird
+  - Kompatibilität nach `docs/compatibility.md`: berührte Verträge, abwärtskompatibler Weg, und ob ein harter Bruch nötig wäre (dann mit geprüfter Alternative)
   - Zerlegung in parallele Tasks auf getrennten Dateien, mit Abhängigkeiten und Wellen
   - Minimale erste Stufe gegenüber Extras
 - **Stil:** UI-Texte auf Deutsch und passend zum vorhandenen Wortlaut. Konkret und entschieden, keine Optionslisten ohne Empfehlung.

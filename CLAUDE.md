@@ -15,6 +15,12 @@ Ausnahme sind kleine, klar umrissene Fehlerbehebungen (eine Ursache, wenige Zeil
 - PRs gehen immer direkt gegen `staging`, nie gestapelt auf einen offenen Feature-Branch.
 - Der Batch in `.batch` ist eine Kurz-UUID (8 Hex-Zeichen). Ein Cut schreibt mit `node scripts/new-change.mjs cut` eine neue.
 
+## Kompatibilität (verbindlich)
+
+- Wir arbeiten abwärtskompatibel nach `docs/compatibility.md`: Altes wird immer gelesen, Formate, Felder, IDs und Server-Routen werden nur ergänzt, nie umbenannt oder entfernt. Inkompatible Formate bekommen eine neue Kennung, neue Server-Fähigkeiten ein Flag in `/v1/info`.
+- Ein harter Bruch (Liste in Abschnitt 3 der Datei, dazu jedes neue geteilte Vault-Feld) braucht die Zustimmung des Maintainers und wird mitgeteilt: `**Bruch:**` als erster CHANGELOG-Punkt DE/EN mit Mindestversionen und Update-Reihenfolge, README `New in`, bei Bedarf Handbuch und `server/README.md`.
+- Jeder PR-Body nennt `Kompatibilität: keine Auswirkung | additiv – … | Bruch – …`.
+
 ## Design (verbindlich)
 
 - Jede Oberfläche folgt `docs/design-system.md`. Farben, Abstände, Radien, Schrift, Ebenen, Schatten und Bewegung kommen ausschließlich als `var(--…)` aus `src/renderer/src/tokens.css`. Keine harten Werte in Komponenten-CSS oder Inline-Styles (Inline nur für berechnete Geometrie).

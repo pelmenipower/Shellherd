@@ -226,6 +226,8 @@ Außerhalb des Vaults, nur lokal: alles aus 3.1 unter „Kleine Dateien im Benut
 
 ### 5.3 Schema-Strenge und ältere Clients
 
+Die verbindlichen Regeln für Abwärtskompatibilität und harte Brüche stehen in [compatibility.md](compatibility.md). Dieser Abschnitt beschreibt den technischen Stand.
+
 - Die Objekt-Schemas des Vault-Baums sind ab 0.45 `loose` (`z.looseObject`): Unbekannte Felder bleiben beim Laden, Speichern und im Sync erhalten. Beim Speichern aus dem Renderer setzt `preserveUnknownFields` (`src/shared/vault/unknown-fields.ts`) Felder wieder ein, die ein Editor beim Neuaufbau weggelassen hat; Nebenfenster und der gesperrte Renderer bekommen nur deklarierte Felder. Versionen bis 0.44 entfernen unbekannte Felder beim Speichern.
 - Der Sync bewahrt unbekannte Felder: `checkedVault` verlangt weiter `equal(raw, normalized)`, das Schema darf also nichts normalisieren. Unbekanntes gehört zur Einheit, in der es steht (Kern eines Knotens oder Workspace, Wurzelfeld), und wird nie interpretiert. Geräte mit 0.44 oder älter übernehmen solche Stände weiterhin nicht.
 - Weiterhin ein Sync-Bruch: neue Werte einer Diskriminante (`protocol`, `kubeconfig.source`, `authentication.method`, `forwards[].kind`, Layout-`type`) oder einer Aufzählung (Symbole, Ansichtsfarben, `theme`, `cursorStyle`, `tool`, `kind`, `runtime`) und neue Felder in den `.strict()`-Einträgen `containerViews`, `containerTabs` und `kubeTabs`.
@@ -405,3 +407,4 @@ Version 0.45.0 vom 2026-12-18 (`package.json`, `CHANGELOG.md`). „Seit“ nennt
 | ein neues Vault-Feld | Schema, Typ, Mutationen, Merge (`vault-merge.ts`: Metadaten oder Kern?), Test `schema.test.ts`, Hinweis im CHANGELOG für ältere Clients |
 | etwas am Server | `server/README.md`, `scripts/sync-prototype/README.md`, `node server/smoke.mjs` |
 | eine Änderung starten | `CONTRIBUTING.md`, `node scripts/new-change.mjs …` |
+| ein Format, Feld oder eine Server-Route ändern | `docs/compatibility.md` (Verträge, Regeln, Bruchverfahren) |

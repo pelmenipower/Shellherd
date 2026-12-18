@@ -3,6 +3,7 @@
 Alle nennenswerten Änderungen an Shellherd (bis 0.9.0 unter dem Namen Terminus). Die Versionsnummer folgt [Semantic Versioning](https://semver.org/lang/de/):
 MAJOR für inkompatible Änderungen (z. B. am Vault-Format), MINOR für neue Funktionen, PATCH für Fehlerbehebungen.
 Jede Version braucht hier einen Abschnitt `## [x.y.z] – JJJJ-MM-TT`; der Build bricht sonst ab.
+Ein harter Kompatibilitätsbruch steht als erster Punkt einer Version mit **Bruch:** (Mindestversionen, Update-Reihenfolge, Rückweg), eine Ankündigung mit Veraltet:; Regeln in [docs/compatibility.md](docs/compatibility.md).
 
 ## [0.45.0] – 2026-12-18
 
