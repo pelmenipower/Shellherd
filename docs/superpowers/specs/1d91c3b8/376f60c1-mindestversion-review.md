@@ -109,3 +109,26 @@ CHANGELOG DE/EN haben `Neu`, `Hinweis` und `Veraltet:` für A/B/C. README, Handb
 
 - Container-Check `scripts/check-server-container.mjs` nicht ausgeführt (kein Docker). Er steht als „nicht geprüft“ im PR und läuft im Release-Workflow (`release.yml` reagiert auf `server/Dockerfile` und `.dockerignore`).
 - Linux-gegatete Server-Tests: Laut Ledger liefen sie per Shim lokal grün (10/10 und 4/4). Der Nachweis ist die Linux-CI.
+
+---
+
+## Nachprüfung (Fix-Commit `dac2d0a`)
+
+**Urteil: ready** – 6 von 6 Befunden ADDRESSED, 0 NOT ADDRESSED, 0 ACCEPTED. Keine neuen Fehler im Fix-Diff.
+
+Ausgeführt: `npx vitest run src/main/sync-prototype src/main/vault/crypto.test.ts scripts/sync-prototype/account-transport.test.mjs` ergibt 16 Dateien grün, 525 Tests grün, 2 übersprungen. Den vollen Lauf (4822 Tests) und den Typecheck übernehme ich aus dem Bericht des Umsetzers. Der Fix-Diff berührt keine Typen außerhalb der Tests.
+
+| Befund | Status | Beleg |
+|---|---|---|
+| I1 | ADDRESSED | `crypto.test.ts:120-127`: Der Vault bekommt eine Kubernetes-Verbindung mit `kubeconfig: { source: 'inline' }`. `requiredAppVersion(vault)` ist `'0.32.0'`, die Regel greift also. Danach gilt `'minAppVersion' in rawPayload(...) === false`. `unlockVaultWithKey` liest die Verbindung zurück, damit ist belegt, dass das Objekt schema-gültig ist (trotz `as`-Cast). Würde `crypto.ts:109` `requiredAppVersion` ohne `effectiveMinAppVersion` schreiben, wäre der Test rot. |
+| M1 | ADDRESSED | `vault-sync.ts:297-300`: Nur ein `SyncFailure` mit `code === 'history'` aus `graph.validate()` wird umgewandelt, und nur bei `tooNew` truthy. `tooNew = maxVersion(graph.tooNew.values())` (`:294`), und `maxVersion` liefert bei leerer Menge `undefined` (`version-compare.mjs:19-23`). Ohne zu neue Objekte wird der Fehler unverändert weitergeworfen. `wrongVault` und andere Codes aus `validate()` werden nie umgewandelt. `validateState` (`:176`) ruft `graph.validate()` direkt auf, ein beschädigter Checkpoint meldet also weiter `history`. Test `vault-sync-min-version.test.ts:118-124`: V3 bleibt, Elternteil V1 ist gelöscht, die Kompaktierung braucht 0.47.0, der Import ergibt `appTooOld` mit `0.47.0`. Die bestehenden `history`-Tests ohne zu neue Objekte bleiben grün (`vault-sync.test.ts:162, 233, 716, 774, 777, 785`; `vault-sync-min-version.test.ts:104-107`). |
+| M2 | ADDRESSED | `selfhosted-threat-model.md:285-286`: Die Liste der fatalen Fälle ist vollständig (Keybox, Import oder Beitritt ohne lesbaren Stand, fehlende bestätigte Stände mit zu neuen Objekten, Checkpoint nach einem Downgrade). Die Verdeckungsgrenze ist mit Voraussetzungen (Schlüssel plus Löschmacht), Wirkung und Abhilfe (Stempel, Bruch B) genannt. Die Formulierung „`history` in `appTooOld` verwandeln“ deckt auch den neuen `validate()`-Pfad aus M1 ab. |
+| M3 | ADDRESSED | `http-common.mjs:6, 14`: `reader` ist außerhalb des `try` deklariert, und `finally { await reader?.cancel().catch(() => {}) }` läuft auf allen Pfaden. Vor `getReader()` ist `reader` `undefined`, der Aufruf entfällt dann. Test `account-transport.test.mjs:444-450` mit einem endlos ziehenden Stream: `cancelled === true`, Status 426, kein `minClient`. |
+| M4 | ADDRESSED | `server/README.md:264` und `selfhosted-protocol.md:234` sagen jetzt wörtlich „kostet nur die bereits genommenen Rate-Limit-Budgets (je Quelle und global)“, ohne Fehlversuch und ohne Backoff. Das stimmt mit `server.mjs:183-194` überein. |
+| M5 | ADDRESSED | `selfhosted-threat-model.md:3`: „Stand: 2026-12-18 (0.46: Mindestversion; H6)“, wie verlangt. |
+
+### Neue Fehler im Fix-Diff
+
+Keine.
+
+Hinweis, nicht gezählt: Die Bedingung `&& tooNew` in `vault-sync.ts:298` sichert kein eigener Test ab, der `history` genau aus `validate()` ohne zu neue Objekte erwartet. Die bestehenden Tests treffen überwiegend die `acked`-Prüfung in `:295`. Die Bedingung ist durch Lesen eindeutig, deshalb ist das kein Befund. Ein Test mit fehlendem, nicht bestätigtem Elternteil beim Import ohne `minAppVersion` wäre eine billige Absicherung.
