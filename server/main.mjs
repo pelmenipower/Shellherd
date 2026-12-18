@@ -11,10 +11,17 @@ import { createDeviceRoster } from '../scripts/sync-prototype/device-roster.mjs'
 import { createUserRegistry, filePersist, serializeUsers } from '../scripts/sync-prototype/user-registry.mjs';
 import { originOk } from '../scripts/sync-prototype/device-proof.mjs';
 import { parseTrustedProxies } from '../scripts/sync-prototype/rate-limit.mjs';
+import { isVersion, maxVersion } from '../src/shared/version-compare.mjs';
 const check = (ok, hint) => { if (!ok) throw Object.assign(Error('Invalid server configuration'), hint ? { hint } : {}); };
 const POLICIES = ['generated', 'custom'];
 const ENROLLMENTS = ['password', 'invite-only'];
 const CONFIG_KEYS = new Set(['account', 'namespace', 'serverId', 'passwordPolicy', 'enrollment']);
+/** Minimum client version built into this release; set only by the release of a break, in that break's spec. */
+export const BUILT_IN_MIN_CLIENT = null;
+/** Version from the package.json next to server/; undefined if missing, unreadable or not x.y.z. */
+export async function readServerVersion(url = new URL('../package.json', import.meta.url)) {
+  try { const { version } = JSON.parse(await readFile(url, 'utf8')); return isVersion(version) ? version : undefined; } catch { return undefined; }
+}
 const SETUP_TTL = 24 * 3600_000;
 const sha = text => createHash('sha256').update(text, 'utf8').digest('hex');
 // account and passwordPolicy exist only in the old single-account form, until the migration moves them to users.json.
@@ -86,13 +93,13 @@ export async function migrateSingleAccount(dataDirectory) {
     await writeConfig(dataDirectory, rest);
   }
 }
-export async function startServer({ dataDirectory, port = 8787, host = '127.0.0.1', origin = null, trustedProxy = false, socket = null }) {
+export async function startServer({ dataDirectory, port = 8787, host = '127.0.0.1', origin = null, trustedProxy = false, socket = null, minClient = null }) {
   check(Number.isInteger(port) && port >= 0 && port <= 65535 && (socket === null || (typeof socket === 'string' && socket.startsWith('/'))));
   await privateDirectory(dataDirectory); await cleanDataDirectory(dataDirectory);
   await migrateSingleAccount(dataDirectory);
   const { serverId, namespace, enrollment } = await readConfig(join(dataDirectory, 'server.json'));
   const users = await createUserRegistry({ file: join(dataDirectory, 'users.json'), serverId, namespace });
-  const service = await createSyncServer({ users, serverId, namespace, directory: join(dataDirectory, 'users'), origin, initialPasswordFile: join(dataDirectory, INITIAL_PASSWORD_FILE), rendezvous: true, trustedProxy: socket === null ? trustedProxy : false, enrollment: enrollment ?? 'password' });
+  const service = await createSyncServer({ users, serverId, namespace, directory: join(dataDirectory, 'users'), origin, initialPasswordFile: join(dataDirectory, INITIAL_PASSWORD_FILE), rendezvous: true, trustedProxy: socket === null ? trustedProxy : false, enrollment: enrollment ?? 'password', minClient, serverVersion: await readServerVersion() ?? null });
   try { if (socket === null) await service.listen(port, host); else await service.listenSocket(socket); return service; }
   catch (error) { await service.close(); throw error; }
 }
@@ -145,16 +152,19 @@ export function serveConfig(env) {
   check(typeof rawOrigin === 'string' && rawOrigin !== '', 'Set SHELLHERD_SERVER_ORIGIN to the public origin of this server, e.g. https://sync.example.home');
   const origin = rawOrigin.endsWith('/') ? rawOrigin.slice(0, -1) : rawOrigin;
   check(originOk(origin), 'SHELLHERD_SERVER_ORIGIN must be an origin without path, in lowercase and without the default port, e.g. https://sync.example.home (plain http only for loopback or private addresses)');
+  const rawMin = env.SHELLHERD_SERVER_MIN_CLIENT;
+  check(rawMin === undefined || rawMin === '' || isVersion(rawMin), 'SHELLHERD_SERVER_MIN_CLIENT must be a version like 0.46.0');
+  const minClient = maxVersion([BUILT_IN_MIN_CLIENT ?? undefined, rawMin === '' ? undefined : rawMin]) ?? null;
   const socket = env.SHELLHERD_SERVER_SOCKET;
   if (socket !== undefined) {
     check(typeof socket === 'string' && socket.startsWith('/') && !socket.includes('\0'), 'SHELLHERD_SERVER_SOCKET must be an absolute path, e.g. /run/shellherd/server.sock');
-    return { port: 8787, host: '127.0.0.1', origin, trustedProxy: false, socket };
+    return { port: 8787, host: '127.0.0.1', origin, trustedProxy: false, socket, minClient };
   }
   const port = Number(env.SHELLHERD_SERVER_PORT ?? 8787); check(Number.isInteger(port) && port > 0 && port <= 65535, 'SHELLHERD_SERVER_PORT must be a port number');
   const host = env.SHELLHERD_SERVER_HOST ?? '127.0.0.1';
   const trustedProxy = env.SHELLHERD_SERVER_TRUSTED_PROXY === undefined ? false : env.SHELLHERD_SERVER_TRUSTED_PROXY;
   if (trustedProxy !== false) parseTrustedProxies(trustedProxy); // fails with a hint; createSyncServer parses it again
-  return { port, host, origin, trustedProxy };
+  return { port, host, origin, trustedProxy, minClient };
 }
 // Run only with the server stopped. Keeps every other key.
 export async function setEnrollment(dataDirectory, mode) {
@@ -220,11 +230,12 @@ async function main() {
     return;
   }
   check(mode === 'serve');
-  const { port, host, origin, trustedProxy, socket = null } = serveConfig(process.env);
+  const { port, host, origin, trustedProxy, socket = null, minClient } = serveConfig(process.env);
   if (socket !== null && ['SHELLHERD_SERVER_PORT', 'SHELLHERD_SERVER_HOST', 'SHELLHERD_SERVER_TRUSTED_PROXY'].some(name => process.env[name] !== undefined)) console.error('Note: SHELLHERD_SERVER_PORT, SHELLHERD_SERVER_HOST and SHELLHERD_SERVER_TRUSTED_PROXY are ignored while SHELLHERD_SERVER_SOCKET is set.');
-  const service = await startServer({ dataDirectory, port, host, origin, trustedProxy, socket });
+  const service = await startServer({ dataDirectory, port, host, origin, trustedProxy, socket, minClient });
   for (const warning of startupWarnings({ enrollment: (await readConfig(join(dataDirectory, 'server.json'))).enrollment, activeDevices: service.activeDevices(), users: service.registry.list() })) console.error(warning);
   console.log(socket === null ? `Shellherd storage and rendezvous listening on ${host}:${port}` : `Shellherd storage and rendezvous listening on unix socket ${socket}`);
+  if (minClient !== null) console.log(`Clients older than ${minClient} are refused (426).`);
   let stopping = false;
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {
     if (stopping) return; stopping = true;

@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { requestProof } from './http-proof.mjs';
 import { normalizeSyncServerUrl } from '../../src/shared/sync-server-url.mjs';
+import { compareVersions, isVersion } from '../../src/shared/version-compare.mjs';
 import { createAccessRegistry } from './server-access.mjs';
 import { createSessions } from './account-auth.mjs';
 import { validateSyncObject, isLegacyVaultObject } from './sync-object-wire.mjs';
@@ -20,6 +21,8 @@ import { DEFAULT_LIMITS, createLimiter, parseTrustedProxies, sourceOf } from './
 const MAX = 1024 * 1024;
 const sha = data => createHash('sha256').update(data).digest('hex');
 const ascii = s => typeof s === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(s);
+/** A client without the header (before 0.46) counts as this version. */
+export const LEGACY_CLIENT = '0.45.0';
 const NEW_NAME = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}$/;
 function check(ok, code = 400, retryAfter) { if (!ok) { const error = Error('Request rejected'); error.status = code; if (retryAfter !== undefined) error.retryAfter = retryAfter; throw error; } }
 function base64(s, length) {
@@ -30,7 +33,7 @@ function base64(s, length) {
  * `users` (file registry) makes `directory` the parent of one object store per user (`<directory>/<namespace>`).
  * `account` (single account, compatibility) keeps `directory` itself as the one store. Neither means the legacy device mode.
  */
-export async function createSyncServer({ directory, serverId, namespace, devices = [], account = null, users = null, publicUrl = null, origin = null, initialPasswordFile = null, clock = () => Date.now(), adminPublicKey = null, adminDevices = [], accessFault, rosterFault, rendezvous = false, trustedProxy = false, limits = {}, enrollment = 'password' }) {
+export async function createSyncServer({ directory, serverId, namespace, devices = [], account = null, users = null, publicUrl = null, origin = null, initialPasswordFile = null, clock = () => Date.now(), adminPublicKey = null, adminDevices = [], accessFault, rosterFault, rendezvous = false, trustedProxy = false, limits = {}, enrollment = 'password', minClient = null, serverVersion = null }) {
   limits = { ...DEFAULT_LIMITS, ...limits };
   check(typeof serverId === 'string' && /^[a-f0-9]{64}$/.test(serverId) && ascii(namespace));
   check(account === null || users === null);
@@ -44,6 +47,7 @@ export async function createSyncServer({ directory, serverId, namespace, devices
   check(origin === null || originOk(origin));
   check(initialPasswordFile === null || typeof initialPasswordFile === 'string');
   check(enrollment === 'password' || enrollment === 'invite-only');
+  check((minClient === null || isVersion(minClient)) && (serverVersion === null || isVersion(serverVersion)));
   check(trustedProxy === false || typeof trustedProxy === 'string' || typeof trustedProxy === 'function');
   if (typeof trustedProxy === 'string') trustedProxy = parseTrustedProxies(trustedProxy);
   const keys = new Map();
@@ -180,7 +184,13 @@ export async function createSyncServer({ directory, serverId, namespace, devices
       check(request.headers.origin === undefined && request.headers['transfer-encoding'] === undefined);
       if (request.method === 'GET' && path === '/v1/info') {
         check(request.headers['content-length'] === undefined || request.headers['content-length'] === '0');
-        send(200, { service: 'shellherd-sync-prototype', protocol: 1, serverId, namespace, maxObjectBytes: MAX, deviceEnrollment: access.enabled, authentication: enrolledMode ? 'enrolled-device' : 'device', invites: enrolledMode, objectEpochs: enrolledMode, ...(enrolledMode ? { enrollment } : {}), deviceSessions: enrolledMode, objectFormat: enrolledMode ? 'sync-object' : 'device-snapshot', rendezvous, rendezvousProof: rendezvous, rendezvousNoise: rendezvous, origin, ...(usersMode ? { users: true, setupOpen: registry.setupOpen() } : {}) }); return;
+        send(200, { service: 'shellherd-sync-prototype', protocol: 1, serverId, namespace, maxObjectBytes: MAX, deviceEnrollment: access.enabled, authentication: enrolledMode ? 'enrolled-device' : 'device', invites: enrolledMode, objectEpochs: enrolledMode, ...(enrolledMode ? { enrollment } : {}), clientVersion: true, ...(minClient !== null ? { minClient } : {}), deviceSessions: enrolledMode, objectFormat: enrolledMode ? 'sync-object' : 'device-snapshot', rendezvous, rendezvousProof: rendezvous, rendezvousNoise: rendezvous, origin, ...(usersMode ? { users: true, setupOpen: registry.setupOpen() } : {}) }); return;
+      }
+      // Minimum client version: only the budgets already taken are spent; no failure counter is touched. Without minClient the header is ignored.
+      if (minClient !== null && !(request.method === 'GET' && path === '/v1/challenge')) {
+        const header = request.headers['x-shellherd-client'];
+        if (header !== undefined) check(isVersion(header), 400);
+        if (compareVersions(header ?? LEGACY_CLIENT, minClient) < 0) throw Object.assign(Error('Request rejected'), { status: 426, body: { error: 'client-too-old', minClient } });
       }
       let rawBody = Buffer.alloc(0); // exact bytes of the last JSON body (the digest of a signed request covers them)
       const readJson = async (max, onFormError) => {
@@ -333,7 +343,7 @@ export async function createSyncServer({ directory, serverId, namespace, devices
         check(registry.isEnabled(owner), 403); // a disabled account signs in nowhere, after a valid signature (no failure counted)
         sessions.clearSession(source); state.roster.touch(body.device);
         const view = registry.get(owner);
-        send(200, { ...sessions.openSession(owner, body.device), device: body.device, username: owner, namespace: view.namespace, role: view.role }); return;
+        send(200, { ...sessions.openSession(owner, body.device), device: body.device, username: owner, namespace: view.namespace, role: view.role, ...(serverVersion !== null ? { serverVersion } : {}) }); return;
       }
       const revocation = enrolledMode ? /^\/v1\/devices\/([a-f0-9]{64})$/.exec(path)?.[1] : undefined;
       if (revocation) {
@@ -493,7 +503,7 @@ export async function createSyncServer({ directory, serverId, namespace, devices
       if (enrolledMode) validateSyncObject(body); else check(opaque(body) === device, 403);
       await sweeping; const stored = await store.put(body);
       send(stored.created ? 201 : 200, { id: stored.id });
-    })().catch(error => send(error.status ?? 400, { error: 'request-rejected' }, error.retryAfter)).catch(() => {});
+    })().catch(error => send(error.status ?? 400, error.status === 426 && error.body ? error.body : { error: 'request-rejected' }, error.retryAfter)).catch(() => {});
   });
   /** Admin action on another account. Removal drops the runtime state first, then the directory, then the register entry (K6). */
   async function adminAction(actor, username, action) {

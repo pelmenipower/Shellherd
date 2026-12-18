@@ -3,13 +3,13 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash, randomBytes, sign } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
-import { afterEach, beforeAll, expect, it as platformIt } from 'vitest';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { afterEach, beforeAll, expect, it as platformIt, it as anyIt } from 'vitest';
 import { createAccount } from './account-auth.mjs';
 import { createDeviceRoster } from './device-roster.mjs';
 import { createDeviceIdentity, enrollmentBody } from './device-proof.mjs';
 import { createUserRegistry, parseUsers, serializeUsers } from './user-registry.mjs';
-import { cleanDataDirectory, initSetup, listDevices, migrateSingleAccount, newSetupCode, readConfig, revokeDevice, serveConfig, setEnrollment, setPassword, startServer, startupWarnings } from '../../server/main.mjs';
+import { cleanDataDirectory, initSetup, listDevices, migrateSingleAccount, newSetupCode, readConfig, revokeDevice, readServerVersion, serveConfig, setEnrollment, setPassword, startServer, startupWarnings } from '../../server/main.mjs';
 
 const it = platformIt.runIf(process.platform === 'linux');
 const main = fileURLToPath(new URL('../../server/main.mjs', import.meta.url));
@@ -101,7 +101,7 @@ it('refuses a doubled state, a missing users.json without an account and never m
   await expect(migrateSingleAccount(dir)).rejects.toMatchObject({ hint: expect.stringContaining('users.json is missing') });
 });
 it('parses the serve environment: origin is required and normalized, the old variables are refused, hints are attached', () => {
-  expect(serveConfig({ SHELLHERD_SERVER_ORIGIN: origin })).toEqual({ port: 8787, host: '127.0.0.1', origin, trustedProxy: false });
+  expect(serveConfig({ SHELLHERD_SERVER_ORIGIN: origin })).toEqual({ port: 8787, host: '127.0.0.1', origin, trustedProxy: false, minClient: null });
   expect(serveConfig({ SHELLHERD_SERVER_ORIGIN: origin + '/', SHELLHERD_SERVER_PORT: '9000', SHELLHERD_SERVER_TRUSTED_PROXY: '172.31.87.1' })).toMatchObject({ port: 9000, origin, trustedProxy: '172.31.87.1' });
   const hint = env => { try { serveConfig(env); } catch (error) { return error.hint; } return null; };
   expect(hint({})).toContain('SHELLHERD_SERVER_ORIGIN');
@@ -255,4 +255,23 @@ it('warns about open password enrollment and per account about a legacy password
   ]);
   expect(startupWarnings({ enrollment: 'invite-only', activeDevices: 2, users })).toHaveLength(1);
   expect(startupWarnings({ enrollment: 'password', activeDevices: 0, users: [] })).toEqual([]);
+});
+anyIt('reads SHELLHERD_SERVER_MIN_CLIENT in both branches; empty counts as unset, an invalid value is refused', () => {
+  const env = extra => ({ SHELLHERD_SERVER_ORIGIN: origin, ...extra });
+  const hint = value => { try { serveConfig(env({ SHELLHERD_SERVER_MIN_CLIENT: value })); } catch (error) { return error.hint; } return null; };
+  expect(serveConfig(env({ SHELLHERD_SERVER_MIN_CLIENT: '0.46.0' })).minClient).toBe('0.46.0');
+  expect(serveConfig(env({ SHELLHERD_SERVER_MIN_CLIENT: '0.46.0', SHELLHERD_SERVER_SOCKET: '/run/shellherd/server.sock' })).minClient).toBe('0.46.0');
+  for (const unset of [undefined, '']) {
+    expect(serveConfig(env({ SHELLHERD_SERVER_MIN_CLIENT: unset })).minClient).toBeNull();
+    expect(serveConfig(env({ SHELLHERD_SERVER_MIN_CLIENT: unset, SHELLHERD_SERVER_SOCKET: '/run/shellherd/server.sock' })).minClient).toBeNull();
+  }
+  for (const bad of ['abc', '0.46', '01.0.0', ' 0.46.0', 'latest']) expect(hint(bad), bad).toContain('SHELLHERD_SERVER_MIN_CLIENT');
+});
+anyIt('reads the server version from package.json and returns undefined for a missing, unreadable or invalid file', async () => {
+  const { version } = JSON.parse(await readFile(fileURLToPath(new URL('../../package.json', import.meta.url)), 'utf8'));
+  expect(await readServerVersion()).toBe(version);
+  expect(await readServerVersion(new URL('file:///nonexistent-shellherd/package.json'))).toBeUndefined();
+  const dir = await temp(); const file = join(dir, 'package.json');
+  for (const content of ['not json', JSON.stringify({ version: '1.2' }), JSON.stringify({})]) { await writeFile(file, content); expect(await readServerVersion(pathToFileURL(file)), content).toBeUndefined(); }
+  await writeFile(file, JSON.stringify({ version: '3.4.5' })); expect(await readServerVersion(pathToFileURL(file))).toBe('3.4.5');
 });

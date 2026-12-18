@@ -20,6 +20,8 @@ services:
     environment:
       # Origin clients use (plain http is accepted for private addresses). Proofs are bound to it.
       SHELLHERD_SERVER_ORIGIN: ${SHELLHERD_SERVER_ORIGIN:?Origin des Servers setzen, z. B. http://10.8.0.1:8787}
+      # Minimum client version (x.y.z), set in a .env file next to this file. Empty means no minimum.
+      SHELLHERD_SERVER_MIN_CLIENT: ${SHELLHERD_SERVER_MIN_CLIENT:-}
     # No SHELLHERD_SERVER_TRUSTED_PROXY: there is no proxy, clients must not be able to spoof their source.
     ports:
       - "${SHELLHERD_BIND_ADDR:?WireGuard-Adresse des Hosts (z. B. 10.8.0.1) in SHELLHERD_BIND_ADDR setzen}:8787:8787"
